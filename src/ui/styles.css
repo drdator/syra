@@ -1488,18 +1488,6 @@ span.audio-chip {
   background: var(--hue);
 }
 
-/* The slide row draws the tie it stands for. */
-.flag-slide.on::after {
-  content: '';
-  position: absolute;
-  top: 6.5px;
-  left: 50%;
-  width: calc(100% + 2px);
-  height: 3px;
-  background: var(--hue);
-  pointer-events: none;
-}
-
 /* --- drum grid --- */
 
 .drum-grid {
