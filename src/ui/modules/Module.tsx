@@ -1,0 +1,35 @@
+import type { JSX } from 'solid-js';
+import type { TrackId } from '../../model/ids';
+import { TRACK_HUES } from '../ctx';
+import { PatternSelect, PatternStatus, PatternTools } from './PatternBar';
+
+/**
+ * The frame every pattern-playing module shares, always in the same order so the eye learns it
+ * once: identity and pattern choice, then the controls, then the editing window (tools + grid).
+ */
+export function ModuleFrame(props: {
+  track: TrackId;
+  kind: 'bass' | 'drum' | 'pcf';
+  title: string;
+  label?: string;
+  controls: JSX.Element;
+  children: JSX.Element;
+}) {
+  return (
+    <section class={`module module-${props.kind}`} style={{ '--hue': TRACK_HUES[props.track] }} aria-label={props.label ?? props.title}>
+      <header class="mod-head">
+        <h2 class="mod-title">
+          <span class="mod-key" aria-hidden="true" />
+          {props.title}
+        </h2>
+        <PatternSelect track={props.track} />
+        <PatternStatus track={props.track} />
+      </header>
+      <div class="mod-controls">{props.controls}</div>
+      <div class="mod-window">
+        <PatternTools track={props.track} />
+        {props.children}
+      </div>
+    </section>
+  );
+}

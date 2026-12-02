@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>SYRA engine dev harness</title>
+    <style>
+      body { font: 14px/1.5 ui-monospace, monospace; margin: 24px; background: #111; color: #ddd; }
+      button { font: inherit; margin: 0 6px 6px 0; padding: 4px 10px; }
+      pre { white-space: pre-wrap; margin: 4px 0; }
+    </style>
+  </head>
+  <body>
+    <h1>SYRA engine dev harness</h1>
+    <div>
+      <button id="start">start</button>
+      <button id="play">play (pattern)</button>
+      <button id="playSong">play (song)</button>
+      <button id="stop">stop</button>
+      <button id="selA">drumA A1</button>
+      <button id="selB">drumA A2</button>
+      <button id="tempo">tempo 125/170</button>
+      <button id="drum">trigger bd</button>
+      <button id="bass">audition bass</button>
+      <button id="wav">render WAV</button>
+    </div>
+    <pre id="status">not started</pre>
+    <pre id="pos"></pre>
+    <pre id="rate"></pre>
+    <pre id="meter"></pre>
+    <pre id="wavOut"></pre>
+    <pre id="errors"></pre>
+    <script type="module" src="/src/engine/dev/harness.ts"></script>
+  </body>
+</html>

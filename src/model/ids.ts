@@ -1,0 +1,118 @@
+/**
+ * Identifiers and fixed dimensions shared by every layer (model, DSP, engine, UI).
+ * CONTRACT FILE: do not change without coordinating; every other module depends on it.
+ */
+
+/** Steps are 16th notes. A bar is always 16 steps. */
+export const STEPS_PER_BAR = 16;
+/** Every pattern stores exactly this many steps; `length` says how many are played. */
+export const MAX_STEPS = 16;
+export const BANK_COUNT = 4;
+export const PATTERNS_PER_BANK = 8;
+/** Patterns per track. Index = bank * PATTERNS_PER_BANK + slot. */
+export const PATTERN_COUNT = BANK_COUNT * PATTERNS_PER_BANK;
+export const BANK_NAMES = ['A', 'B', 'C', 'D'] as const;
+
+export const MIN_TEMPO = 40;
+export const MAX_TEMPO = 250;
+export const MAX_SONG_BARS = 512;
+
+export const BASS_IDS = ['bass1', 'bass2'] as const;
+export const DRUM_IDS = ['drumA', 'drumB'] as const;
+/** Sound-producing devices. Each has a mixer channel. Order is canonical everywhere. */
+export const DEVICE_IDS = ['bass1', 'bass2', 'drumA', 'drumB'] as const;
+/** Everything that owns patterns: the four devices plus the pattern-controlled filter. */
+export const TRACK_IDS = ['bass1', 'bass2', 'drumA', 'drumB', 'pcf'] as const;
+
+export type BassId = (typeof BASS_IDS)[number];
+export type DrumId = (typeof DRUM_IDS)[number];
+export type DeviceId = (typeof DEVICE_IDS)[number];
+export type TrackId = (typeof TRACK_IDS)[number];
+
+/**
+ * Drum voices. A drum pattern's `rows[i]` and `DrumKitDsp.trigger(i, ...)` use the index
+ * into these arrays.
+ *
+ * Kit A is an analog-style kit (808 family of sounds), Kit B a punchier kit (909 family).
+ */
+export const KIT_A_VOICES = ['bd', 'sd', 'lt', 'mt', 'ht', 'rs', 'cp', 'cb', 'cy', 'oh', 'ch'] as const;
+export const KIT_B_VOICES = ['bd', 'sd', 'lt', 'mt', 'ht', 'rs', 'cp', 'cr', 'rd', 'oh', 'ch'] as const;
+
+export type KitAVoice = (typeof KIT_A_VOICES)[number];
+export type KitBVoice = (typeof KIT_B_VOICES)[number];
+
+export const KIT_VOICES = {
+  drumA: KIT_A_VOICES,
+  drumB: KIT_B_VOICES,
+} as const satisfies Record<DrumId, readonly string[]>;
+
+/** Human-readable voice names for the UI. */
+export const VOICE_LABELS: Record<KitAVoice | KitBVoice, string> = {
+  bd: 'Bass Drum',
+  sd: 'Snare',
+  lt: 'Low Tom',
+  mt: 'Mid Tom',
+  ht: 'High Tom',
+  rs: 'Rim Shot',
+  cp: 'Clap',
+  cb: 'Cowbell',
+  cy: 'Cymbal',
+  cr: 'Crash',
+  rd: 'Ride',
+  oh: 'Open Hat',
+  ch: 'Closed Hat',
+};
+
+/** Per-voice knobs (normalized 0..1). Every voice has `level`. */
+export const KIT_A_VOICE_PARAMS = {
+  bd: ['level', 'tone', 'decay'],
+  sd: ['level', 'tone', 'snappy'],
+  lt: ['level', 'tune'],
+  mt: ['level', 'tune'],
+  ht: ['level', 'tune'],
+  rs: ['level'],
+  cp: ['level'],
+  cb: ['level'],
+  cy: ['level', 'tone', 'decay'],
+  oh: ['level', 'decay'],
+  ch: ['level'],
+} as const satisfies Record<KitAVoice, readonly string[]>;
+
+export const KIT_B_VOICE_PARAMS = {
+  bd: ['level', 'tune', 'attack', 'decay'],
+  sd: ['level', 'tune', 'tone', 'snappy'],
+  lt: ['level', 'tune', 'decay'],
+  mt: ['level', 'tune', 'decay'],
+  ht: ['level', 'tune', 'decay'],
+  rs: ['level'],
+  cp: ['level'],
+  cr: ['level', 'tune'],
+  rd: ['level', 'tune'],
+  oh: ['level', 'decay'],
+  ch: ['level', 'decay'],
+} as const satisfies Record<KitBVoice, readonly string[]>;
+
+export const KIT_VOICE_PARAMS = {
+  drumA: KIT_A_VOICE_PARAMS,
+  drumB: KIT_B_VOICE_PARAMS,
+} as const;
+
+/** Bass synth knobs (normalized), in panel order. */
+export const BASS_SYNTH_PARAMS = ['wave', 'tune', 'cutoff', 'reso', 'envmod', 'decay', 'accent'] as const;
+export type BassSynthParam = (typeof BASS_SYNTH_PARAMS)[number];
+
+/** Mixer channel controls every device has. */
+export const CHANNEL_PARAMS = ['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute'] as const;
+export type ChannelParam = (typeof CHANNEL_PARAMS)[number];
+
+/**
+ * MIDI note of a bass step with note = 0 and oct = 0 (C2, 65.41 Hz).
+ * midi = BASS_BASE_NOTE + step.note + 12 * step.oct, so the range is 24..60.
+ */
+export const BASS_BASE_NOTE = 36;
+
+export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C'] as const;
+
+export function patternName(index: number): string {
+  return `${BANK_NAMES[Math.floor(index / PATTERNS_PER_BANK)]}${(index % PATTERNS_PER_BANK) + 1}`;
+}

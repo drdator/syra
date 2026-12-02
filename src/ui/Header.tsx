@@ -1,0 +1,410 @@
+import { Index, Show, createMemo, createSelector, createSignal, onCleanup, onMount } from 'solid-js';
+import { MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids';
+import { NumberScrub } from './controls/Stepper';
+import { useStore } from './ctx';
+import { download, safeFileName } from './format';
+
+const PADS = Array.from({ length: STEPS_PER_BAR }, (_, i) => i);
+
+/** The wordmark and its indicator strip, which doubles as the step light. */
+function Brand() {
+  const { state } = useStore();
+  const step = createMemo(() => (state.transport.playing ? state.transport.step % STEPS_PER_BAR : -1));
+  const lit = createSelector(step);
+  return (
+    <div class="brand">
+      <span class="wordmark" aria-label="SYRA">
+        SYRA
+      </span>
+      <span class="strip" aria-hidden="true">
+        <Index each={PADS}>{(_, i) => <span class="pad" data-group={Math.floor(i / 4)} classList={{ lit: lit(i) }} />}</Index>
+      </span>
+    </div>
+  );
+}
+
+function SongName() {
+  const { state, actions } = useStore();
+  return (
+    <label class="song-name" title="Song name">
+      <span class="visually-hidden">Song name</span>
+      <input
+        type="text"
+        value={state.song.name}
+        maxLength={60}
+        spellcheck={false}
+        onChange={(e) => actions.setSongName(e.currentTarget.value.trim() || 'Untitled')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === 'Escape') {
+            if (e.key === 'Escape') e.currentTarget.value = state.song.name;
+            e.currentTarget.blur();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+function Transport() {
+  const { state, actions } = useStore();
+  const t = () => state.transport;
+  const songMode = () => t().mode === 'song';
+  return (
+    <div class="transport" role="group" aria-label="Transport">
+      <button
+        type="button"
+        class="play"
+        classList={{ playing: t().playing }}
+        data-action="toggle-play"
+        aria-pressed={t().playing}
+        title={t().playing ? 'Stop (Space)' : 'Play (Space)'}
+        onClick={() => actions.togglePlay()}
+      >
+        <span class="play-icon" aria-hidden="true" />
+        <span>{t().playing ? 'Stop' : 'Play'}</span>
+      </button>
+      <div class="mode-switch" role="radiogroup" aria-label="Play mode">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!songMode()}
+          classList={{ on: !songMode() }}
+          data-action="mode-pattern"
+          title="Pattern mode: every track loops its selected pattern; new picks start at the next bar"
+          onClick={() => actions.setMode('pattern')}
+        >
+          Pattern
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={songMode()}
+          classList={{ on: songMode() }}
+          data-action="mode-song"
+          title="Song mode: play the arrangement bar by bar, with recorded automation"
+          onClick={() => actions.setMode('song')}
+        >
+          Song
+        </button>
+      </div>
+      <button
+        type="button"
+        class="rec"
+        classList={{ armed: t().recording, inert: !songMode() }}
+        data-action="record"
+        aria-pressed={t().recording}
+        title={
+          songMode()
+            ? 'Record arm: while the song plays, knob moves become automation and pattern picks are written into the arrangement'
+            : 'Record arm works in song mode only: switch to Song to record automation and pattern changes'
+        }
+        onClick={() => actions.setRecording(!t().recording)}
+      >
+        <span class="rec-dot" aria-hidden="true" />
+        Rec
+      </button>
+    </div>
+  );
+}
+
+function Position() {
+  const { state } = useStore();
+  const bar = () => state.transport.bar + 1;
+  const step = () => (state.transport.step % STEPS_PER_BAR) + 1;
+  return (
+    <div class="position" role="timer" aria-label="Position" title="Position: bar and step">
+      <span class="pos-cell">
+        <small>Bar</small>
+        <b>{bar()}</b>
+      </span>
+      <span class="pos-cell">
+        <small>Step</small>
+        <b>{String(step()).padStart(2, '0')}</b>
+      </span>
+    </div>
+  );
+}
+
+function Tempo() {
+  const { state, actions } = useStore();
+  return (
+    <>
+      <NumberScrub
+        value={state.song.tempo}
+        min={MIN_TEMPO}
+        max={MAX_TEMPO}
+        perPixel={0.5}
+        step={1}
+        fine={0.1}
+        format={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1))}
+        parse={(s) => Math.round(parseFloat(s.replace(',', '.')) * 10) / 10}
+        onChange={(v) => actions.setTempo(Math.round(v * 10) / 10)}
+        label="Tempo"
+        caption="Tempo"
+        unit="bpm"
+        attrs={{ 'data-control': 'tempo' }}
+      />
+      <NumberScrub
+        value={Math.round(state.song.shuffle * 100)}
+        min={0}
+        max={100}
+        perPixel={0.5}
+        step={5}
+        fine={1}
+        format={(v) => String(Math.round(v))}
+        parse={(s) => parseFloat(s)}
+        onChange={(v) => actions.setShuffle(Math.round(v) / 100)}
+        label="Shuffle"
+        caption="Shuffle"
+        unit="%"
+        title="Shuffle: delays every second 16th note. 100% is full triplet swing."
+        attrs={{ 'data-control': 'shuffle' }}
+      />
+    </>
+  );
+}
+
+function DocMenu() {
+  const { state, actions } = useStore();
+  const [open, setOpen] = createSignal(false);
+  let root!: HTMLDivElement;
+  let fileInput!: HTMLInputElement;
+
+  onMount(() => {
+    const onDown = (e: PointerEvent) => {
+      if (open() && !root.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && open()) setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    onCleanup(() => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    });
+  });
+
+  const run = (fn: () => void | Promise<void>) => () => {
+    setOpen(false);
+    void fn();
+  };
+
+  const save = () => {
+    const text = actions.exportSongText();
+    download(new Blob([text], { type: 'application/json' }), `${safeFileName(state.song.name)}.syra.json`);
+  };
+  const share = async () => {
+    try {
+      const url = await actions.shareUrl();
+      await navigator.clipboard.writeText(url);
+      actions.notify('info', 'Link copied. Anyone who opens it gets this song.');
+    } catch {
+      actions.notify('error', 'Could not copy the link: the browser blocked clipboard access.');
+    }
+  };
+  const exportWav = async () => {
+    try {
+      const blob = await actions.exportWav(state.transport.mode === 'pattern' ? 4 : undefined);
+      download(blob, `${safeFileName(state.song.name)}.wav`);
+      actions.notify('info', 'WAV exported.');
+    } catch (err) {
+      actions.notify('error', `WAV export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const onFile = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const text = await file.text();
+    if (actions.importSongText(text)) actions.notify('info', `Loaded ${file.name}.`);
+  };
+
+  const exporting = () => state.exportProgress !== null;
+
+  return (
+    <div class="doc-menu" ref={root}>
+      <Show when={exporting()}>
+        <div class="export-progress" role="progressbar" aria-label="Exporting WAV" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((state.exportProgress ?? 0) * 100)}>
+          <span>WAV {Math.round((state.exportProgress ?? 0) * 100)}%</span>
+          <i style={{ transform: `scaleX(${state.exportProgress ?? 0})` }} />
+        </div>
+      </Show>
+      <button type="button" class="bar-button doc-button" aria-haspopup="menu" aria-expanded={open()} onClick={() => setOpen(!open())}>
+        File
+      </button>
+      <div class="doc-items" role="menu" classList={{ open: open() }} aria-label="File">
+        <button type="button" role="menuitem" data-action="new" onClick={run(() => actions.newSong())}>
+          New empty song
+        </button>
+        <button type="button" role="menuitem" data-action="demo" onClick={run(() => actions.loadDemo())}>
+          Load demo song
+        </button>
+        <hr />
+        <button type="button" role="menuitem" data-action="save" onClick={run(save)}>
+          Save to file
+        </button>
+        <button type="button" role="menuitem" data-action="load" onClick={run(() => fileInput.click())}>
+          Open file…
+        </button>
+        <button type="button" role="menuitem" data-action="share" onClick={run(share)}>
+          Copy share link
+        </button>
+        <hr />
+        <button
+          type="button"
+          role="menuitem"
+          data-action="export-wav"
+          disabled={exporting()}
+          title={state.transport.mode === 'song' ? 'Render the whole arrangement' : 'Render 4 bars of the selected patterns'}
+          onClick={run(exportWav)}
+        >
+          Export WAV
+          <small>{state.transport.mode === 'song' ? 'whole song' : '4 bars of patterns'}</small>
+        </button>
+        <p class="doc-note">Undo covers New and Load. Your song is also kept in this browser.</p>
+      </div>
+      <input ref={fileInput} type="file" accept=".json,.syra.json,application/json" class="visually-hidden" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+    </div>
+  );
+}
+
+/**
+ * Sound state. Browsers only allow audio after a click or a key press; pressing Play is enough, so
+ * this is a quiet button rather than a banner. Once sound runs it is just a lamp.
+ */
+function AudioChip() {
+  const { state, actions } = useStore();
+  return (
+    <Show
+      when={state.audio !== 'on'}
+      fallback={
+        <span class="audio-chip audio-on" role="status">
+          <span class="lamp" aria-hidden="true" />
+          Sound on
+        </span>
+      }
+    >
+      <button
+        type="button"
+        class={`audio-chip audio-${state.audio}`}
+        data-action="start-audio"
+        disabled={state.audio === 'starting'}
+        title={
+          state.audio === 'error'
+            ? (state.audioError ?? 'The browser refused to start audio.')
+            : 'Your browser needs one click before it can play sound. Pressing Play works too.'
+        }
+        onClick={() => void actions.startAudio()}
+      >
+        <span class="lamp" aria-hidden="true" />
+        {state.audio === 'starting' ? 'Starting…' : state.audio === 'error' ? 'Sound failed. Retry' : 'Turn sound on'}
+      </button>
+    </Show>
+  );
+}
+
+const HELP: { head: string; body: string }[] = [
+  { head: 'Drum steps', body: 'Click a step for a hit, again for an accent, again to clear it. Drag across steps to paint. Click a voice name to hear it and bring up its knobs.' },
+  { head: 'Bass notes', body: 'Click a row to place a note, click the note to remove it. The four rows underneath set octave, accent and slide for each step.' },
+  { head: 'Knobs', body: 'Drag up or down; hold Shift for fine steps. Double-click resets a knob. Right-click for more. Arrow keys and the wheel work on the focused knob.' },
+  { head: 'Patterns', body: 'Each instrument has 32 patterns: bank A to D, slot 1 to 8. While playing, a new pick starts at the next bar.' },
+  { head: 'Song', body: 'Switch to Song to play the arrangement bar by bar. With Rec on, knob moves and pattern picks are recorded while the song plays.' },
+  { head: 'Keys', body: 'Space plays and stops. Ctrl or Cmd + Z undoes, with Shift it redoes.' },
+];
+
+function HelpButton() {
+  const [open, setOpen] = createSignal(false);
+  let root!: HTMLDivElement;
+  onMount(() => {
+    const onDown = (e: PointerEvent) => {
+      if (open() && !root.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && open()) setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    onCleanup(() => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    });
+  });
+  return (
+    <div class="help" ref={root}>
+      <button type="button" class="bar-button help-button" aria-haspopup="dialog" aria-expanded={open()} title="How it works" onClick={() => setOpen(!open())}>
+        Help
+      </button>
+      <Show when={open()}>
+        <div class="help-sheet" role="dialog" aria-label="How it works">
+          <dl>
+            <Index each={HELP}>
+              {(h) => (
+                <>
+                  <dt>{h().head}</dt>
+                  <dd>{h().body}</dd>
+                </>
+              )}
+            </Index>
+          </dl>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** A turning-back arrow for Undo; mirrored for Redo. */
+function TurnArrow(props: { flip?: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ transform: props.flip ? 'scaleX(-1)' : undefined }}>
+      <path d="M5.5 3.5 2.5 6.5l3 3" />
+      <path d="M2.5 6.5h6.75a4 4 0 0 1 0 8H7" />
+    </svg>
+  );
+}
+
+export function Header() {
+  const { state, actions } = useStore();
+  return (
+    <header class="topbar">
+      <Brand />
+      <SongName />
+      <Transport />
+      <div class="display" role="group" aria-label="Position and tempo">
+        <Position />
+        <Tempo />
+      </div>
+      <div class="bar-end">
+        <div class="history" role="group" aria-label="History">
+          <button type="button" class="bar-button icon-button" data-action="undo" disabled={!state.canUndo} onClick={() => actions.undo()} title="Undo (Ctrl/Cmd+Z)" aria-label="Undo">
+            <TurnArrow />
+          </button>
+          <button type="button" class="bar-button icon-button" data-action="redo" disabled={!state.canRedo} onClick={() => actions.redo()} title="Redo (Shift+Ctrl/Cmd+Z)" aria-label="Redo">
+            <TurnArrow flip />
+          </button>
+        </div>
+        <DocMenu />
+        <HelpButton />
+        <AudioChip />
+      </div>
+    </header>
+  );
+}
+
+/** Shown only when sound could not start: says why and offers another try. */
+export function AudioAlert() {
+  const { state, actions } = useStore();
+  return (
+    <Show when={state.audio === 'error'}>
+      <div class="audio-alert" role="alert">
+        <p>
+          <b>Sound could not start.</b> {state.audioError ?? 'The browser refused to start audio.'}
+        </p>
+        <button type="button" class="bar-button" onClick={() => void actions.startAudio()}>
+          Try again
+        </button>
+      </div>
+    </Show>
+  );
+}

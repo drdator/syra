@@ -1,0 +1,2097 @@
+/*
+ * SYRA panel styles.
+ *
+ * The look: a rack of graphite instrument panels with printed legends and black display windows.
+ * Colour is light: at rest everything is graphite and legend white; only what is on (a lit step,
+ * a knob's value arc, a lamp) takes its module's key colour (--hue, set per module).
+ *
+ * Every module is built from the same rows in the same order: head (identity, pattern choice),
+ * controls (sound | mix), window (pattern tools + step grid).
+ */
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background: #17181a;
+  scroll-padding-top: 72px;
+}
+
+body {
+  margin: 0;
+}
+
+.syra {
+  /* surfaces */
+  --desk: #17181a;
+  --panel: #292b2f;
+  --panel-hi: #35383d;
+  --panel-lo: #232528;
+  --well: #0f1011;
+  --cell: #1d1f22;
+  --cell-alt: #16181a;
+  --cell-lit: #2f3237;
+  /* lines */
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.16);
+  --edge: #0a0a0b;
+  --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  /* ink */
+  --ink: #efeae0;
+  --ink-2: #b3b0a8;
+  --ink-3: #7f7e79;
+  --ink-4: #62615e;
+  --on-light: #17181a;
+  /* light */
+  --key-1: #ff5a47;
+  --key-2: #ff9838;
+  --key-3: #f7d046;
+  --key-4: #f1ead9;
+  --cool: #8ab4f0;
+  --rec: #ff3b30;
+  --ok: #6fd68a;
+  --lcd: #ffd59a;
+  --hue: var(--ink);
+  --focus: #9cc2ff;
+  /* The label column left of every step grid; shared so that steps line up down the rack. */
+  --gutter: 88px;
+  /* type */
+  --font: 'Archivo Variable', Archivo, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  min-height: 100vh;
+  background: var(--desk);
+  color: var(--ink);
+  font: 500 13px/1.3 var(--font);
+  font-stretch: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.syra *,
+.syra *::before,
+.syra *::after {
+  box-sizing: border-box;
+}
+
+/* Element resets sit inside :where() so that every component class below outranks them. */
+.syra :where(button, input, select) {
+  font: inherit;
+  color: inherit;
+}
+
+.syra :where(button) {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.syra :where(button:disabled) {
+  cursor: default;
+}
+
+.syra :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.syra [hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A small lamp: dark socket when off, lit in the module's colour when its owner is on. */
+.lamp {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #0b0b0c;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+/* ------------------------------------------------------------------------------------------
+   Top bar
+   ------------------------------------------------------------------------------------------ */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 9px 16px;
+  background: #202225;
+  border-bottom: 1px solid var(--edge);
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.9);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wordmark {
+  font-size: 21px;
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: 0.05em;
+  line-height: 1;
+}
+
+/* Sixteen keys in four groups: the step light. Each pad is dim until the transport reaches it. */
+.strip {
+  display: flex;
+  gap: 2px;
+}
+
+.pad {
+  --k: var(--key-1);
+  width: 5px;
+  height: 16px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--k) 30%, #1b1c1e);
+}
+
+.pad[data-group='1'] {
+  --k: var(--key-2);
+}
+.pad[data-group='2'] {
+  --k: var(--key-3);
+}
+.pad[data-group='3'] {
+  --k: var(--key-4);
+}
+
+.pad:nth-child(4n + 1):not(:first-child) {
+  margin-left: 3px;
+}
+
+.pad.lit {
+  background: var(--k);
+  box-shadow: 0 0 9px var(--k);
+}
+
+.song-name input {
+  /* Grow with the name where the browser can (field-sizing); 15ch is the fallback width. */
+  width: 15ch;
+  field-sizing: content;
+  min-width: 10ch;
+  max-width: 26ch;
+  height: 30px;
+  padding: 0 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+@supports (field-sizing: content) {
+  /* An explicit width would win over the content size. */
+  .song-name input {
+    width: auto;
+  }
+}
+
+.song-name input:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.song-name input:focus {
+  background: var(--well);
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.play {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  min-width: 86px;
+  padding: 0 16px 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--on-light);
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.16);
+}
+
+.play:hover {
+  background: #fffaf0;
+}
+
+.play:active {
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.3);
+}
+
+.play-icon {
+  width: 10px;
+  height: 12px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.play.playing .play-icon {
+  width: 10px;
+  height: 10px;
+  clip-path: none;
+  border-radius: 1px;
+}
+
+/* Two-way and many-way switches share one look: a dark slot with the chosen option raised. */
+.mode-switch,
+.seg,
+.choice {
+  display: inline-flex;
+  padding: 2px;
+  gap: 1px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.mode-switch button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mode-switch button:hover {
+  color: var(--ink);
+}
+
+.mode-switch button.on {
+  background: var(--panel-hi);
+  color: var(--ink);
+  box-shadow: var(--bevel);
+}
+
+.bar-button,
+.rec,
+button.audio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--panel-hi);
+  box-shadow: var(--bevel);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bar-button:hover:not(:disabled),
+.rec:hover,
+button.audio-chip:hover:not(:disabled) {
+  background: #3f4348;
+}
+
+.icon-button {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+
+.bar-button:disabled {
+  color: var(--ink-4);
+  background: transparent;
+  box-shadow: none;
+  border-color: var(--line);
+}
+
+.bar-button[aria-expanded='true'] {
+  background: var(--well);
+  box-shadow: none;
+}
+
+.rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--rec);
+}
+
+.rec.armed {
+  background: #3d1c1a;
+  border-color: #70241f;
+  color: #ffdcd7;
+}
+
+.rec.armed .rec-dot {
+  background: var(--rec);
+  box-shadow: 0 0 9px var(--rec);
+}
+
+.syra.is-playing .rec.armed .rec-dot {
+  animation: syra-blink 1s steps(2, jump-none) infinite;
+}
+
+.rec.inert {
+  color: var(--ink-3);
+}
+
+.rec.inert .rec-dot {
+  border-color: var(--ink-4);
+}
+
+@keyframes syra-blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+
+/* The display: position, tempo and shuffle in one window. */
+.display {
+  display: flex;
+  align-items: stretch;
+  height: 40px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.position {
+  display: flex;
+}
+
+.pos-cell,
+.scrub {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 12px;
+}
+
+.pos-cell {
+  min-width: 48px;
+}
+
+.pos-cell + .pos-cell,
+.scrub {
+  border-left: 1px solid var(--line);
+}
+
+.pos-cell small,
+.scrub-caption {
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ink-3);
+}
+
+.pos-cell b,
+.scrub-value {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--lcd);
+  font-variant-numeric: tabular-nums;
+}
+
+.scrub {
+  min-width: 74px;
+  cursor: ns-resize;
+  user-select: none;
+  touch-action: none;
+  outline-offset: -3px;
+}
+
+.scrub:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.scrub:hover .scrub-caption {
+  color: var(--ink-2);
+}
+
+.scrub-value small {
+  margin-left: 3px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.scrub.editing {
+  cursor: text;
+}
+
+.scrub-input {
+  width: 58px;
+  height: 18px;
+  padding: 0 3px;
+  background: #000;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  color: var(--lcd);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.bar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.history {
+  display: flex;
+  gap: 4px;
+}
+
+.doc-menu,
+.help {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.doc-items,
+.help-sheet,
+.ctx-menu {
+  background: #303338;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  box-shadow: var(--bevel), 0 18px 44px rgba(0, 0, 0, 0.6);
+}
+
+.doc-items {
+  display: none;
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 40;
+  min-width: 232px;
+  padding: 6px;
+}
+
+.doc-items.open {
+  display: block;
+}
+
+.doc-items button,
+.ctx-menu button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  line-height: 30px;
+}
+
+.doc-items button:hover:not(:disabled),
+.ctx-menu button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.doc-items button:disabled,
+.ctx-menu button:disabled {
+  color: var(--ink-4);
+}
+
+.doc-items button small {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.doc-items hr {
+  height: 1px;
+  margin: 5px 4px;
+  border: 0;
+  background: var(--line);
+}
+
+.doc-note {
+  margin: 6px 10px 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+.export-progress {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  min-width: 92px;
+  padding: 0 10px;
+  overflow: hidden;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.export-progress span {
+  position: relative;
+  z-index: 1;
+}
+
+.export-progress i {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--cool) 45%, transparent);
+  transform-origin: left;
+}
+
+.help-sheet {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 40;
+  width: min(380px, calc(100vw - 32px));
+  padding: 14px 16px 6px;
+}
+
+.help-sheet dl {
+  margin: 0;
+}
+
+.help-sheet dt {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.help-sheet dd {
+  margin: 2px 0 11px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.audio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+span.audio-chip {
+  padding: 0 4px;
+  color: var(--ink-3);
+}
+
+.audio-on .lamp {
+  background: var(--ok);
+  box-shadow: 0 0 7px var(--ok);
+}
+
+.audio-off .lamp,
+.audio-starting .lamp {
+  background: var(--key-3);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--key-3) 70%, transparent);
+}
+
+.audio-starting .lamp {
+  animation: syra-blink 0.6s steps(2, jump-none) infinite;
+}
+
+.audio-error .lamp {
+  background: var(--rec);
+  box-shadow: 0 0 7px var(--rec);
+}
+
+.audio-alert {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 8px 20px;
+  background: #3d1c1a;
+  border-bottom: 1px solid var(--edge);
+  font-size: 13px;
+}
+
+.audio-alert p {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Rack and module frame
+   ------------------------------------------------------------------------------------------ */
+
+.rack {
+  display: grid;
+  /* minmax(0, ...) so that a wide arrangement scrolls inside its window instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 1760px;
+  margin: 0 auto;
+  padding: 12px 16px 48px;
+}
+
+.rack-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.module,
+.arrangement {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  box-shadow: var(--bevel), 0 2px 5px rgba(0, 0, 0, 0.3);
+}
+
+.arrangement {
+  min-width: 0;
+}
+
+.module {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mod-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  padding: 9px 14px 7px;
+}
+
+.mod-title,
+.arr-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  font-stretch: 116%;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+}
+
+.mod-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 72px;
+}
+
+/* The module's key: a small lit cap in its colour. */
+.mod-key {
+  flex: none;
+  width: 9px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--hue);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--hue) 45%, transparent);
+}
+
+/* --- pattern choice --- */
+
+.pattern-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bank,
+.slot {
+  position: relative;
+  min-width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.bank:hover,
+.slot:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink);
+}
+
+.bank {
+  font-weight: 700;
+}
+
+.bank.viewing {
+  background: var(--panel-hi);
+  color: var(--ink);
+  box-shadow: var(--bevel);
+}
+
+/* The bank that holds the selected (or sounding) pattern carries a dot. */
+.bank.holds::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 8px;
+  height: 2px;
+  margin-left: -4px;
+  border-radius: 1px;
+  background: var(--hue);
+}
+
+/* A slot with something in it is printed in ink; empty slots stay faint. */
+.slot.filled {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.slot.sounding {
+  box-shadow: inset 0 0 0 1px var(--hue);
+  color: var(--hue);
+}
+
+.slot.selected,
+.slot.selected:hover {
+  background: var(--hue);
+  color: var(--on-light);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.slot.queued {
+  animation: syra-blink 0.5s steps(2, jump-none) infinite;
+}
+
+.pattern-status {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: baseline;
+  gap: 9px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.pattern-name {
+  font-size: 15px;
+  font-weight: 700;
+  font-stretch: 116%;
+  color: var(--hue);
+  font-variant-numeric: tabular-nums;
+}
+
+.pattern-status-text {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pattern-status.queued .pattern-status-text {
+  color: var(--ink);
+}
+
+/* --- controls row --- */
+
+/* Sound on the left, mixer on the right. The mixer's meter marks where it starts, so the row
+   needs no divider and still reads correctly when the mixer wraps onto a line of its own. */
+.mod-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 4px 14px 12px;
+}
+
+.ctl-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 4px;
+}
+
+.ctl-group.mix .meter {
+  margin-right: 4px;
+}
+
+.ctl-rule {
+  align-self: stretch;
+  width: 1px;
+  margin: 6px 4px;
+  background: var(--line);
+}
+
+.ctl {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ctl-label,
+.knob-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 13px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* --- knob --- */
+
+.knob {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 44px;
+  border-radius: 6px;
+  cursor: ns-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.knob-sm {
+  width: 38px;
+}
+
+.knob-lg {
+  width: 56px;
+}
+
+.knob-face {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
+}
+
+.knob-track,
+.knob-arc {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.knob-track {
+  stroke: rgba(255, 255, 255, 0.13);
+}
+
+.knob-arc {
+  stroke: var(--hue);
+}
+
+.knob-cap {
+  fill: url(#knob-cap-paint);
+  stroke: #0b0b0c;
+  stroke-width: 1;
+}
+
+.knob-pointer {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.knob-tick {
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1;
+}
+
+.knob-center {
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 1;
+}
+
+.knob:hover .knob-label,
+.knob.dragging .knob-label,
+.knob-label.is-value {
+  color: var(--ink);
+}
+
+.knob-label.is-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Recorded automation: a small cool dot on the control. */
+.auto-mark {
+  position: absolute;
+  top: -1px;
+  right: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cool);
+  box-shadow: 0 0 6px var(--cool);
+  pointer-events: none;
+}
+
+/* --- switches --- */
+
+.choice {
+  position: relative;
+  height: 28px;
+  cursor: pointer;
+}
+
+.choice-opt {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 5px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.choice-opt.sel {
+  background: var(--panel-hi);
+  color: var(--ink);
+  box-shadow: var(--bevel);
+}
+
+/* The wave switch stacks its two options to keep the bass panel on one row. */
+.module-bass .choice {
+  flex-direction: column;
+  height: auto;
+}
+
+.module-bass .choice-opt {
+  justify-content: center;
+  height: 20px;
+  min-width: 50px;
+}
+
+.tgl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--panel-hi);
+  box-shadow: var(--bevel);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tgl:hover {
+  color: var(--ink);
+}
+
+/* On: the key sits pressed in, and its lamp is lit. */
+.tgl.on {
+  background: #1b1c1f;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+  color: var(--ink);
+}
+
+.tgl.on .lamp {
+  background: var(--hue);
+  box-shadow: 0 0 8px var(--hue);
+}
+
+.tgl[data-param$='.mute'].on .lamp {
+  background: var(--rec);
+  box-shadow: 0 0 8px var(--rec);
+}
+
+.mix-switches {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-self: center;
+  margin-left: 2px;
+}
+
+.mix-switches .tgl {
+  min-width: 58px;
+}
+
+.pselect-box {
+  position: relative;
+  display: block;
+}
+
+.pselect-box::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: 9px;
+  width: 6px;
+  height: 4px;
+  background: var(--ink-3);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+
+.pselect select {
+  height: 28px;
+  min-width: 86px;
+  padding: 0 24px 0 9px;
+  appearance: none;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* --- meter --- */
+
+.meter {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 52px;
+  overflow: hidden;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+}
+
+.meter-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--hue);
+  transform-origin: bottom;
+}
+
+.meter-fill.hot {
+  background: var(--rec);
+}
+
+/* 0 dB on the -48..+3 dB scale. */
+.meter-zero {
+  position: absolute;
+  top: calc(100% * 3 / 51);
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.meter-h {
+  width: auto;
+  height: 7px;
+  align-self: auto;
+}
+
+.meter-h .meter-fill {
+  transform-origin: left;
+}
+
+.meter-h .meter-zero {
+  top: 0;
+  right: auto;
+  bottom: 0;
+  left: calc(100% * 48 / 51);
+  width: 1px;
+  height: auto;
+}
+
+/* --- drum voice editor --- */
+
+.voice-pick select {
+  width: 112px;
+  color: var(--hue);
+  font-weight: 700;
+}
+
+.voice-knobs {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: calc(var(--n, 3) * 44px + (var(--n, 3) - 1) * 4px);
+}
+
+/* ------------------------------------------------------------------------------------------
+   Window: pattern tools + step grid
+   ------------------------------------------------------------------------------------------ */
+
+.mod-window {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 8px 8px;
+  padding: 6px 10px 10px;
+  overflow-x: auto;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.pattern-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 500px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tool-group {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.tool-spacer {
+  flex: 1;
+}
+
+.tool {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tool:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--ink);
+}
+
+.tool:disabled {
+  color: var(--ink-4);
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 2px 0 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 11.5px;
+}
+
+.stepper-caption {
+  margin-right: 4px;
+  color: var(--ink-3);
+}
+
+.stepper-value {
+  min-width: 20px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.stepper-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+}
+
+.stepper-btn:disabled {
+  color: var(--ink-4);
+}
+
+/* Shared by every 16-step row: equal cells, a wider gap before each beat. */
+.roll-cols,
+.drum-cells,
+.pcf-cells {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.roll-col,
+.drum-cell,
+.pcf-cell,
+.drum-cells .step-num {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.roll-col.beat:not(:first-child),
+.drum-cell.beat:not(:first-child),
+.pcf-cell.beat:not(:first-child),
+.drum-cells .step-num.beat:not(:first-child) {
+  margin-left: 5px;
+}
+
+.step-num {
+  height: 14px;
+  border-radius: 2px;
+  color: var(--ink-4);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.step-num.beat,
+.roll-col.beat .step-num {
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.step-num.playing,
+.roll-col.playing .step-num {
+  background: var(--ink);
+  color: var(--on-light);
+  font-weight: 700;
+}
+
+.note-cell,
+.flag-cell,
+.drum-cell,
+.pcf-cell {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--cell);
+}
+
+.note-cell:hover,
+.flag-cell:hover,
+.drum-cell:hover,
+.pcf-cell:hover {
+  background: var(--cell-lit);
+}
+
+.note-cell:focus-visible,
+.flag-cell:focus-visible,
+.drum-cell:focus-visible,
+.pcf-cell:focus-visible,
+.arr-cell:focus-visible {
+  outline-offset: 0;
+  z-index: 2;
+}
+
+/* Steps past the pattern's length are still editable but do not play. */
+.roll-col.beyond,
+.drum-cell.beyond,
+.pcf-cell.beyond,
+.step-num.beyond {
+  opacity: 0.28;
+}
+
+/* --- bass roll --- */
+
+.roll {
+  display: flex;
+  gap: 6px;
+  min-width: 500px;
+}
+
+.roll-keys,
+.roll-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.roll-keys {
+  flex: none;
+  width: var(--gutter);
+}
+
+.roll-head {
+  flex: none;
+  height: 14px;
+  margin-bottom: 3px;
+}
+
+.roll-key,
+.note-cell {
+  height: 15px;
+}
+
+.roll-key,
+.roll-flag-label {
+  padding-left: 8px;
+  font-size: 9.5px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+/* The gutter of the roll is a keyboard on its side: long light keys, short dark ones. */
+.roll-key {
+  border-radius: 0 2px 2px 0;
+  background: #3a3d42;
+  color: var(--ink-2);
+}
+
+.roll-key.black {
+  width: 62%;
+  background: #1c1d20;
+  color: var(--ink-3);
+}
+
+.roll-key.c {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.roll-flag-label {
+  height: 16px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.roll-gap {
+  flex: none;
+  height: 6px;
+}
+
+.note-cell {
+  width: 100%;
+  color: var(--on-light);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+}
+
+.note-cell.black {
+  background: var(--cell-alt);
+}
+
+.note-cell.black:hover {
+  background: var(--cell-lit);
+}
+
+/* A hairline under each C marks the octave. */
+.note-cell.c {
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.roll-col.playing .note-cell:not(.on),
+.roll-col.playing .flag-cell:not(.on) {
+  background: var(--cell-lit);
+}
+
+.note-cell.on,
+.note-cell.on:hover {
+  background: color-mix(in srgb, var(--hue) 70%, #17181a);
+  box-shadow: none;
+}
+
+.note-cell.on.accent,
+.note-cell.on.accent:hover {
+  background: var(--hue);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--hue) 55%, transparent);
+}
+
+/* A slide ties the note to the next step. */
+.note-cell.slide::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 100%;
+  z-index: 1;
+  width: 9px;
+  height: 3px;
+  background: var(--hue);
+  pointer-events: none;
+}
+
+.roll-col.playing .note-cell.on,
+.roll-col.playing .flag-cell.on {
+  background: #fff;
+}
+
+.flag-cell {
+  width: 100%;
+  height: 16px;
+}
+
+.flag-cell.on,
+.flag-cell.on:hover {
+  background: color-mix(in srgb, var(--hue) 62%, #17181a);
+}
+
+.flag-accent.on,
+.flag-accent.on:hover {
+  background: var(--hue);
+}
+
+/* The slide row draws the tie it stands for. */
+.flag-slide.on::after {
+  content: '';
+  position: absolute;
+  top: 6.5px;
+  left: 50%;
+  width: calc(100% + 2px);
+  height: 3px;
+  background: var(--hue);
+  pointer-events: none;
+}
+
+/* --- drum grid --- */
+
+.drum-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 500px;
+}
+
+.drum-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.drum-head {
+  margin-bottom: 2px;
+}
+
+.voice-name,
+.voice-name-head {
+  flex: none;
+  width: var(--gutter);
+}
+
+.voice-name {
+  position: relative;
+  height: 22px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.voice-name:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
+.voice-name[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--hue);
+}
+
+.voice-name.automated::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cool);
+}
+
+.drum-cell {
+  height: 22px;
+  border-radius: 3px;
+}
+
+.drum-cell.playing {
+  background: var(--cell-lit);
+}
+
+.drum-cell.hit,
+.drum-cell.hit:hover {
+  background: color-mix(in srgb, var(--hue) 56%, #17181a);
+}
+
+.drum-cell.acc,
+.drum-cell.acc:hover {
+  background: var(--hue);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--hue) 50%, transparent);
+}
+
+.drum-cell.playing.hit,
+.drum-cell.playing.acc {
+  background: #fff;
+}
+
+/* --- filter trigger row --- */
+
+/* The trigger row is the whole pattern, so its keys take the height the window has. */
+.pcf-steps {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 500px;
+  min-height: 30px;
+  max-height: 72px;
+}
+
+.pcf-steps-label {
+  align-self: center;
+}
+
+.pcf-steps-label {
+  flex: none;
+  width: var(--gutter);
+  padding-left: 8px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.pcf-cell {
+  border-radius: 3px;
+  color: var(--ink-4);
+  font-size: 9.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.pcf-cell.beat {
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.pcf-cell.playing {
+  background: var(--cell-lit);
+}
+
+.pcf-cell.on,
+.pcf-cell.on:hover {
+  background: var(--hue);
+  color: var(--on-light);
+  font-weight: 700;
+}
+
+.pcf-cell.playing.on {
+  background: #fff;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Effects
+   ------------------------------------------------------------------------------------------ */
+
+.units {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  padding: 0 8px 8px;
+}
+
+.unit {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 12px 10px;
+  background: var(--panel-lo);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  border-radius: 7px;
+}
+
+.unit-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  font-stretch: 112%;
+  letter-spacing: 0.01em;
+}
+
+.unit-body {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-height: 60px;
+}
+
+.unit-body > .tgl {
+  align-self: center;
+  margin-left: 4px;
+}
+
+.unit-comp {
+  flex-grow: 0;
+}
+
+.unit-master {
+  flex-grow: 8;
+}
+
+.unit-master .unit-body {
+  gap: 14px;
+}
+
+/* Output meter: two long bars over a dB scale. */
+.output-meter {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  align-self: center;
+  gap: 4px 7px;
+  min-width: 120px;
+}
+
+.output-ch {
+  color: var(--ink-3);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.output-scale {
+  position: relative;
+  grid-column: 2;
+  height: 12px;
+  color: var(--ink-3);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.output-scale span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.output-scale span::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 1px;
+  height: 3px;
+  background: var(--ink-4);
+}
+
+/* ------------------------------------------------------------------------------------------
+   Arrangement
+   ------------------------------------------------------------------------------------------ */
+
+.arr-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 44px;
+  padding: 6px 10px 6px 6px;
+}
+
+.arr-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.arr-toggle:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.chev {
+  width: 12px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.arr-mode-note {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.arr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.arr-controls .stepper,
+.arr-controls .tool {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.loop-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.loop-toggle {
+  height: 24px;
+  --hue: var(--cool);
+}
+
+.loop-group:not(.on) .stepper {
+  opacity: 0.5;
+}
+
+.arr-body {
+  display: none;
+  padding: 0 8px 8px;
+}
+
+.arrangement.open .arr-body {
+  display: block;
+}
+
+.arr-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 9px;
+  color: var(--ink-3);
+  font-size: 12px;
+  --hue: var(--ink);
+}
+
+.arr-picker-label {
+  min-width: 250px;
+}
+
+.arr-picker-label strong {
+  color: var(--ink);
+}
+
+.arr-picker .slot {
+  padding: 0 6px;
+  color: var(--ink-2);
+}
+
+.arr-picker .slot.selected {
+  color: var(--on-light);
+}
+
+.arr-scroll {
+  overflow-x: auto;
+  padding: 8px 10px 10px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.arr-grid {
+  --bar-w: 44px;
+  --label-w: 60px;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 100%;
+}
+
+.arr-ruler,
+.arr-row {
+  display: flex;
+  align-items: center;
+}
+
+.arr-corner,
+.arr-track {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  flex: none;
+  width: var(--label-w);
+  background: var(--well);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.arr-corner {
+  color: var(--ink-4);
+  font-size: 9.5px;
+  font-weight: 500;
+}
+
+.arr-ruler-bars {
+  position: relative;
+  display: flex;
+}
+
+.ruler-bar {
+  flex: none;
+  width: var(--bar-w);
+  height: 18px;
+  padding: 0 0 0 5px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0 2px 2px 0;
+  background: transparent;
+  color: var(--ink-4);
+  font-size: 9.5px;
+  font-weight: 500;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler-bar:nth-child(4n + 1) {
+  border-left-color: var(--line-2);
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.ruler-bar:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--ink);
+}
+
+/* Where Play starts from. */
+.ruler-bar.start {
+  background: var(--ink);
+  color: var(--on-light);
+  font-weight: 700;
+}
+
+.loop-band {
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  height: 2px;
+  background: var(--cool);
+  pointer-events: none;
+}
+
+.arr-rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.arr-cells {
+  display: flex;
+}
+
+.arr-cell {
+  flex: none;
+  width: calc(var(--bar-w) - 2px);
+  height: 20px;
+  margin-right: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--cell);
+  color: var(--on-light);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.arr-cell:hover {
+  background: var(--cell-lit);
+}
+
+.arr-cell.filled,
+.arr-cell.filled:hover {
+  background: color-mix(in srgb, var(--hue) 82%, #17181a);
+}
+
+/* A bar that repeats the one before it is printed quieter, so changes stand out. */
+.arr-cell.filled.repeat,
+.arr-cell.filled.repeat:hover {
+  background: color-mix(in srgb, var(--hue) 34%, #17181a);
+  color: color-mix(in srgb, var(--hue) 70%, #fff);
+  font-weight: 500;
+}
+
+.arr-cell.sel {
+  outline: 2px solid var(--ink);
+  outline-offset: 0;
+  z-index: 1;
+}
+
+.arr-playhead {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: var(--label-w);
+  z-index: 2;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.arr-playhead.live {
+  opacity: 1;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+  transition: transform 110ms linear;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Floating things
+   ------------------------------------------------------------------------------------------ */
+
+.ctx-menu {
+  position: fixed;
+  z-index: 60;
+  width: 196px;
+  padding: 6px;
+}
+
+.ctx-title {
+  padding: 4px 10px 6px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+.toast {
+  position: fixed;
+  bottom: 26px;
+  left: 50%;
+  z-index: 70;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  background: var(--ink);
+  border-radius: 8px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+  color: var(--on-light);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.toast-error {
+  background: var(--rec);
+  color: #fff;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Narrower screens
+   ------------------------------------------------------------------------------------------ */
+
+@media (max-width: 1240px) {
+  .rack-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  html {
+    scroll-padding-top: 0;
+  }
+
+  .topbar {
+    position: static;
+    padding: 10px 12px;
+  }
+
+  .bar-end {
+    margin-left: 0;
+  }
+
+  .rack {
+    padding: 10px 8px 40px;
+  }
+
+  .mod-head {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .pattern-status {
+    margin-left: 0;
+  }
+
+  .arr-picker-label {
+    min-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .syra *,
+  .syra *::before,
+  .syra *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

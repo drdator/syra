@@ -1,0 +1,105 @@
+import '@fontsource-variable/archivo/wdth.css';
+import './styles.css';
+import { Show, onCleanup, onMount } from 'solid-js';
+import type { AppStore } from '../app/types';
+import { ParamMenu } from './controls/paramMenu';
+import { StoreProvider } from './ctx';
+import { isTyping } from './format';
+import { AudioAlert, Header } from './Header';
+import { Arrangement } from './modules/Arrangement';
+import { BassModule } from './modules/BassModule';
+import { DrumModule } from './modules/DrumModule';
+import { EffectsPanel, FilterModule } from './modules/FxRack';
+
+/** Space pressed where it means play/stop: not in a text field, not on a native select. */
+function isTransportSpace(e: KeyboardEvent): boolean {
+  if (!(e.key === ' ' || e.code === 'Space') || e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (isTyping(e)) return false;
+  const t = e.target as HTMLElement | null;
+  return !(t && t.tagName === 'SELECT');
+}
+
+/** Shared paint for every knob cap (referenced from the stylesheet), defined once. */
+function KnobDefs() {
+  return (
+    <svg class="visually-hidden" width="0" height="0" aria-hidden="true">
+      <defs>
+        <linearGradient id="knob-cap-paint" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#4b4f55" />
+          <stop offset="1" stop-color="#2b2d31" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
+export function App(props: { store: AppStore }) {
+  const store = props.store;
+
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
+        if (isTyping(e)) return;
+        e.preventDefault();
+        if (e.shiftKey) store.actions.redo();
+        else store.actions.undo();
+        return;
+      }
+      if (mod && !e.altKey && e.key.toLowerCase() === 'y') {
+        if (isTyping(e)) return;
+        e.preventDefault();
+        store.actions.redo();
+        return;
+      }
+      if (isTransportSpace(e)) {
+        // A control that used Space itself (an arrangement cell) has already handled it.
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        if (!e.repeat) store.actions.togglePlay();
+      }
+    };
+    // Space is the transport key everywhere outside text fields. A focused button would also
+    // "click" on Space; browsers disagree on whether cancelling keydown stops that (Firefox
+    // clicks on keyup regardless), so the keyup is cancelled too. Otherwise Space on a focused
+    // Play button would toggle twice.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isTransportSpace(e)) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    onCleanup(() => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+    });
+  });
+
+  return (
+    <StoreProvider value={store}>
+      <div class="syra" classList={{ 'is-song': store.state.transport.mode === 'song', 'is-playing': store.state.transport.playing }}>
+        <KnobDefs />
+        <Header />
+        <AudioAlert />
+        <main class="rack">
+          <Arrangement />
+          <div class="rack-grid">
+            <BassModule device="bass1" />
+            <BassModule device="bass2" />
+            <DrumModule device="drumA" />
+            <DrumModule device="drumB" />
+            <FilterModule />
+            <EffectsPanel />
+          </div>
+        </main>
+        <ParamMenu />
+        <Show when={store.state.notice}>
+          {(n) => (
+            <div class={`toast toast-${n().kind}`} role={n().kind === 'error' ? 'alert' : 'status'} aria-live="polite">
+              {n().text}
+            </div>
+          )}
+        </Show>
+      </div>
+    </StoreProvider>
+  );
+}

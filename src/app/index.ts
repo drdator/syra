@@ -1,0 +1,1025 @@
+/**
+ * The application store (see ./types for the contract the UI relies on).
+ *
+ * Structure:
+ *  - `state` is a Solid store. Ordinary edits update by path so only readers of the touched
+ *    leaf re-run; whole-song replacements go through `reconcile` so unchanged leaves stay quiet.
+ *  - Every document change is forwarded to the engine with the narrowest Engine call, always as
+ *    plain cloned data (never the store proxy, never an object the store will later mutate).
+ *  - History is snapshot based: before a change, a snapshot of the song is pushed, unless the
+ *    change belongs to the currently open "group" (a gesture, a burst of setParam on one control,
+ *    a recording pass).
+ *  - Recording (playing + song mode + record armed) turns knob moves into automation and pattern
+ *    selections into arrangement cells; see the "recording" section.
+ */
+import { batch } from 'solid-js';
+import { createStore, reconcile, unwrap } from 'solid-js/store';
+import type { Engine, EnginePosition, MeterLevels } from '../engine/types';
+import {
+  BASS_BASE_NOTE,
+  DEVICE_IDS,
+  KIT_VOICES,
+  MAX_SONG_BARS,
+  MAX_STEPS,
+  MAX_TEMPO,
+  MIN_TEMPO,
+  PATTERN_COUNT,
+  STEPS_PER_BAR,
+  TRACK_IDS,
+  type BassId,
+  type DrumId,
+  type TrackId,
+} from '../model/ids';
+import { clampParam, isParamId, paramSpec, type ParamId } from '../model/params';
+import type {
+  AnyPattern,
+  AutomationEvent,
+  BassPattern,
+  BassStep,
+  DrumHit,
+  DrumPattern,
+  LoopRegion,
+  PcfPattern,
+  PlayMode,
+  Song,
+} from '../model/types';
+import { createEmptySong } from '../model/factory';
+import {
+  chaseAt,
+  ensureAnchor,
+  eventsBetween,
+  insertEvent,
+  removeParam,
+  removeRange,
+  setAnchorValue,
+  truncateEvents,
+} from '../model/automation';
+import {
+  clearPattern,
+  clonePattern,
+  isBassTrack,
+  isDrumTrack,
+  randomizePattern,
+  shiftPattern,
+  transposeBass,
+} from '../model/ops';
+import { songFromJson, songToJson } from '../model/serialize';
+import { decodeShare, encodeShare } from '../model/share';
+import { createDemoSong } from '../model/demo';
+import type { AppState, AppStore, Actions, Notice, PatternOp } from './types';
+
+export * from './types';
+
+export interface StoreOptions {
+  /** Where the song is autosaved. Defaults to window.localStorage when available. */
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  /** URL fragment to load a shared song from. Defaults to window.location.hash when available. */
+  hash?: string;
+}
+
+/** localStorage key of the autosaved song. */
+export const AUTOSAVE_KEY = 'syra.song.v1';
+export const AUTOSAVE_DELAY_MS = 500;
+/** Un-gestured edits of the same control within this window are one undo step. */
+export const COALESCE_MS = 500;
+export const HISTORY_LIMIT = 100;
+export const NOTICE_MS = 4000;
+/** Recorded automation is sent to the engine at most this often (and at gesture end). */
+export const AUTOMATION_PUSH_MS = 250;
+/** At most one recorded event per param per this many ms (about 50 per second). */
+export const RECORD_MIN_INTERVAL_MS = 20;
+/** Recorded events never land exactly on t = 0, which belongs to the anchor. */
+const MIN_RECORD_T = 0.01;
+
+type Storageish = NonNullable<StoreOptions['storage']>;
+
+const clone = <T>(x: T): T => structuredClone(unwrap(x));
+
+function defaultStorage(): Storageish | null {
+  try {
+    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+  } catch {
+    return null; // access itself can throw (blocked cookies, sandboxed iframes)
+  }
+}
+
+function zeroMeters(): MeterLevels {
+  const devices = {} as MeterLevels['devices'];
+  for (const d of DEVICE_IDS) devices[d] = 0;
+  return { devices, master: [0, 0] };
+}
+
+function automatedRecord(events: readonly AutomationEvent[]): Partial<Record<ParamId, boolean>> {
+  const out: Partial<Record<ParamId, boolean>> = {};
+  for (const e of events) out[e.p] = true;
+  return out;
+}
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+export function createAppStore(engine: Engine, options: StoreOptions = {}): AppStore {
+  const storage: Storageish | null = 'storage' in options ? (options.storage ?? null) : defaultStorage();
+  const hash = options.hash ?? (typeof window !== 'undefined' ? window.location.hash : '');
+
+  // --- initial song ----------------------------------------------------------------------------
+  function loadAutosave(): Song | null {
+    if (!storage) return null;
+    try {
+      const text = storage.getItem(AUTOSAVE_KEY);
+      return text ? songFromJson(text) : null;
+    } catch {
+      return null; // unreadable storage or a corrupt save: fall back to the demo
+    }
+  }
+  const initial = loadAutosave() ?? createDemoSong();
+
+  const [state, setState] = createStore<AppState>({
+    song: initial,
+    live: { ...initial.params },
+    transport: { playing: false, mode: 'pattern', recording: false, step: 0, bar: 0, startBar: 0 },
+    audio: 'off',
+    audioError: null,
+    active: { ...initial.selected },
+    meters: zeroMeters(),
+    automated: automatedRecord(initial.automation),
+    canUndo: false,
+    canRedo: false,
+    clipboard: null,
+    exportProgress: null,
+    notice: null,
+  });
+
+  /** Plain deep copy of the current song (for the engine, history, saving). */
+  const snapshot = (): Song => clone(state.song);
+  /** The automation list as plain data (model helpers never see the proxy). */
+  const rawEvents = (): AutomationEvent[] => unwrap(state.song.automation);
+
+  let disposed = false;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  function later(fn: () => void, ms: number): ReturnType<typeof setTimeout> {
+    const id = setTimeout(() => {
+      timers.delete(id);
+      fn();
+    }, ms);
+    timers.add(id);
+    return id;
+  }
+  function cancel(id: ReturnType<typeof setTimeout> | null) {
+    if (id !== null) {
+      clearTimeout(id);
+      timers.delete(id);
+    }
+  }
+
+  // --- notices -----------------------------------------------------------------------------------
+  let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  function notify(kind: Notice['kind'], text: string) {
+    cancel(noticeTimer);
+    setState('notice', { kind, text });
+    noticeTimer = later(() => {
+      noticeTimer = null;
+      setState('notice', null);
+    }, NOTICE_MS);
+  }
+
+  // --- autosave --------------------------------------------------------------------------------
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  function saveNow() {
+    cancel(saveTimer);
+    saveTimer = null;
+    if (!storage) return;
+    try {
+      storage.setItem(AUTOSAVE_KEY, songToJson(snapshot()));
+    } catch {
+      // Quota exceeded or storage disabled: autosave is best effort.
+    }
+  }
+  function scheduleSave() {
+    if (!storage || disposed) return;
+    cancel(saveTimer);
+    saveTimer = later(saveNow, AUTOSAVE_DELAY_MS);
+  }
+
+  // --- history -----------------------------------------------------------------------------------
+  const past: Song[] = [];
+  const future: Song[] = [];
+  /** The open undo group: further changes with the same key do not push a new step. */
+  let group: { key: string; time: number; sticky: boolean } | null = null;
+  let editCounter = 0;
+
+  function updateHistoryFlags() {
+    setState({ canUndo: past.length > 0, canRedo: future.length > 0 });
+  }
+
+  /**
+   * Call BEFORE changing the song. Pushes an undo step unless `key` names the open group
+   * (sticky groups stay open until closed explicitly; others expire after COALESCE_MS).
+   * Every change schedules an autosave.
+   */
+  function checkpoint(key: string = `edit:${++editCounter}`, sticky = false) {
+    const now = Date.now();
+    if (group && group.key === key && (group.sticky || now - group.time <= COALESCE_MS)) {
+      group.time = now;
+    } else {
+      past.push(snapshot());
+      if (past.length > HISTORY_LIMIT) past.shift();
+      future.length = 0;
+      group = { key, time: now, sticky };
+      updateHistoryFlags();
+    }
+    scheduleSave();
+  }
+
+  function closeGroup(key?: string) {
+    if (!group) return;
+    if (key === undefined || group.key === key) group = null;
+  }
+
+  // --- transport helpers -------------------------------------------------------------------------
+  const recordingActive = () =>
+    state.transport.playing && state.transport.mode === 'song' && state.transport.recording;
+
+  /** Last position from the engine and when it arrived (wall clock), for fractional song time. */
+  let lastPos: { step: number; wall: number } = { step: 0, wall: 0 };
+  /** Forces a chase on the next position update (mode change, whole-song load). */
+  let needChase = true;
+
+  /** Current song time in steps, interpolated between position updates. */
+  function songTimeNow(): number {
+    if (!state.transport.playing) return state.transport.startBar * STEPS_PER_BAR;
+    const stepSeconds = 60 / state.song.tempo / 4;
+    const frac = Math.min(0.99, Math.max(0, (Date.now() - lastPos.wall) / 1000 / stepSeconds));
+    return Math.round((lastPos.step + frac) * 1000) / 1000;
+  }
+
+  /** Display: every automated param shows its value at song time t. */
+  function chaseLive(t: number) {
+    const values = chaseAt(rawEvents(), t);
+    batch(() => {
+      for (const [p, v] of values) setState('live', p, v);
+    });
+  }
+
+  /** live := song.params; the engine gets back the values automation had moved away. */
+  function restoreLive() {
+    batch(() => {
+      for (const p of Object.keys(state.automated) as ParamId[]) {
+        const v = state.song.params[p];
+        if (state.live[p] !== v) {
+          setState('live', p, v);
+          engine.setParam(p, v);
+        }
+      }
+      setState('live', reconcile({ ...unwrap(state.song.params) }));
+    });
+  }
+
+  // --- automation push (debounced) ----------------------------------------------------------------
+  let automationTimer: ReturnType<typeof setTimeout> | null = null;
+  function pushAutomationNow() {
+    cancel(automationTimer);
+    automationTimer = null;
+    flushPendingRecords();
+    engine.setAutomation(clone(state.song.automation));
+  }
+  function scheduleAutomationPush() {
+    if (automationTimer === null) automationTimer = later(pushAutomationNow, AUTOMATION_PUSH_MS);
+  }
+
+  function setAutomation(events: AutomationEvent[]) {
+    setState('song', 'automation', events);
+    // Keep `automated` in sync (remove keys that disappeared, add new ones).
+    const next = automatedRecord(events);
+    batch(() => {
+      for (const p of Object.keys(state.automated) as ParamId[]) if (!next[p]) setState('automated', p, undefined);
+      for (const p of Object.keys(next) as ParamId[]) if (!state.automated[p]) setState('automated', p, true);
+    });
+  }
+
+  // --- recording ---------------------------------------------------------------------------------
+  /** State of the current recording pass (null when not recording). */
+  let pass: {
+    /** Tracks whose pattern the user chose during this pass, and the pattern. */
+    touched: Map<TrackId, number>;
+  } | null = null;
+  /** Per param: last recorded value/time and a thinned-out value waiting to be written. */
+  const recLast = new Map<ParamId, { v: number; wall: number; pending: AutomationEvent | null }>();
+  /** Open gestures; while recording, startT/prevT track the region being overwritten. */
+  const gestures = new Map<ParamId, { startT: number | null; prevT: number | null }>();
+
+  function ensurePass() {
+    if (!pass) pass = { touched: new Map() };
+    return pass;
+  }
+
+  function flushPendingRecords() {
+    let events = rawEvents();
+    let changed = false;
+    for (const [p, rec] of recLast) {
+      if (rec.pending) {
+        events = insertEvent(events, rec.pending);
+        rec.v = rec.pending.v;
+        rec.pending = null;
+        changed = true;
+      }
+    }
+    if (changed) setAutomation(events);
+  }
+
+  function endPass() {
+    if (!pass && recLast.size === 0) return;
+    const hadWrites = recLast.size > 0;
+    if (hadWrites || automationTimer !== null) pushAutomationNow();
+    recLast.clear();
+    for (const g of gestures.values()) {
+      g.startT = null;
+      g.prevT = null;
+    }
+    pass = null;
+    closeGroup('record');
+  }
+
+  function recordParam(id: ParamId, v: number) {
+    const loop = state.song.arrangement.loop;
+    const songEnd = state.song.arrangement.length * STEPS_PER_BAR;
+    const t = Math.min(songEnd - 0.001, Math.max(MIN_RECORD_T, songTimeNow()));
+    ensurePass();
+    checkpoint('record', true);
+
+    // The anchor carries the pre-recording value (song.params is not changed while recording).
+    let events = ensureAnchor(rawEvents(), id, state.song.params[id]);
+
+    // Inside a gesture, wipe the old curve over the stretch this pass has covered so far.
+    const g = gestures.get(id);
+    if (g) {
+      if (g.startT === null) g.startT = t;
+      let from: number;
+      if (g.prevT === null) from = g.startT - 1e-9;
+      else if (t < g.prevT) from = loop.enabled ? loop.start * STEPS_PER_BAR : t - 1e-9; // wrapped
+      else from = g.prevT;
+      events = removeRange(events, id, from, t);
+      g.prevT = t;
+    }
+
+    // Thinning: no event for an unchanged value, at most one per RECORD_MIN_INTERVAL_MS.
+    const now = Date.now();
+    const rec = recLast.get(id);
+    if (rec && rec.pending === null && rec.v === v) {
+      // unchanged: nothing to write
+    } else if (rec && now - rec.wall < RECORD_MIN_INTERVAL_MS) {
+      rec.pending = { t, p: id, v };
+    } else {
+      events = insertEvent(events, { t, p: id, v });
+      recLast.set(id, { v, wall: now, pending: null });
+    }
+    setAutomation(events);
+    setState('live', id, v);
+    engine.setParam(id, v);
+    scheduleAutomationPush();
+  }
+
+  /** The bar that plays after `bar` (honours the loop), or -1 at the end of the song. */
+  function nextBar(bar: number): number {
+    const { length, loop } = state.song.arrangement;
+    if (loop.enabled && bar + 1 === loop.end) return loop.start;
+    return bar + 1 < length ? bar + 1 : -1;
+  }
+
+  /** Recording: write the touched tracks' patterns into `bar`. */
+  function paintBar(bar: number) {
+    if (!pass || pass.touched.size === 0 || bar < 0 || bar >= state.song.arrangement.length) return;
+    const changes: [TrackId, number][] = [];
+    for (const [track, pattern] of pass.touched) {
+      if (state.song.arrangement.tracks[track][bar] !== pattern) changes.push([track, pattern]);
+    }
+    if (!changes.length) return;
+    checkpoint('record', true);
+    batch(() => {
+      for (const [track, pattern] of changes) setState('song', 'arrangement', 'tracks', track, bar, pattern);
+    });
+    engine.setArrangement(clone(state.song.arrangement));
+  }
+
+  /**
+   * While stopped, the position readout and the arrangement playhead show where Play will start
+   * from (there is no pause/resume): the start bar in song mode, the top in pattern mode. Without
+   * this a stopped transport keeps showing the step it happened to stop on, which after a mode
+   * switch belongs to the other mode's time line.
+   */
+  function showHome() {
+    if (state.transport.playing) return;
+    const bar = state.transport.mode === 'song' ? state.transport.startBar : 0;
+    setState('transport', { step: bar * STEPS_PER_BAR, bar });
+  }
+
+  // --- engine subscriptions ---------------------------------------------------------------------
+  const unsubPosition = engine.onPosition((pos: EnginePosition) => {
+    if (disposed) return;
+    const wasPlaying = state.transport.playing;
+    const prevStep = lastPos.step;
+    lastPos = { step: pos.step, wall: Date.now() };
+    batch(() => {
+      setState('transport', { playing: pos.playing, step: pos.step, bar: pos.bar });
+      if (!pos.playing) {
+        showHome();
+        for (const t of TRACK_IDS) setState('active', t, state.song.selected[t]);
+        if (wasPlaying) {
+          endPass();
+          if (pos.mode === 'song' || state.transport.mode === 'song') restoreLive();
+        }
+        return;
+      }
+      for (const t of TRACK_IDS) setState('active', t, pos.active[t]);
+      if (state.transport.mode !== 'song' || pos.mode !== 'song') return;
+
+      // Automation display: chase on start/jump, otherwise apply the events just reached.
+      const jumped = !wasPlaying || needChase || pos.step !== prevStep + 1;
+      needChase = false;
+      if (jumped) chaseLive(pos.step);
+      else {
+        for (const e of eventsBetween(rawEvents(), prevStep, pos.step)) {
+          // While the user holds a recording gesture, the knob shows the hand, not the old curve.
+          if (recordingActive() && gestures.has(e.p)) continue;
+          setState('live', e.p, e.v);
+        }
+      }
+
+      if (jumped || pos.step % STEPS_PER_BAR === 0) {
+        if (recordingActive()) {
+          paintBar(pos.bar);
+          paintBar(nextBar(pos.bar));
+        }
+        // Follow: the editors show what the arrangement plays (not an undo step, no autosave).
+        const bar = pos.bar;
+        if (bar >= 0 && bar < state.song.arrangement.length) {
+          for (const t of TRACK_IDS) {
+            const p = state.song.arrangement.tracks[t][bar];
+            if (p >= 0) setState('song', 'selected', t, p);
+          }
+        }
+      }
+    });
+  });
+
+  const unsubMeter = engine.onMeter((levels) => {
+    if (!disposed) setState('meters', reconcile(levels));
+  });
+
+  // --- audio -------------------------------------------------------------------------------------
+  let starting: Promise<void> | null = null;
+  function startAudio(): Promise<void> {
+    if (state.audio === 'on') return Promise.resolve();
+    if (starting) return starting;
+    setState({ audio: 'starting', audioError: null });
+    starting = (async () => {
+      try {
+        await engine.start();
+        if (disposed) return;
+        setState('audio', 'on');
+        engine.loadSong(snapshot());
+        engine.setMode(state.transport.mode);
+      } catch (err) {
+        setState({ audio: 'error', audioError: errorText(err) || 'Audio could not be started.' });
+      } finally {
+        starting = null;
+      }
+    })();
+    return starting;
+  }
+
+  /** Run `fn` with audio on, starting it first if needed (fn is skipped if starting fails). */
+  function withAudio(fn: () => void) {
+    if (state.audio === 'on') fn();
+    else
+      void startAudio().then(() => {
+        if (state.audio === 'on' && !disposed) fn();
+      });
+  }
+
+  function play() {
+    withAudio(() => {
+      needChase = true;
+      if (state.transport.mode === 'song') engine.play(state.transport.startBar);
+      else engine.play();
+    });
+  }
+
+  function stop() {
+    engine.stop();
+  }
+
+  function setMode(mode: PlayMode) {
+    if (mode !== 'pattern' && mode !== 'song') return;
+    if (state.transport.mode === mode) return;
+    const wasSong = state.transport.mode === 'song';
+    setState('transport', 'mode', mode);
+    engine.setMode(mode);
+    needChase = true;
+    showHome();
+    if (wasSong) {
+      endPass();
+      restoreLive();
+    }
+  }
+
+  function setRecording(on: boolean) {
+    if (state.transport.recording === on) return;
+    setState('transport', 'recording', on);
+    if (!on) endPass();
+  }
+
+  function locate(bar: number) {
+    if (!Number.isFinite(bar)) return;
+    const b = Math.max(0, Math.min(state.song.arrangement.length - 1, Math.round(bar)));
+    setState('transport', 'startBar', b);
+    showHome();
+    if (state.transport.playing && state.transport.mode === 'song') {
+      needChase = true;
+      engine.play(b);
+    }
+  }
+
+  function setTempo(bpm: number) {
+    if (!Number.isFinite(bpm)) return;
+    const v = Math.max(MIN_TEMPO, Math.min(MAX_TEMPO, bpm));
+    if (v === state.song.tempo) return;
+    checkpoint('tempo');
+    setState('song', 'tempo', v);
+    engine.setTempo(v);
+  }
+
+  function setShuffle(amount: number) {
+    if (!Number.isFinite(amount)) return;
+    const v = Math.max(0, Math.min(1, amount));
+    if (v === state.song.shuffle) return;
+    checkpoint('shuffle');
+    setState('song', 'shuffle', v);
+    engine.setShuffle(v);
+  }
+
+  // --- params ------------------------------------------------------------------------------------
+  function setParam(id: ParamId, value: number) {
+    if (!isParamId(id)) return;
+    const v = clampParam(id, value);
+    if (recordingActive()) {
+      recordParam(id, v);
+      return;
+    }
+    if (v === state.song.params[id] && v === state.live[id]) return;
+    const automated = !!state.automated[id];
+    if (v !== state.song.params[id]) {
+      checkpoint(gestures.has(id) ? `gesture:${id}` : `param:${id}`, gestures.has(id));
+      setState('song', 'params', id, v);
+      if (automated) {
+        setAutomation(setAnchorValue(rawEvents(), id, v));
+        scheduleAutomationPush();
+      }
+    }
+    setState('live', id, v);
+    engine.setParam(id, v);
+  }
+
+  function beginGesture(id: ParamId) {
+    if (!isParamId(id)) return;
+    gestures.set(id, { startT: recordingActive() ? songTimeNow() : null, prevT: null });
+  }
+
+  function endGesture(id: ParamId) {
+    const g = gestures.get(id);
+    gestures.delete(id);
+    closeGroup(`gesture:${id}`);
+    if (g && g.startT !== null) pushAutomationNow(); // recorded during this gesture
+  }
+
+  function clearAutomation(id?: ParamId) {
+    const events = rawEvents();
+    const next = id === undefined ? [] : removeParam(events, id);
+    if (next.length === events.length) return;
+    const cleared = id === undefined ? (Object.keys(state.automated) as ParamId[]) : [id];
+    checkpoint();
+    for (const p of cleared) recLast.delete(p);
+    cancel(automationTimer);
+    automationTimer = null;
+    setAutomation(next);
+    batch(() => {
+      for (const p of cleared) {
+        const v = state.song.params[p];
+        if (state.live[p] !== v) {
+          setState('live', p, v);
+          engine.setParam(p, v);
+        }
+      }
+    });
+    engine.setAutomation(clone(state.song.automation));
+  }
+
+  // --- patterns ----------------------------------------------------------------------------------
+  const validTrack = (t: TrackId) => (TRACK_IDS as readonly string[]).includes(t);
+  const validStep = (s: number) => Number.isInteger(s) && s >= 0 && s < MAX_STEPS;
+
+  function selectPattern(track: TrackId, index: number) {
+    if (!validTrack(track) || !Number.isFinite(index)) return;
+    const p = Math.max(0, Math.min(PATTERN_COUNT - 1, Math.round(index)));
+    if (recordingActive()) {
+      // Written into the arrangement from the next bar boundary on, for the rest of the pass.
+      ensurePass().touched.set(track, p);
+      setState('song', 'selected', track, p);
+      paintBar(nextBar(state.transport.bar));
+      return;
+    }
+    if (state.song.selected[track] !== p) {
+      setState('song', 'selected', track, p);
+      scheduleSave();
+    }
+    engine.selectPattern(track, p);
+    if (!state.transport.playing) setState('active', track, p);
+  }
+
+  /** Forward the selected pattern of `track` to the engine. */
+  function pushPattern(track: TrackId, index: number) {
+    engine.setPattern(track, index, clone(state.song.patterns[track][index]) as AnyPattern);
+  }
+
+  function setBassStep(device: BassId, step: number, patch: Partial<BassStep>) {
+    if (!isBassTrack(device) || !validStep(step) || !patch) return;
+    const idx = state.song.selected[device];
+    const cur = state.song.patterns[device][idx].steps[step];
+    const next: Partial<BassStep> = {};
+    if (typeof patch.note === 'number' && Number.isFinite(patch.note)) next.note = Math.max(0, Math.min(12, Math.round(patch.note)));
+    if (typeof patch.oct === 'number' && Number.isFinite(patch.oct)) next.oct = Math.max(-1, Math.min(1, Math.round(patch.oct))) as BassStep['oct'];
+    for (const k of ['gate', 'accent', 'slide'] as const) if (typeof patch[k] === 'boolean') next[k] = patch[k];
+    const keys = (Object.keys(next) as (keyof BassStep)[]).filter((k) => next[k] !== cur[k]);
+    if (!keys.length) return;
+    checkpoint();
+    batch(() => {
+      for (const k of keys) setState('song', 'patterns', device, idx, 'steps', step, k, next[k] as never);
+    });
+    pushPattern(device, idx);
+  }
+
+  function setDrumHit(device: DrumId, voiceIndex: number, step: number, hit: DrumHit) {
+    if (!isDrumTrack(device) || !validStep(step)) return;
+    if (!Number.isInteger(voiceIndex) || voiceIndex < 0 || voiceIndex >= KIT_VOICES[device].length) return;
+    const h = (hit === 2 ? 2 : hit === 1 ? 1 : 0) as DrumHit;
+    const idx = state.song.selected[device];
+    if (state.song.patterns[device][idx].rows[voiceIndex][step] === h) return;
+    checkpoint();
+    setState('song', 'patterns', device, idx, 'rows', voiceIndex, step, h);
+    pushPattern(device, idx);
+  }
+
+  function setPcfStep(step: number, on: boolean) {
+    if (!validStep(step)) return;
+    const idx = state.song.selected.pcf;
+    if (state.song.patterns.pcf[idx].steps[step] === !!on) return;
+    checkpoint();
+    setState('song', 'patterns', 'pcf', idx, 'steps', step, !!on);
+    pushPattern('pcf', idx);
+  }
+
+  function setPatternLength(track: TrackId, length: number) {
+    if (!validTrack(track) || !Number.isFinite(length)) return;
+    const len = Math.max(1, Math.min(MAX_STEPS, Math.round(length)));
+    const idx = state.song.selected[track];
+    if (state.song.patterns[track][idx].length === len) return;
+    checkpoint();
+    setState('song', 'patterns', track, idx, 'length', len);
+    pushPattern(track, idx);
+  }
+
+  /** Replace a whole pattern (diffed into the store so only changed steps notify). */
+  function replacePattern(track: TrackId, idx: number, pattern: AnyPattern) {
+    if (JSON.stringify(pattern) === JSON.stringify(unwrap(state.song.patterns[track][idx]))) return;
+    checkpoint();
+    setState('song', 'patterns', track, idx, reconcile(pattern) as never);
+    pushPattern(track, idx);
+  }
+
+  function patternOp(track: TrackId, op: PatternOp) {
+    if (!validTrack(track)) return;
+    const idx = state.song.selected[track];
+    const cur = clone(state.song.patterns[track][idx]) as AnyPattern;
+    let next: AnyPattern;
+    switch (op) {
+      case 'clear':
+        next = clearPattern(track, cur);
+        break;
+      case 'shiftLeft':
+        next = shiftPattern(cur, -1);
+        break;
+      case 'shiftRight':
+        next = shiftPattern(cur, 1);
+        break;
+      case 'transposeUp':
+      case 'transposeDown':
+        if (!isBassTrack(track)) return;
+        next = transposeBass(cur as BassPattern, op === 'transposeUp' ? 1 : -1);
+        break;
+      case 'randomize':
+        next = randomizePattern(track, cur, Math.random);
+        break;
+      default:
+        return;
+    }
+    replacePattern(track, idx, next);
+  }
+
+  type Clip = { kind: 'bass'; pattern: BassPattern } | { kind: 'drum'; pattern: DrumPattern } | { kind: 'pcf'; pattern: PcfPattern };
+  let clip: Clip | null = null;
+
+  function copyPattern(track: TrackId) {
+    if (!validTrack(track)) return;
+    const p = clone(state.song.patterns[track][state.song.selected[track]]) as AnyPattern;
+    clip = isBassTrack(track)
+      ? { kind: 'bass', pattern: p as BassPattern }
+      : isDrumTrack(track)
+        ? { kind: 'drum', pattern: p as DrumPattern }
+        : { kind: 'pcf', pattern: p as PcfPattern };
+    setState('clipboard', clip.kind);
+  }
+
+  function pastePattern(track: TrackId) {
+    if (!clip || !validTrack(track)) return;
+    const idx = state.song.selected[track];
+    let next: AnyPattern;
+    if (clip.kind === 'bass' && isBassTrack(track)) next = clonePattern(clip.pattern);
+    else if (clip.kind === 'pcf' && track === 'pcf') next = clonePattern(clip.pattern);
+    else if (clip.kind === 'drum' && isDrumTrack(track)) {
+      const src = clip.pattern;
+      // Rows map by voice index; voices the source lacks stay empty.
+      next = {
+        length: src.length,
+        rows: KIT_VOICES[track].map((_, v) => (src.rows[v] ? src.rows[v].slice() : new Array<DrumHit>(MAX_STEPS).fill(0))),
+      };
+    } else return;
+    replacePattern(track, idx, next);
+  }
+
+  function auditionDrum(device: DrumId, voiceIndex: number) {
+    if (!isDrumTrack(device) || !Number.isInteger(voiceIndex) || voiceIndex < 0 || voiceIndex >= KIT_VOICES[device].length) return;
+    withAudio(() => engine.triggerDrum(device, voiceIndex, false));
+  }
+
+  function auditionBass(device: BassId, step: number) {
+    if (!isBassTrack(device) || !validStep(step)) return;
+    const s = state.song.patterns[device][state.song.selected[device]].steps[step];
+    const midi = BASS_BASE_NOTE + s.note + 12 * s.oct;
+    const accent = s.accent;
+    withAudio(() => engine.auditionBass(device, midi, accent));
+  }
+
+  // --- arrangement -------------------------------------------------------------------------------
+  function setArrangementCell(track: TrackId, bar: number, pattern: number) {
+    if (!validTrack(track) || !Number.isInteger(bar) || bar < 0 || bar >= state.song.arrangement.length) return;
+    if (!Number.isFinite(pattern)) return;
+    const p = Math.max(-1, Math.min(PATTERN_COUNT - 1, Math.round(pattern)));
+    if (state.song.arrangement.tracks[track][bar] === p) return;
+    checkpoint();
+    setState('song', 'arrangement', 'tracks', track, bar, p);
+    engine.setArrangement(clone(state.song.arrangement));
+  }
+
+  /**
+   * Clamp a loop region so that 0 <= start < end <= length. When both ends were given and are
+   * reversed they are swapped; when only one end moved past the other, the other one follows.
+   */
+  function normLoop(loop: LoopRegion, length: number, patch: Partial<LoopRegion> = {}): LoopRegion {
+    let start = Number.isFinite(loop.start) ? Math.round(loop.start) : 0;
+    let end = Number.isFinite(loop.end) ? Math.round(loop.end) : length;
+    if ('start' in patch && 'end' in patch && end < start) [start, end] = [end, start];
+    start = Math.max(0, Math.min(length - 1, start));
+    end = Math.max(1, Math.min(length, end));
+    if (end <= start) {
+      if ('end' in patch && !('start' in patch)) start = end - 1;
+      else end = start + 1;
+    }
+    return { enabled: !!loop.enabled, start, end };
+  }
+
+  function setSongLength(bars: number) {
+    if (!Number.isFinite(bars)) return;
+    const len = Math.max(1, Math.min(MAX_SONG_BARS, Math.round(bars)));
+    const arr = state.song.arrangement;
+    if (len === arr.length) return;
+    checkpoint();
+    const tracks = {} as Record<TrackId, number[]>;
+    for (const t of TRACK_IDS) {
+      const cells = arr.tracks[t].slice(0, len);
+      const last = arr.tracks[t][arr.length - 1];
+      while (cells.length < len) cells.push(last);
+      tracks[t] = cells;
+    }
+    // Shrinking keeps a loop that was "the whole song" whole; growing keeps the region as is.
+    const loopIn = { ...arr.loop };
+    if (!loopIn.enabled && loopIn.start === 0 && loopIn.end === arr.length) loopIn.end = len;
+    const loop = normLoop(loopIn, len);
+    batch(() => {
+      setState('song', 'arrangement', reconcile({ length: len, tracks, loop }));
+      const events = truncateEvents(rawEvents(), len * STEPS_PER_BAR);
+      if (events.length !== state.song.automation.length) {
+        setAutomation(events);
+        engine.setAutomation(clone(events));
+      }
+      if (state.transport.startBar >= len) setState('transport', 'startBar', len - 1);
+    });
+    engine.setArrangement(clone(state.song.arrangement));
+  }
+
+  function setLoop(patch: Partial<LoopRegion>) {
+    if (!patch) return;
+    const cur = state.song.arrangement.loop;
+    const next = normLoop({ ...unwrap(cur), ...patch }, state.song.arrangement.length, patch);
+    if (next.enabled === cur.enabled && next.start === cur.start && next.end === cur.end) return;
+    checkpoint();
+    setState('song', 'arrangement', 'loop', next);
+    engine.setArrangement(clone(state.song.arrangement));
+  }
+
+  // --- document ----------------------------------------------------------------------------------
+  /** Install a whole song (new / demo / import / share / undo / redo) and push it to the engine. */
+  function installSong(song: Song) {
+    gestures.clear();
+    endPass();
+    batch(() => {
+      setState('song', reconcile(song));
+      setState('live', reconcile({ ...song.params }));
+      setState('automated', reconcile(automatedRecord(song.automation)));
+      if (!state.transport.playing) for (const t of TRACK_IDS) setState('active', t, song.selected[t]);
+      if (state.transport.startBar >= song.arrangement.length) setState('transport', 'startBar', song.arrangement.length - 1);
+      showHome();
+      if (state.transport.playing && state.transport.mode === 'song') chaseLive(state.transport.step);
+    });
+    cancel(automationTimer);
+    automationTimer = null;
+    engine.loadSong(snapshot());
+    scheduleSave();
+  }
+
+  function replaceSong(song: Song) {
+    checkpoint();
+    closeGroup();
+    installSong(song);
+  }
+
+  function setSongName(name: string) {
+    if (typeof name !== 'string') return;
+    const n = name.slice(0, 100);
+    if (n === state.song.name) return;
+    checkpoint('name');
+    setState('song', 'name', n);
+  }
+
+  function importSongText(text: string): boolean {
+    let song: Song;
+    try {
+      song = songFromJson(text);
+    } catch (err) {
+      notify('error', `Could not load song: ${errorText(err)}`);
+      return false;
+    }
+    replaceSong(song);
+    return true;
+  }
+
+  async function shareUrl(): Promise<string> {
+    const encoded = await encodeShare(snapshot());
+    let base = '';
+    if (typeof window !== 'undefined' && window.location) {
+      const { origin, pathname, search } = window.location;
+      base = (origin && origin !== 'null' ? origin : '') + pathname + search;
+    }
+    return `${base}#s=${encoded}`;
+  }
+
+  async function exportWav(bars?: number): Promise<Blob> {
+    setState('exportProgress', 0);
+    try {
+      return await engine.renderWav(snapshot(), {
+        mode: state.transport.mode,
+        bars,
+        onProgress: (f) => {
+          if (Number.isFinite(f)) setState('exportProgress', Math.max(0, Math.min(1, f)));
+        },
+      });
+    } finally {
+      setState('exportProgress', null);
+    }
+  }
+
+  function undo() {
+    const prev = past.pop();
+    if (!prev) return;
+    future.push(snapshot());
+    group = null;
+    installSong(prev);
+    updateHistoryFlags();
+  }
+
+  function redo() {
+    const next = future.pop();
+    if (!next) return;
+    past.push(snapshot());
+    group = null;
+    installSong(next);
+    updateHistoryFlags();
+  }
+
+  // --- shared song from the URL ------------------------------------------------------------------
+  /** The fragment being decoded right now, so the same link is never loaded twice. */
+  let openingShare: string | null = null;
+  function openShared(fragment: string | undefined) {
+    const shareMatch = /^#?s=(.+)$/.exec(fragment ?? '');
+    if (!shareMatch || fragment === openingShare) return;
+    openingShare = fragment ?? null;
+    const clearFragment = () => {
+      try {
+        if (typeof window !== 'undefined' && window.history && window.location.hash === fragment) {
+          window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+        }
+      } catch {
+        // ignore (sandboxed frames)
+      }
+    };
+    decodeShare(shareMatch[1]).then(
+      (song) => {
+        openingShare = null;
+        if (disposed) return;
+        replaceSong(song);
+        clearFragment();
+        notify('info', `Loaded shared song "${song.name}".`);
+      },
+      (err) => {
+        openingShare = null;
+        if (disposed) return;
+        clearFragment();
+        notify('error', `Could not open the shared song: ${errorText(err)}`);
+      },
+    );
+  }
+  openShared(hash);
+  // A share link opened in a tab that already shows the app only changes the fragment: the page
+  // is not reloaded, so the link has to be picked up here. (Loading is undoable, like any load.)
+  const onHashChange = () => openShared(window.location.hash);
+  const listensToHash = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+  if (listensToHash) window.addEventListener('hashchange', onHashChange);
+
+  const actions: Actions = {
+    startAudio,
+    play,
+    stop,
+    togglePlay: () => (state.transport.playing ? stop() : play()),
+    setMode,
+    setRecording,
+    locate,
+    setTempo,
+    setShuffle,
+    setParam,
+    resetParam: (id) => {
+      if (!isParamId(id)) return;
+      closeGroup(`param:${id}`); // a reset is its own undo step
+      setParam(id, paramSpec(id).def);
+    },
+    beginGesture,
+    endGesture,
+    clearAutomation,
+    selectPattern,
+    setBassStep,
+    setDrumHit,
+    setPcfStep,
+    setPatternLength,
+    patternOp,
+    copyPattern,
+    pastePattern,
+    auditionDrum,
+    auditionBass,
+    setArrangementCell,
+    setSongLength,
+    setLoop,
+    setSongName,
+    newSong: () => replaceSong(createEmptySong()),
+    loadDemo: () => replaceSong(createDemoSong()),
+    exportSongText: () => songToJson(snapshot(), true),
+    importSongText,
+    shareUrl,
+    exportWav,
+    undo,
+    redo,
+    notify,
+  };
+
+  function dispose() {
+    if (disposed) return;
+    endPass();
+    const hadSave = saveTimer !== null;
+    disposed = true;
+    unsubPosition();
+    unsubMeter();
+    if (listensToHash) window.removeEventListener('hashchange', onHashChange);
+    if (hadSave) saveNow();
+    for (const id of timers) clearTimeout(id);
+    timers.clear();
+    engine.stop();
+  }
+
+  return { state, actions, dispose };
+}

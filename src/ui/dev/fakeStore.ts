@@ -1,0 +1,473 @@
+/**
+ * An in-memory AppStore for previewing and testing the UI without the real store or engine.
+ * Actions mutate state plausibly; a timer advances the transport while "playing" and meters move.
+ * It makes no sound.
+ */
+import { batch } from 'solid-js';
+import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
+import type { Actions, AppState, AppStore, PatternOp } from '../../app/types';
+import { createEmptySong, emptyPattern } from '../../model/factory';
+import {
+  DEVICE_IDS,
+  MAX_SONG_BARS,
+  MAX_STEPS,
+  MAX_TEMPO,
+  MIN_TEMPO,
+  PATTERN_COUNT,
+  STEPS_PER_BAR,
+  TRACK_IDS,
+  type TrackId,
+} from '../../model/ids';
+import { PARAMS, clampParam, paramSpec, type ParamId } from '../../model/params';
+import type { BassPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
+import { demoSong } from './demoSong';
+
+export interface FakeStoreOptions {
+  /** Start from this song (default: the demo song). */
+  song?: Song;
+  /** Run the transport and meter timers (default true). Tests pass false and drive state by hand. */
+  timers?: boolean;
+  /** Simulate an audio start failure. */
+  audioFails?: boolean;
+}
+
+export interface FakeStore extends AppStore {
+  /** Direct state setter, for tests and the dev harness. */
+  setState: ReturnType<typeof createStore<AppState>>[1];
+}
+
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+
+function perTrack<T>(make: (t: TrackId) => T): Record<TrackId, T> {
+  const out = {} as Record<TrackId, T>;
+  for (const t of TRACK_IDS) out[t] = make(t);
+  return out;
+}
+
+export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
+  const timers = options.timers ?? true;
+  const song = clone(options.song ?? demoSong());
+  const [state, setState] = createStore<AppState>({
+    song,
+    live: { ...song.params },
+    transport: { playing: false, mode: 'pattern', recording: false, step: 0, bar: 0, startBar: 0 },
+    audio: 'off',
+    audioError: null,
+    active: { ...song.selected },
+    meters: { devices: { bass1: 0, bass2: 0, drumA: 0, drumB: 0 }, master: [0, 0] },
+    automated: { 'bass1.cutoff': true, 'pcf.freq': true, 'drumB.ch.decay': true },
+    canUndo: false,
+    canRedo: false,
+    clipboard: null,
+    exportProgress: null,
+    notice: null,
+  });
+
+  // ---------------------------------------------------------------- history
+  const undoStack: Song[] = [];
+  const redoStack: Song[] = [];
+  let gestureDepth = 0;
+  const snapshot = () => {
+    if (gestureDepth > 1) return;
+    undoStack.push(clone(unwrap(state.song)));
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack.length = 0;
+    setState({ canUndo: true, canRedo: false });
+  };
+  const restore = (s: Song) => {
+    batch(() => {
+      setState('song', reconcile(s));
+      setState('live', reconcile({ ...s.params }));
+      if (!state.transport.playing) setState('active', { ...s.selected });
+      setState({ canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
+    });
+  };
+
+  // ---------------------------------------------------------------- notices
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const notify: Actions['notify'] = (kind, text) => {
+    setState('notice', { kind, text });
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => setState('notice', null), 3500);
+  };
+
+  // ---------------------------------------------------------------- transport clock
+  let clock: ReturnType<typeof setTimeout> | undefined;
+  let meterClock: ReturnType<typeof setInterval> | undefined;
+  let phase = 0;
+
+  const enterBar = (bar: number) => {
+    if (state.transport.mode === 'pattern') {
+      setState('active', { ...unwrap(state.song.selected) });
+    } else {
+      if (state.transport.recording) {
+        // Write the user's current picks into the arrangement as it plays.
+        for (const t of TRACK_IDS) setState('song', 'arrangement', 'tracks', t, bar, state.song.selected[t]);
+      }
+      setState('active', perTrack((t) => state.song.arrangement.tracks[t][bar] ?? -1));
+    }
+  };
+
+  const hitAt = (t: TrackId, step: number): number => {
+    const idx = state.active[t];
+    if (idx < 0) return 0;
+    const p = state.song.patterns[t][idx];
+    const s = (state.transport.mode === 'song' ? step % STEPS_PER_BAR : step) % p.length;
+    if (t === 'bass1' || t === 'bass2') {
+      const st = (p as BassPattern).steps[s];
+      return st.gate ? (st.accent ? 1 : 0.7) : 0;
+    }
+    if (t === 'drumA' || t === 'drumB') {
+      return Math.max(...(p as DrumPattern).rows.map((r) => r[s])) / 2;
+    }
+    return 0;
+  };
+
+  const tick = () => {
+    const t = state.transport;
+    let step = t.step + 1;
+    if (t.mode === 'song') {
+      const loop = state.song.arrangement.loop;
+      const len = state.song.arrangement.length;
+      if (loop.enabled && step === loop.end * STEPS_PER_BAR) step = loop.start * STEPS_PER_BAR;
+      if (step >= len * STEPS_PER_BAR) {
+        stop();
+        return;
+      }
+    }
+    batch(() => {
+      if (step % STEPS_PER_BAR === 0) enterBar(Math.floor(step / STEPS_PER_BAR));
+      setState('transport', { step, bar: Math.floor(step / STEPS_PER_BAR) });
+      for (const d of DEVICE_IDS) {
+        const h = hitAt(d, step);
+        if (h > 0 && !state.live[`${d}.mute`]) {
+          setState('meters', 'devices', d, Math.max(state.meters.devices[d], h * (0.5 + state.live[`${d}.level`] * 0.6)));
+        }
+      }
+    });
+    schedule();
+  };
+
+  const schedule = () => {
+    const ms = (60_000 / state.song.tempo / 4) * (state.transport.step % 2 === 0 ? 1 + state.song.shuffle / 3 : 1 - state.song.shuffle / 3);
+    clock = setTimeout(tick, ms);
+  };
+
+  const meterTick = () => {
+    phase += 0.04;
+    batch(() => {
+      let peak = 0;
+      for (const d of DEVICE_IDS) {
+        const v = state.meters.devices[d] * 0.82;
+        setState('meters', 'devices', d, v < 0.002 ? 0 : v);
+        peak = Math.max(peak, v);
+      }
+      const m = peak * (0.6 + state.live['master.level'] * 0.6);
+      setState('meters', 'master', [m * (0.95 + Math.random() * 0.05), m * (0.9 + Math.random() * 0.1)]);
+      // Automation playback: wobble automated knobs in song mode.
+      if (state.transport.playing && state.transport.mode === 'song') {
+        for (const id of Object.keys(state.automated) as ParamId[]) {
+          if (!state.automated[id] || paramSpec(id).kind !== 'knob') continue;
+          const base = state.song.params[id];
+          setState('live', id, Math.min(1, Math.max(0, base + 0.25 * Math.sin(phase * 2 + id.length))));
+        }
+      }
+    });
+  };
+
+  const startAudio = async () => {
+    if (state.audio === 'on') return;
+    setState({ audio: 'starting', audioError: null });
+    await new Promise((r) => setTimeout(r, timers ? 350 : 0));
+    if (options.audioFails) {
+      setState({ audio: 'error', audioError: 'AudioContext could not be created (simulated failure).' });
+      return;
+    }
+    setState('audio', 'on');
+    if (timers && !meterClock) meterClock = setInterval(meterTick, 40);
+  };
+
+  const play = () => {
+    if (state.audio !== 'on') void startAudio();
+    clearTimeout(clock);
+    const t = state.transport;
+    const step = t.mode === 'song' ? t.startBar * STEPS_PER_BAR : 0;
+    batch(() => {
+      setState('transport', { playing: true, step, bar: Math.floor(step / STEPS_PER_BAR) });
+      enterBar(Math.floor(step / STEPS_PER_BAR));
+    });
+    if (timers) schedule();
+  };
+  function stop() {
+    clearTimeout(clock);
+    batch(() => {
+      setState('transport', 'playing', false);
+      setState('active', { ...unwrap(state.song.selected) });
+      for (const id of PARAMS) setState('live', id.id, state.song.params[id.id]);
+    });
+  }
+
+  // ---------------------------------------------------------------- pattern helpers
+  const selIdx = (t: TrackId) => state.song.selected[t];
+  const editPattern = (t: TrackId, fn: (p: any) => void) => {
+    snapshot();
+    setState('song', 'patterns', t, selIdx(t), produce(fn));
+  };
+  const rotate = <T,>(arr: T[], len: number, dir: 1 | -1) => {
+    const head = arr.slice(0, len);
+    const out = dir === 1 ? [head[len - 1], ...head.slice(0, len - 1)] : [...head.slice(1), head[0]];
+    for (let i = 0; i < len; i++) arr[i] = out[i];
+  };
+
+  const patternOp = (t: TrackId, op: PatternOp) => {
+    const isBass = t === 'bass1' || t === 'bass2';
+    if ((op === 'transposeUp' || op === 'transposeDown') && !isBass) return;
+    editPattern(t, (p) => {
+      if (op === 'clear') {
+        const e = emptyPattern(t) as any;
+        if (isBass) p.steps = e.steps;
+        else if (t === 'pcf') p.steps = e.steps;
+        else p.rows = e.rows;
+      } else if (op === 'shiftLeft' || op === 'shiftRight') {
+        const dir = op === 'shiftRight' ? 1 : -1;
+        if (isBass || t === 'pcf') rotate(p.steps, p.length, dir);
+        else for (const r of p.rows) rotate(r, p.length, dir);
+      } else if (op === 'transposeUp' || op === 'transposeDown') {
+        const d = op === 'transposeUp' ? 1 : -1;
+        for (const s of (p as BassPattern).steps) {
+          let n = s.note + d;
+          if (n > 12) {
+            n -= 12;
+            s.oct = Math.min(1, s.oct + 1) as -1 | 0 | 1;
+          }
+          if (n < 0) {
+            n += 12;
+            s.oct = Math.max(-1, s.oct - 1) as -1 | 0 | 1;
+          }
+          s.note = n;
+        }
+      } else if (op === 'randomize') {
+        if (isBass) {
+          (p as BassPattern).steps = Array.from({ length: MAX_STEPS }, () => ({
+            note: [0, 3, 5, 7, 10, 12][Math.floor(Math.random() * 6)],
+            oct: (Math.random() < 0.15 ? 1 : Math.random() < 0.1 ? -1 : 0) as -1 | 0 | 1,
+            gate: Math.random() < 0.7,
+            accent: Math.random() < 0.25,
+            slide: Math.random() < 0.2,
+          }));
+        } else if (t === 'pcf') {
+          (p as PcfPattern).steps = Array.from({ length: MAX_STEPS }, () => Math.random() < 0.35);
+        } else {
+          (p as DrumPattern).rows = p.rows.map((_: DrumHit[], v: number) =>
+            Array.from({ length: MAX_STEPS }, () => {
+              const r = Math.random();
+              const density = v === 0 || v === 10 ? 0.4 : 0.12;
+              return (r < density * 0.3 ? 2 : r < density ? 1 : 0) as DrumHit;
+            }),
+          );
+        }
+      }
+    });
+  };
+
+  let clipboardData: unknown = null;
+  const kindOf = (t: TrackId) => (t === 'pcf' ? 'pcf' : t.startsWith('bass') ? 'bass' : 'drum') as 'bass' | 'drum' | 'pcf';
+
+  // ---------------------------------------------------------------- actions
+  const actions: Actions = {
+    startAudio,
+    play,
+    stop,
+    togglePlay: () => (state.transport.playing ? stop() : play()),
+    setMode: (mode) => {
+      if (mode === state.transport.mode) return;
+      setState('transport', 'mode', mode);
+      if (state.transport.playing) play();
+    },
+    setRecording: (on) => setState('transport', 'recording', on),
+    locate: (bar) => {
+      setState('transport', { startBar: bar });
+      if (!state.transport.playing) setState('transport', { step: bar * STEPS_PER_BAR, bar });
+      else if (state.transport.mode === 'song') play();
+    },
+    setTempo: (bpm) => {
+      snapshot();
+      setState('song', 'tempo', Math.min(MAX_TEMPO, Math.max(MIN_TEMPO, bpm)));
+    },
+    setShuffle: (a) => {
+      snapshot();
+      setState('song', 'shuffle', Math.min(1, Math.max(0, a)));
+    },
+    setParam: (id, value) => {
+      const v = clampParam(id, value);
+      if (gestureDepth === 0) snapshot();
+      batch(() => {
+        setState('song', 'params', id, v);
+        setState('live', id, v);
+        if (state.transport.recording && state.transport.playing && state.transport.mode === 'song') setState('automated', id, true);
+      });
+    },
+    resetParam: (id) => actions.setParam(id, paramSpec(id).def),
+    beginGesture: () => {
+      gestureDepth++;
+      snapshot();
+    },
+    endGesture: () => {
+      gestureDepth = Math.max(0, gestureDepth - 1);
+    },
+    clearAutomation: (id) => {
+      snapshot();
+      if (id) setState('automated', id, false);
+      else setState('automated', reconcile({}));
+      notify('info', id ? 'Automation cleared.' : 'All automation cleared.');
+    },
+    selectPattern: (t, index) => {
+      setState('song', 'selected', t, index);
+      if (!state.transport.playing || state.transport.mode === 'song') {
+        if (!state.transport.playing) setState('active', t, index);
+      }
+    },
+    setBassStep: (device, step, patch) => {
+      snapshot();
+      setState('song', 'patterns', device, selIdx(device), 'steps', step, patch);
+    },
+    setDrumHit: (device, voice, step, hit) => {
+      snapshot();
+      setState('song', 'patterns', device, selIdx(device), 'rows', voice, step, hit);
+    },
+    setPcfStep: (step, on) => {
+      snapshot();
+      setState('song', 'patterns', 'pcf', selIdx('pcf'), 'steps', step, on);
+    },
+    setPatternLength: (t, length) => {
+      snapshot();
+      setState('song', 'patterns', t, selIdx(t), 'length', Math.min(MAX_STEPS, Math.max(1, Math.round(length))));
+    },
+    patternOp,
+    copyPattern: (t) => {
+      clipboardData = clone(unwrap(state.song.patterns[t][selIdx(t)]));
+      setState('clipboard', kindOf(t));
+      notify('info', 'Pattern copied.');
+    },
+    pastePattern: (t) => {
+      if (state.clipboard !== kindOf(t) || !clipboardData) return;
+      snapshot();
+      setState('song', 'patterns', t, selIdx(t), reconcile(clone(clipboardData) as any));
+    },
+    auditionDrum: () => {
+      if (state.audio !== 'on') void startAudio();
+    },
+    auditionBass: () => {
+      if (state.audio !== 'on') void startAudio();
+    },
+    setArrangementCell: (t, bar, pattern) => {
+      if (bar < 0 || bar >= state.song.arrangement.length) return;
+      snapshot();
+      setState('song', 'arrangement', 'tracks', t, bar, Math.max(-1, Math.min(PATTERN_COUNT - 1, pattern)));
+    },
+    setSongLength: (bars) => {
+      const n = Math.max(1, Math.min(MAX_SONG_BARS, Math.round(bars)));
+      snapshot();
+      setState(
+        'song',
+        'arrangement',
+        produce((a) => {
+          for (const t of TRACK_IDS) {
+            const row = a.tracks[t];
+            const last = row[row.length - 1] ?? 0;
+            if (n > row.length) a.tracks[t] = [...row, ...new Array(n - row.length).fill(last)];
+            else a.tracks[t] = row.slice(0, n);
+          }
+          a.length = n;
+          a.loop.end = Math.min(a.loop.end, n);
+          a.loop.start = Math.min(a.loop.start, a.loop.end - 1);
+        }),
+      );
+      if (state.transport.startBar >= n) setState('transport', 'startBar', 0);
+    },
+    setLoop: (patch) => {
+      snapshot();
+      setState('song', 'arrangement', 'loop', patch);
+    },
+    setSongName: (name) => {
+      snapshot();
+      setState('song', 'name', name);
+    },
+    newSong: () => {
+      snapshot();
+      restore(createEmptySong());
+      setState('automated', reconcile({}));
+    },
+    loadDemo: () => {
+      snapshot();
+      restore(demoSong());
+    },
+    exportSongText: () => JSON.stringify(unwrap(state.song), null, 2),
+    importSongText: (text) => {
+      try {
+        const s = JSON.parse(text) as Song;
+        if (!s || typeof s !== 'object' || !s.patterns || !s.arrangement) throw new Error('not a song');
+        snapshot();
+        restore(s);
+        return true;
+      } catch {
+        notify('error', 'That file is not a SYRA song.');
+        return false;
+      }
+    },
+    shareUrl: async () => `${location.origin}${location.pathname}#song=${btoa(state.song.name)}`,
+    exportWav: async () => {
+      for (let i = 0; i <= 20; i++) {
+        setState('exportProgress', i / 20);
+        await new Promise((r) => setTimeout(r, timers ? 60 : 0));
+      }
+      setState('exportProgress', null);
+      return silentWav();
+    },
+    undo: () => {
+      const prev = undoStack.pop();
+      if (!prev) return;
+      redoStack.push(clone(unwrap(state.song)));
+      restore(prev);
+    },
+    redo: () => {
+      const next = redoStack.pop();
+      if (!next) return;
+      undoStack.push(clone(unwrap(state.song)));
+      restore(next);
+    },
+    notify,
+  };
+
+  return {
+    state,
+    actions,
+    setState,
+    dispose: () => {
+      clearTimeout(clock);
+      clearInterval(meterClock);
+      clearTimeout(noticeTimer);
+    },
+  };
+}
+
+function silentWav(): Blob {
+  const samples = 4410;
+  const buf = new ArrayBuffer(44 + samples * 4);
+  const v = new DataView(buf);
+  const w = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF');
+  v.setUint32(4, 36 + samples * 4, true);
+  w(8, 'WAVE');
+  w(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 2, true);
+  v.setUint32(24, 44100, true);
+  v.setUint32(28, 44100 * 4, true);
+  v.setUint16(32, 4, true);
+  v.setUint16(34, 16, true);
+  w(36, 'data');
+  v.setUint32(40, samples * 4, true);
+  return new Blob([buf], { type: 'audio/wav' });
+}

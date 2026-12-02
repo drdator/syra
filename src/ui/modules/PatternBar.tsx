@@ -1,0 +1,185 @@
+import { For, Show, createEffect, createSignal, on } from 'solid-js';
+import type { PatternOp } from '../../app/types';
+import { BANK_NAMES, MAX_STEPS, PATTERNS_PER_BANK, patternName, type TrackId } from '../../model/ids';
+import type { BassPattern, DrumPattern, PcfPattern } from '../../model/types';
+import { Stepper } from '../controls/Stepper';
+import { TRACK_LABELS, useStore } from '../ctx';
+
+const BANK_IDX = [0, 1, 2, 3];
+const SLOT_IDX = [0, 1, 2, 3, 4, 5, 6, 7];
+
+function clipKind(track: TrackId): 'bass' | 'drum' | 'pcf' {
+  return track === 'pcf' ? 'pcf' : track.startsWith('bass') ? 'bass' : 'drum';
+}
+
+function useTrack(track: TrackId) {
+  const { state } = useStore();
+  const selected = () => state.song.selected[track];
+  const active = () => state.active[track];
+  const queued = () => state.transport.playing && state.transport.mode === 'pattern' && active() !== selected();
+  return { selected, active, queued };
+}
+
+/** Pattern selector of one track: bank A to D, then slot 1 to 8. */
+export function PatternSelect(props: { track: TrackId }) {
+  const { state, actions } = useStore();
+  const track = props.track;
+  const { selected, active, queued } = useTrack(track);
+  const [bank, setBank] = createSignal(Math.floor(selected() / PATTERNS_PER_BANK));
+  createEffect(on(selected, (s) => setBank(Math.floor(s / PATTERNS_PER_BANK)), { defer: true }));
+
+  const hasContent = (index: number) => {
+    const p = state.song.patterns[track][index];
+    if (!p) return false;
+    if (track === 'pcf') return (p as PcfPattern).steps.some(Boolean);
+    if (track === 'bass1' || track === 'bass2') return (p as BassPattern).steps.some((s) => s.gate);
+    return (p as DrumPattern).rows.some((r) => r.some((h) => h > 0));
+  };
+  const bankHas = (b: number) => {
+    // A bank is marked when it holds the selected or the sounding pattern.
+    const lo = b * PATTERNS_PER_BANK;
+    const inBank = (i: number) => i >= lo && i < lo + PATTERNS_PER_BANK;
+    return inBank(selected()) || (state.transport.playing && inBank(active()));
+  };
+
+  return (
+    <div class="pattern-select" role="group" aria-label={`${TRACK_LABELS[track]} pattern`}>
+      <div class="seg banks" role="group" aria-label="Bank">
+        <For each={BANK_IDX}>
+          {(b) => (
+            <button
+              type="button"
+              class="bank"
+              classList={{ viewing: bank() === b, holds: bankHas(b) }}
+              data-track={track}
+              data-bank={b}
+              aria-pressed={bank() === b}
+              title={`Show bank ${BANK_NAMES[b]}`}
+              onClick={() => setBank(b)}
+            >
+              {BANK_NAMES[b]}
+            </button>
+          )}
+        </For>
+      </div>
+      <div class="seg slots">
+        <For each={SLOT_IDX}>
+          {(slot) => {
+            const index = () => bank() * PATTERNS_PER_BANK + slot;
+            const isSel = () => selected() === index();
+            return (
+              <button
+                type="button"
+                class="slot"
+                classList={{
+                  selected: isSel(),
+                  queued: isSel() && queued(),
+                  sounding: state.transport.playing && active() === index(),
+                  filled: hasContent(index()),
+                }}
+                data-track={track}
+                data-pattern={index()}
+                aria-pressed={isSel()}
+                title={
+                  isSel() && queued()
+                    ? `${patternName(index())} is queued: it starts at the next bar`
+                    : `Select pattern ${patternName(index())}${hasContent(index()) ? '' : ' (empty)'}`
+                }
+                onClick={() => actions.selectPattern(track, index())}
+              >
+                <span class="slot-num">{slot + 1}</span>
+              </button>
+            );
+          }}
+        </For>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The name of the pattern on the panel (the one being edited) and, while playing, how it relates
+ * to what is heard: the same pattern, one that starts at the next bar, or another one entirely.
+ */
+export function PatternStatus(props: { track: TrackId }) {
+  const { state } = useStore();
+  const { selected, active, queued } = useTrack(props.track);
+  const status = () => {
+    const t = state.transport;
+    if (!t.playing) return '';
+    if (t.mode === 'song') {
+      if (active() === selected()) return 'Playing';
+      return active() === -1 ? 'Silent this bar. Editing' : `Song plays ${patternName(active())}. Editing`;
+    }
+    return queued() ? 'Starts next bar' : 'Playing';
+  };
+  return (
+    <div class="pattern-status" classList={{ queued: queued() }} aria-live="polite">
+      <span class="pattern-name">{patternName(selected())}</span>
+      <span class="pattern-status-text">{status()}</span>
+    </div>
+  );
+}
+
+/** Length and editing tools for the selected pattern of one track. */
+export function PatternTools(props: { track: TrackId }) {
+  const { state, actions } = useStore();
+  const track = props.track;
+  const pattern = () => state.song.patterns[track][state.song.selected[track]];
+  const isBass = track === 'bass1' || track === 'bass2';
+  const tool = (op: PatternOp, label: string, title: string) => (
+    <button type="button" class="tool" data-track={track} data-op={op} title={title} aria-label={title} onClick={() => actions.patternOp(track, op)}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div class="pattern-tools" role="group" aria-label={`${TRACK_LABELS[track]} pattern tools`}>
+      <Stepper
+        value={pattern().length}
+        min={1}
+        max={MAX_STEPS}
+        label={`${TRACK_LABELS[track]} pattern length`}
+        caption="Steps"
+        title="Pattern length in steps (1 to 16)"
+        onChange={(v) => actions.setPatternLength(track, v)}
+        attrs={{ 'data-track': track, 'data-length': pattern().length }}
+      />
+      <span class="tool-group">
+        {tool('shiftLeft', '←', 'Shift the pattern one step left')}
+        {tool('shiftRight', '→', 'Shift the pattern one step right')}
+      </span>
+      <Show when={isBass}>
+        <span class="tool-group">
+          {tool('transposeDown', '−1', 'Transpose down a semitone')}
+          {tool('transposeUp', '+1', 'Transpose up a semitone')}
+        </span>
+      </Show>
+      <span class="tool-spacer" />
+      <span class="tool-group">
+        {tool('randomize', 'Random', 'Replace this pattern with a random one')}
+        {tool('clear', 'Clear', 'Clear every step of this pattern')}
+      </span>
+      <span class="tool-group">
+        <button type="button" class="tool" data-track={track} data-op="copy" title="Copy this pattern" onClick={() => actions.copyPattern(track)}>
+          Copy
+        </button>
+        <button
+          type="button"
+          class="tool"
+          data-track={track}
+          data-op="paste"
+          disabled={state.clipboard !== clipKind(track)}
+          title={
+            state.clipboard === clipKind(track)
+              ? 'Paste the copied pattern over this one'
+              : 'Nothing to paste: copy a pattern of this kind first'
+          }
+          onClick={() => actions.pastePattern(track)}
+        >
+          Paste
+        </button>
+      </span>
+    </div>
+  );
+}
