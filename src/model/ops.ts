@@ -2,8 +2,9 @@
  * Pattern operations. Every function is pure: it returns a NEW pattern and never mutates its
  * input. Randomizers take a `() => number` source in [0, 1) so they are deterministic in tests.
  */
-import { KIT_VOICES, MAX_STEPS, type DrumId, type TrackId } from './ids';
-import type { AnyPattern, BassPattern, BassStep, DrumHit, DrumPattern, PcfPattern } from './types';
+import { CHORD_TYPES } from './chords';
+import { KIT_VOICES, MAX_STEPS, type ChordId, type DrumId, type TrackId } from './ids';
+import type { AnyPattern, BassPattern, BassStep, ChordPattern, ChordStep, DrumHit, DrumPattern, PcfPattern } from './types';
 import { emptyPattern } from './factory';
 
 export type Random = () => number;
@@ -16,10 +17,17 @@ export function isDrumTrack(track: TrackId): track is DrumId {
   return track === 'drumA' || track === 'drumB';
 }
 
+export function isChordTrack(track: TrackId): track is ChordId {
+  return track === 'chord';
+}
+
+/** Bass and chord patterns: a list of step records (the others hold plain values). */
+type NotePattern = BassPattern | ChordPattern;
+
 export function clonePattern<T extends AnyPattern>(p: T): T {
   if ('rows' in p) return { length: p.length, rows: p.rows.map((r) => r.slice()) } as T;
   if (typeof p.steps[0] === 'boolean') return { length: p.length, steps: (p.steps as boolean[]).slice() } as T;
-  return { length: p.length, steps: (p as BassPattern).steps.map((s) => ({ ...s })) } as T;
+  return { length: p.length, steps: (p as NotePattern).steps.map((s) => ({ ...s })) } as T;
 }
 
 // --- clear ---------------------------------------------------------------------------------
@@ -53,8 +61,8 @@ export function shiftPattern<T extends AnyPattern>(p: T, dir: -1 | 1): T {
   if (typeof p.steps[0] === 'boolean') {
     return { length: p.length, steps: rotate(p.steps as boolean[], p.length, dir, same) } as T;
   }
-  const bp = p as BassPattern;
-  return { length: bp.length, steps: rotate(bp.steps, bp.length, dir, (s) => ({ ...s })) } as T;
+  const np = p as NotePattern;
+  return { length: np.length, steps: rotate<BassStep | ChordStep>(np.steps, np.length, dir, (s) => ({ ...s })) } as T;
 }
 
 // --- transpose -------------------------------------------------------------------------------
@@ -70,7 +78,7 @@ export function stepPitch(s: Pick<BassStep, 'note' | 'oct'>): number {
  * Pitches that can be written two ways (note 12 / oct n == note 0 / oct n+1) keep the octave
  * when possible, so a run of transposes stays in the same octave register.
  */
-export function transposeStep(s: BassStep, delta: number): BassStep {
+export function transposeStep<S extends Pick<BassStep, 'note' | 'oct'>>(s: S, delta: number): S {
   let note = s.note + delta;
   let oct: number = s.oct;
   if (note > 12) {
@@ -82,6 +90,11 @@ export function transposeStep(s: BassStep, delta: number): BassStep {
   }
   if (oct < -1 || oct > 1) return { ...s };
   return { ...s, note, oct: oct as BassStep['oct'] };
+}
+
+/** Transpose every root of a chord pattern, like transposeBass: the chords move in parallel. */
+export function transposeChord(p: ChordPattern, delta: number): ChordPattern {
+  return { length: p.length, steps: p.steps.map((s) => transposeStep(s, delta)) };
 }
 
 /**
@@ -225,10 +238,60 @@ export function randomPcfPattern(rnd: Random, length = MAX_STEPS): PcfPattern {
   return { length, steps };
 }
 
+const chordIndex = (id: string) => CHORD_TYPES.findIndex((c) => c.id === id);
+
+/** Where the chords of a random pattern fall: stabs (a list of steps) or held chords ([step, length]). */
+const CHORD_FIGURES: { stabs?: number[]; held?: [number, number][] }[] = [
+  { stabs: [2, 6, 10, 14] },
+  { stabs: [0, 3, 6, 10, 13] },
+  { stabs: [0, 3, 6, 8, 11, 14] },
+  { stabs: [2, 5, 10, 13] },
+  { stabs: [0, 7, 10] },
+  { held: [[0, 6], [8, 6]] },
+  { held: [[0, 3], [6, 2], [8, 3], [14, 2]] },
+];
+
+/**
+ * Chords in a minor key: a figure of stabs or held chords, on the key's minor seventh chord
+ * alone or moving between it and one or two of its neighbours (one chord per half bar).
+ */
+export function randomChordPattern(rnd: Random, length = MAX_STEPS): ChordPattern {
+  const key = pick(rnd, [0, 2, 5, 7, 9], [3, 1, 2, 1, 3]);
+  const home = pick(rnd, ['min7', 'min9', 'min'], [4, 2, 2]);
+  // Semitones above the key and the chord that belongs there (iv, v, bVI, bVII, bIII).
+  const neighbours: [number, string][] = [[5, 'min7'], [7, 'min7'], [8, 'maj7'], [10, 'maj'], [3, 'maj7']];
+  const second = pick(rnd, neighbours, [3, 2, 3, 2, 2]);
+  const third = pick(rnd, neighbours);
+  // The chord of each half bar.
+  const plan = pick(rnd, [[0, 0], [0, 1], [0, 2], [1, 0]], [3, 4, 1, 2]).map((k) => (k === 0 ? [0, home] : k === 1 ? second : third) as [number, string]);
+  const figure = pick(rnd, CHORD_FIGURES, [3, 3, 2, 2, 1, 2, 2]);
+  const accentRate = 0.15 + rnd() * 0.2;
+
+  const steps: ChordStep[] = Array.from({ length: MAX_STEPS }, (_, i) => {
+    const [above, type] = plan[i < MAX_STEPS / 2 ? 0 : 1];
+    // Keep the roots within an octave of each other: everything above the fifth drops below the key.
+    const pitch = key + (above > 7 ? above - 12 : above);
+    const oct = (pitch < 0 ? -1 : pitch > 12 ? 1 : 0) as ChordStep['oct'];
+    return { note: pitch - 12 * oct, oct, chord: chordIndex(type), gate: false, accent: false, tie: false };
+  });
+  for (const i of figure.stabs ?? []) {
+    steps[i].gate = true;
+    steps[i].accent = chance(rnd, accentRate);
+  }
+  for (const [start, len] of figure.held ?? []) {
+    for (let i = start; i < start + len && i < MAX_STEPS; i++) {
+      steps[i].gate = true;
+      steps[i].tie = i < start + len - 1;
+    }
+  }
+  return { length, steps };
+}
+
 /** Randomize the pattern of any track, keeping its length. */
 export function randomizePattern<T extends AnyPattern>(track: TrackId, p: T, rnd: Random): T {
   if (isBassTrack(track)) return randomBassPattern(rnd, p.length) as T;
   if (isDrumTrack(track)) return randomDrumPattern(track, rnd, p.length) as T;
+  if (isChordTrack(track)) return randomChordPattern(rnd, p.length) as T;
   return randomPcfPattern(rnd, p.length) as T;
 }
 
@@ -236,5 +299,5 @@ export function randomizePattern<T extends AnyPattern>(track: TrackId, p: T, rnd
 export function isPatternEmpty(p: AnyPattern): boolean {
   if ('rows' in p) return p.rows.every((r) => r.every((h) => h === 0));
   if (typeof p.steps[0] === 'boolean') return (p.steps as boolean[]).every((s) => !s);
-  return (p as BassPattern).steps.every((s) => !s.gate);
+  return (p as NotePattern).steps.every((s) => !s.gate);
 }

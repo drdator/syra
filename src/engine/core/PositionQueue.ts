@@ -4,6 +4,8 @@
  * If it is not drained and fills up, the oldest records are overwritten (the newest position
  * is always the most useful one).
  */
+import { TRACK_IDS } from '../../model/ids';
+
 export interface PositionRecord {
   /** Absolute frame at which this position took effect. */
   frame: number;
@@ -28,7 +30,7 @@ export class PositionQueue {
       playing: false,
       mode: 0,
       step: 0,
-      active: new Int16Array(5),
+      active: new Int16Array(TRACK_IDS.length),
     }));
   }
 

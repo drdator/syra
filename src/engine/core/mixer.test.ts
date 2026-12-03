@@ -50,6 +50,59 @@ describe('mixer gains', () => {
     expect(o.l).toBeCloseTo(M * (16 / 9), 5);
   });
 
+  it('solo closes the fader of every device that is not soloed; solos add up; mute wins', () => {
+    const s = dcRig();
+    s.core.setParam('drumA.solo', 1);
+    let o = settleOut(s);
+    expect(o.l).toBeCloseTo(M * 1, 5);
+    expect(o.r).toBeCloseTo(0, 5);
+    s.core.setParam('drumB.solo', 1);
+    o = settleOut(s);
+    expect(o.l).toBeCloseTo(M * 1, 5);
+    expect(o.r).toBeCloseTo(M * 0.5, 5);
+    s.core.setParam('drumA.mute', 1); // a muted device stays silent even when it is soloed
+    o = settleOut(s);
+    expect(o.l).toBeCloseTo(0, 5);
+    expect(o.r).toBeCloseTo(M * 0.5, 5);
+    s.core.setParam('drumB.solo', 0); // drumA's solo still holds the others down
+    o = settleOut(s);
+    expect(o.l).toBeCloseTo(0, 5);
+    expect(o.r).toBeCloseTo(0, 5);
+    s.core.setParam('drumA.solo', 0); // no solo left: drumB is back at its level, drumA still muted
+    o = settleOut(s);
+    expect(o.l).toBeCloseTo(0, 5);
+    expect(o.r).toBeCloseTo(M * 0.5, 5);
+  });
+
+  it('solo also takes the other devices out of the sends, and is smoothed', () => {
+    const s = dcRig();
+    s.rig.delay[0].wetL = 1;
+    s.rig.delay[0].wetR = 0;
+    s.core.setParam('drumB.delaySend', 1);
+    expect(settleOut(s).l).toBeCloseTo(M * (1 + 0.5), 5); // drumA dry + drumB's delay wet
+    s.core.setParam('drumA.solo', 1);
+    const { L, R } = render(s, 4800, 128);
+    let maxStep = 0;
+    for (let i = 1; i < L.length; i++) maxStep = Math.max(maxStep, Math.abs(L[i] - L[i - 1]), Math.abs(R[i] - R[i - 1]));
+    expect(maxStep).toBeLessThan(0.01);
+    expect(L[4799]).toBeCloseTo(M * 1, 5);
+    expect(R[4799]).toBeCloseTo(0, 5);
+  });
+
+  it('a song loaded with a solo on starts with the other devices silent', () => {
+    const sg = song(120);
+    sg.params['drumA.pan'] = 0;
+    sg.params['drumB.pan'] = 1;
+    sg.params['drumA.solo'] = 1;
+    const s = setup(sg);
+    s.rig.kits[0].dc = 1;
+    s.rig.kits[1].dc = 0.5;
+    const { L, R } = render(s, 256, 128);
+    expect(L[0]).toBeCloseTo(M * 1, 6);
+    expect(R[0]).toBe(0);
+    expect(R[255]).toBe(0);
+  });
+
   it('gain changes are smoothed (no jumps)', () => {
     const s = dcRig();
     render(s, 256, 128);
@@ -127,8 +180,9 @@ describe('mixer gains', () => {
     expect(m[0]).toBe(0);
     expect(m[2]).toBeCloseTo(1, 6);
     expect(m[3]).toBeCloseTo(0.125, 5);
-    expect(m[4]).toBeCloseTo(M, 5);
-    expect(m[5]).toBeCloseTo(M * 0.125, 5);
+    expect(m[4]).toBe(0); // the chord synth, silent here
+    expect(m[5]).toBeCloseTo(M, 5);
+    expect(m[6]).toBeCloseTo(M * 0.125, 5);
     expect(s.core.takeMeters()).toBeNull();
   });
 });
@@ -150,7 +204,7 @@ describe('insert routing', () => {
     expect(settleOut(s, 1000).l).toBeCloseTo(M * 1, 5);
   });
 
-  it('dist.amount / dist.shape go to all four distortions', () => {
+  it('dist.amount / dist.shape go to the distortion of every device', () => {
     const s = setup(song(120));
     s.core.setParam('dist.shape', 0.3);
     expect(s.rig.log.calls.filter((c) => c.call === 'setParam').map((c) => [c.unit, ...c.args])).toEqual([
@@ -158,6 +212,7 @@ describe('insert routing', () => {
       ['dist1', 'shape', 0.3],
       ['dist2', 'shape', 0.3],
       ['dist3', 'shape', 0.3],
+      ['dist4', 'shape', 0.3],
     ]);
   });
 

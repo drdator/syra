@@ -30,9 +30,23 @@
  *    played step of that track had gate && slide, the note is tied: noteOn(..., slide=true), with
  *    no gate-off in between. A step without slide closes its gate about half a step after it
  *    starts; a step with slide keeps it open until the next step starts.
+ *  - CHORDS: a step with gate=true strikes the chord CHORD_TYPES[chord] on the root
+ *    CHORD_BASE_NOTE + note + 12 * oct. Gates work as for the bass, with `tie` in the place of
+ *    `slide`: a step without tie lets go about half a step after it starts, a step with tie holds
+ *    until the next step starts, and a chord that follows a tied one is played legato (the notes
+ *    the two share keep sounding and are not struck again).
  *  - DRUMS: hit 1 = trigger(voice, false), hit 2 = trigger(voice, true).
  *  - PCF: a true step retriggers the pattern filter envelope.
  *  - Edits to patterns, params, tempo etc. are heard immediately, without restarting playback.
+ *  - QUEUED PARAMS: queueParam() is setParam() that waits for the end of the pattern. While
+ *    playing, the value is held until the track the param belongs to (bass1.mute -> bass1) starts
+ *    its sounding pattern over or gets another pattern: in pattern mode when
+ *    globalStep % pattern.length === 0 or a selected pattern takes over at a bar boundary, in song
+ *    mode when stepInBar % pattern.length === 0 (so at every bar at the latest). Params of no track
+ *    wait for the next bar. The change is made about 15 ms before that step, so a mute has closed
+ *    and an unmute has opened by the time the step sounds. While stopped it is applied at once,
+ *    and stop() (or the end of the song) applies everything that still waits. setParam() on the
+ *    same param and loadSong() drop a waiting value. onQueuedParam reports each applied change.
  */
 import type { BassId, DeviceId, DrumId, TrackId } from '../model/ids';
 import type { ParamId } from '../model/params';
@@ -86,6 +100,8 @@ export interface Engine {
   /** Replace all engine state (params, patterns, selection, arrangement, automation, tempo, shuffle). Keeps transport and mode. */
   loadSong(song: Song): void;
   setParam(id: ParamId, value: number): void;
+  /** Set a param at the end of its track's pattern (see QUEUED PARAMS above). */
+  queueParam(id: ParamId, value: number): void;
   setTempo(bpm: number): void;
   setShuffle(amount: number): void;
   /** Replace one pattern's contents. */
@@ -105,6 +121,8 @@ export interface Engine {
   triggerDrum(device: DrumId, voiceIndex: number, accent: boolean): void;
   /** Audition a short bass note (about a step long) immediately, independent of the transport. */
   auditionBass(device: BassId, midiNote: number, accent: boolean): void;
+  /** Audition a chord (about two steps long) immediately: MIDI note of the root, index into CHORD_TYPES. */
+  auditionChord(midiRoot: number, chordType: number, accent: boolean): void;
 
   /**
    * Position updates: fired at every step boundary while playing, and once on start and on stop
@@ -113,6 +131,8 @@ export interface Engine {
   onPosition(cb: (pos: EnginePosition) => void): () => void;
   /** Peak meters, roughly 20-30 times per second while the engine is running. */
   onMeter(cb: (levels: MeterLevels) => void): () => void;
+  /** Fired when a queueParam() change has been applied, with the value it was given (clamped). */
+  onQueuedParam(cb: (id: ParamId, value: number) => void): () => void;
 
   /**
    * Render a song offline to a 16-bit stereo WAV. Independent of the live AudioContext: works

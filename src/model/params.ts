@@ -9,8 +9,10 @@
  *
  * Tempo and shuffle are song-level properties, not params (they are not automated).
  */
+import { CHORD_RATIOS } from './chords';
 import {
   BASS_IDS,
+  CHORD_ID,
   DEVICE_IDS,
   DRUM_IDS,
   KIT_A_VOICE_PARAMS,
@@ -20,6 +22,8 @@ import {
   type BassId,
   type BassSynthParam,
   type ChannelParam,
+  type ChordId,
+  type ChordSynthParam,
   type DeviceId,
 } from './ids';
 
@@ -28,6 +32,7 @@ type VoiceParamIds<K extends string, M extends Record<string, readonly string[]>
 }[keyof M & string];
 
 export type BassParamId = `${BassId}.${BassSynthParam}`;
+export type ChordParamId = `${ChordId}.${ChordSynthParam}`;
 export type ChannelParamId = `${DeviceId}.${ChannelParam}`;
 export type DrumParamId =
   | 'drumA.accent'
@@ -43,6 +48,7 @@ export type MasterParamId = 'master.level';
 
 export type ParamId =
   | BassParamId
+  | ChordParamId
   | ChannelParamId
   | DrumParamId
   | DelayParamId
@@ -73,6 +79,8 @@ export const COMP_TARGETS = ['off', 'master', ...DEVICE_IDS] as const;
 export const PCF_TARGETS = ['off', ...DEVICE_IDS] as const;
 export const PCF_MODES = ['lp', 'bp'] as const;
 export const BASS_WAVES = ['saw', 'square'] as const;
+/** `chord.ratio` options: CHORD_RATIOS as text. */
+export const CHORD_RATIO_OPTIONS = CHORD_RATIOS.map(String);
 /** `delay.steps` options: value index i means a delay of (i + 1) steps. */
 export const DELAY_STEP_OPTIONS = Array.from({ length: 16 }, (_, i) => String(i + 1));
 
@@ -84,6 +92,7 @@ const LABELS: Record<string, string> = {
   envmod: 'Env Mod',
   decay: 'Decay',
   accent: 'Accent',
+  slide: 'Slide',
   level: 'Level',
   pan: 'Pan',
   delaySend: 'Delay',
@@ -92,6 +101,7 @@ const LABELS: Record<string, string> = {
   damp: 'Damp',
   dist: 'Dist',
   mute: 'Mute',
+  solo: 'Solo',
   tone: 'Tone',
   snappy: 'Snappy',
   attack: 'Attack',
@@ -106,6 +116,9 @@ const LABELS: Record<string, string> = {
   mode: 'Mode',
   freq: 'Freq',
   q: 'Q',
+  fm: 'FM',
+  release: 'Release',
+  detune: 'Detune',
 };
 
 const KNOB_DEFAULTS: Record<string, number> = {
@@ -115,6 +128,8 @@ const KNOB_DEFAULTS: Record<string, number> = {
   envmod: 0.5,
   decay: 0.4,
   accent: 0.6,
+  // Centre = the classic fixed slide time, so songs saved before the knob existed sound the same.
+  slide: 0.5,
   level: 0.75,
   pan: 0.5,
   delaySend: 0,
@@ -141,8 +156,10 @@ function buildParams(): ParamSpec[] {
     knob(`${b}.cutoff`);
     knob(`${b}.reso`);
     knob(`${b}.envmod`);
-    knob(`${b}.decay`);
+    // 0.5 s, the default from before the knob's range was widened (see SONG_VERSION 2).
+    knob(`${b}.decay`, 0.7);
     knob(`${b}.accent`);
+    knob(`${b}.slide`);
   }
 
   for (const d of DRUM_IDS) {
@@ -155,6 +172,18 @@ function buildParams(): ParamSpec[] {
     }
   }
 
+  // The chord synth. Added after the registry's first version, like everything below that names
+  // it: the dense index is not saved, so the position in the list is free.
+  add(`${CHORD_ID}.ratio`, 'select', 1, { options: CHORD_RATIO_OPTIONS });
+  // A push of about one radian: a clear second harmonic over a solid fundamental. (At 1:1 the
+  // fundamental all but disappears near 1.84 radians, which is where the knob's centre is.)
+  knob(`${CHORD_ID}.fm`, 0.35);
+  knob(`${CHORD_ID}.decay`, 0.45);
+  knob(`${CHORD_ID}.attack`, 0.1);
+  knob(`${CHORD_ID}.release`, 0.45);
+  knob(`${CHORD_ID}.detune`, 0.3);
+  knob(`${CHORD_ID}.accent`);
+
   for (const d of DEVICE_IDS) {
     knob(`${d}.level`);
     knob(`${d}.pan`, 0.5, { bipolar: true });
@@ -162,6 +191,7 @@ function buildParams(): ParamSpec[] {
     knob(`${d}.reverbSend`);
     add(`${d}.dist`, 'switch', 0);
     add(`${d}.mute`, 'switch', 0);
+    add(`${d}.solo`, 'switch', 0);
   }
 
   add('delay.steps', 'select', 2, { options: DELAY_STEP_OPTIONS });

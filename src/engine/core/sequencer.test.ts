@@ -153,7 +153,7 @@ describe('pattern mode', () => {
     s.core.play();
     render(s, 10, 128);
     expect(s.rig.log.find('drumA', 'trigger').map((c) => c.args[0])).toEqual([1]);
-    expect(s.positions[0].active).toEqual([0, 0, 1, 0, 0]);
+    expect(s.positions[0].active).toEqual([0, 0, 1, 0, 0, 0]);
   });
 
   it('stop reports a final position and selection becomes active', () => {
@@ -165,7 +165,7 @@ describe('pattern mode', () => {
     const last = s.core.positions.shift()!;
     expect(last.playing).toBe(false);
     expect(last.step).toBe(3);
-    expect(Array.from(last.active)).toEqual([0, 0, 1, 0, 0]);
+    expect(Array.from(last.active)).toEqual([0, 0, 1, 0, 0, 0]);
   });
 
   it('ignores automation', () => {
@@ -210,7 +210,7 @@ describe('song mode', () => {
     expect(pos[32].active[2]).toBe(-1);
     expect(Math.floor(pos[32].step / 16)).toBe(2);
     const last = pos[64];
-    expect(last).toEqual({ frame: 4 * BAR, playing: false, mode: 1, step: 63, active: [0, 0, 0, 0, 0] });
+    expect(last).toEqual({ frame: 4 * BAR, playing: false, mode: 1, step: 63, active: [0, 0, 0, 0, 0, 0] });
     expect(s.core.playing).toBe(false);
   });
 

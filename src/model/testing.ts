@@ -1,7 +1,8 @@
 /** Test helpers shared by model and app tests (not exported from the model index). */
+import { CHORD_COUNT } from './chords';
 import { KIT_VOICES, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { PARAMS, paramMax } from './params';
-import type { BassStep, DrumHit, Song } from './types';
+import type { BassStep, ChordStep, DrumHit, Song } from './types';
 import { createEmptySong } from './factory';
 import { normalizeSong } from './serialize';
 
@@ -33,6 +34,10 @@ export function randomSong(rnd: () => number): Song {
       if (t === 'bass1' || t === 'bass2') {
         pat.steps = Array.from({ length: MAX_STEPS }, (): BassStep => ({
           note: int(13), oct: (int(3) - 1) as BassStep['oct'], gate: rnd() < 0.5, accent: rnd() < 0.3, slide: rnd() < 0.2,
+        }));
+      } else if (t === 'chord') {
+        pat.steps = Array.from({ length: MAX_STEPS }, (): ChordStep => ({
+          note: int(13), oct: (int(3) - 1) as ChordStep['oct'], chord: int(CHORD_COUNT), gate: rnd() < 0.5, accent: rnd() < 0.3, tie: rnd() < 0.3,
         }));
       } else if (t === 'drumA' || t === 'drumB') {
         pat.rows = KIT_VOICES[t].map(() => Array.from({ length: MAX_STEPS }, () => int(3) as DrumHit));

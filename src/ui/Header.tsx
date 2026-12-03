@@ -1,4 +1,5 @@
-import { Index, Show, createMemo, createSelector, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Index, Show, createMemo, createSelector, createSignal, onCleanup, onMount } from 'solid-js';
+import { DEMO_SONGS } from '../model/demo';
 import { MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids';
 import { NumberScrub } from './controls/Stepper';
 import { useStore } from './ctx';
@@ -238,9 +239,20 @@ function DocMenu() {
         <button type="button" role="menuitem" data-action="new" onClick={run(() => actions.newSong())}>
           New empty song
         </button>
-        <button type="button" role="menuitem" data-action="demo" onClick={run(() => actions.loadDemo())}>
-          Load demo song
-        </button>
+        <hr />
+        <p class="doc-heading" id="demo-songs-heading">
+          Demo songs
+        </p>
+        <div role="group" aria-labelledby="demo-songs-heading">
+          <For each={DEMO_SONGS}>
+            {(demo) => (
+              <button type="button" role="menuitem" data-action="demo" data-demo={demo.id} title={`Load the demo song "${demo.name}"`} onClick={run(() => actions.loadDemo(demo.id))}>
+                {demo.name}
+                <small>{demo.style}</small>
+              </button>
+            )}
+          </For>
+        </div>
         <hr />
         <button type="button" role="menuitem" data-action="save" onClick={run(save)}>
           Save to file
@@ -308,8 +320,10 @@ function AudioChip() {
 const HELP: { head: string; body: string }[] = [
   { head: 'Drum steps', body: 'Click a step for a hit, again for an accent, again to clear it. Drag across steps to paint. Click a voice name to hear it and bring up its knobs.' },
   { head: 'Bass notes', body: 'Click a row to place a note, click the note to remove it. The four rows underneath set octave, accent and slide for each step.' },
+  { head: 'Chords', body: 'Click a row to place a chord on that note; the dimmer rows show its other notes. The Chord row under the notes picks which chord it is, and the next chord you place takes the same kind. Tie holds a chord into the next step.' },
   { head: 'Knobs', body: 'Drag up or down; hold Shift for fine steps. Double-click resets a knob. Right-click for more. Arrow keys and the wheel work on the focused knob.' },
   { head: 'Patterns', body: 'Each instrument has 32 patterns: bank A to D, slot 1 to 8. While playing, a new pick starts at the next bar.' },
+  { head: 'Mute and solo', body: 'Hold Shift while clicking Mute or Solo and the switch waits until that instrument\'s pattern ends. Its lamp blinks meanwhile; Shift-click again to take it back.' },
   { head: 'Song', body: 'Switch to Song to play the arrangement bar by bar. With Rec on, knob moves and pattern picks are recorded while the song plays.' },
   { head: 'Keys', body: 'Space plays and stops. Ctrl or Cmd + Z undoes, with Shift it redoes.' },
 ];

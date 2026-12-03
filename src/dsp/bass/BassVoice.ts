@@ -59,11 +59,22 @@ const FILTER_DRIVE = 0.7;
 const OUTPUT_LEVEL = 0.76;
 const MAKEUP_EXP = 0.7;
 
-/** Filter envelope: linear attack, exponential decay. Decay knob time = time to fall to 5%. */
+/**
+ * Filter envelope: linear attack, exponential decay. The Decay knob sets the time to fall to 5%:
+ * 20 ms at 0, 200 ms at the centre, 2 s at 1. The classic circuit only has the upper half
+ * (0.2 .. 2 s), but in a sequence a note sounds for half a step, some 60 ms, and over so short a
+ * stretch those times are hard to tell apart. The lower half is where the envelope closes inside
+ * the note. Accented notes take ACCENT_DECAY whatever the knob says, as in the classic circuit.
+ */
 const FENV_ATTACK = 0.003;
-const DECAY_MIN = 0.2;
+const DECAY_MIN = 0.02;
 const DECAY_MAX = 2.0;
+const ACCENT_DECAY = 0.2;
 const DECAY_TO_TAU = 1 / Math.log(20);
+/** Decay knob (0..1) to the time the filter envelope takes to fall to 5%, in seconds. */
+export function decaySecondsFor(knob: number): number {
+  return DECAY_MIN * Math.pow(DECAY_MAX / DECAY_MIN, clamp01(knob));
+}
 
 /** Amplitude envelope. */
 const AMP_ATTACK = 0.003;
@@ -82,8 +93,16 @@ const WOW_CHARGE_MIN = 0.002;
 const WOW_CHARGE_MAX = 0.06;
 const WOW_DISCHARGE_TAU = 0.3;
 
-/** Slide: RC glide in the pitch (log-frequency) domain. */
-const SLIDE_TAU = 0.03;
+/**
+ * Slide: RC glide in the pitch (log-frequency) domain. The Slide knob sets the time constant:
+ * 5 ms at 0, 30 ms at the centre (the fixed value of the classic circuit), 180 ms at 1. Written
+ * around the centre so that the default is exactly 30 ms.
+ */
+const SLIDE_TAU_MID = 0.03;
+const SLIDE_TAU_SPAN = 6;
+export function slideTauFor(knob: number): number {
+  return SLIDE_TAU_MID * Math.pow(SLIDE_TAU_SPAN, 2 * clamp01(knob) - 1);
+}
 /** Knob smoothing. */
 const PARAM_TAU = 0.012;
 const WAVE_XFADE_TAU = 0.003;
@@ -122,14 +141,14 @@ export class BassVoice implements BassVoiceDsp {
   private cutoffT = 0.4;
   private resoT = 0.6;
   private envmodT = 0.5;
-  private decayT = 0.4;
+  private decayT = 0.7;
   private accentT = 0.6;
   private waveS = 0;
   private tuneS = 0.5;
   private cutoffS = 0.4;
   private resoS = 0.6;
   private envmodS = 0.5;
-  private decayS = 0.4;
+  private decayS = 0.7;
   private accentS = 0.6;
 
   // derived from smoothed params, recomputed only on change
@@ -143,7 +162,7 @@ export class BassVoice implements BassVoiceDsp {
   // ---- per-rate constants
   private readonly cParam: number;
   private readonly cWave: number;
-  private readonly cSlide: number;
+  private cSlide: number;
   private readonly cAccent: number;
   private readonly cAmpSmooth: number;
   private readonly ampAttackStep: number;
@@ -196,14 +215,14 @@ export class BassVoice implements BassVoiceDsp {
 
     this.cParam = coef(PARAM_TAU, fs);
     this.cWave = coef(WAVE_XFADE_TAU, fs);
-    this.cSlide = coef(SLIDE_TAU, fs);
+    this.cSlide = coef(slideTauFor(0.5), fs);
     this.cAccent = coef(ACCENT_SMOOTH_TAU, fs);
     this.cAmpSmooth = coef(AMP_SMOOTH_TAU, fs);
     this.ampAttackStep = 1 / (AMP_ATTACK * fs);
     this.ampDecayMul = Math.exp(-1 / (AMP_DECAY_TAU * fs));
     this.ampReleaseMul = Math.exp(-1 / (AMP_RELEASE_TAU * fs));
     this.fenvAttackStep = 1 / (FENV_ATTACK * fs);
-    this.decayMulAccent = Math.exp(-1 / (DECAY_MIN * DECAY_TO_TAU * fs));
+    this.decayMulAccent = Math.exp(-1 / (ACCENT_DECAY * DECAY_TO_TAU * fs));
     this.wowDischarge = coef(WOW_DISCHARGE_TAU, fs);
     this.inHpA = Math.exp((-2 * Math.PI * INPUT_HP_HZ) / this.fsi);
     this.outHpA = Math.exp((-2 * Math.PI * OUTPUT_HP_HZ) / fs);
@@ -238,6 +257,11 @@ export class BassVoice implements BassVoiceDsp {
         break;
       case 'accent':
         this.accentT = clamp01(value);
+        break;
+      case 'slide':
+        // No smoothing needed: the glide's state is the pitch itself, which stays continuous
+        // when its rate changes.
+        this.cSlide = coef(slideTauFor(value), this.sampleRate);
         break;
       default:
         break;
@@ -474,8 +498,7 @@ export class BassVoice implements BassVoiceDsp {
   private updateDecay(): void {
     const d = this.decayS;
     this.decayLast = d;
-    const seconds = DECAY_MIN * Math.pow(DECAY_MAX / DECAY_MIN, d);
-    this.decayMulKnob = Math.exp(-1 / (seconds * DECAY_TO_TAU * this.sampleRate));
+    this.decayMulKnob = Math.exp(-1 / (decaySecondsFor(d) * DECAY_TO_TAU * this.sampleRate));
   }
 
   private wake(): void {

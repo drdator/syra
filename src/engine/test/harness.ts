@@ -1,7 +1,8 @@
 /** Shared helpers for engine tests. */
 import { SynthCore } from '../core/SynthCore';
 import { createEmptySong } from '../../model/factory';
-import type { BassPattern, DrumPattern, PcfPattern, Song } from '../../model/types';
+import { PARAM_IDS } from '../../model/params';
+import type { BassPattern, ChordPattern, DrumPattern, PcfPattern, Song } from '../../model/types';
 import { makeFakeDsp, type FakeRig } from './fakes';
 
 export interface Pos {
@@ -16,6 +17,8 @@ export interface Setup {
   core: SynthCore;
   rig: FakeRig;
   positions: Pos[];
+  /** Queued param changes the core reported as applied: [param id, value]. */
+  applied: [string, number][];
 }
 
 export function setup(song: Song = createEmptySong(), sampleRate = 48000): Setup {
@@ -25,7 +28,7 @@ export function setup(song: Song = createEmptySong(), sampleRate = 48000): Setup
   core.loadSong(song);
   core.settle();
   rig.log.clear();
-  return { core, rig, positions: [] };
+  return { core, rig, positions: [], applied: [] };
 }
 
 /** Render `frames` in calls of `chunk`, collecting positions. Returns the audio. */
@@ -43,6 +46,9 @@ export function render(s: Setup, frames: number, chunk = 128): { L: Float32Array
 }
 
 export function drain(s: Setup): void {
+  const a = s.core.applied;
+  for (let k = 0; k < a.count; k++) s.applied.push([PARAM_IDS[a.param[k]], a.value[k]]);
+  a.count = 0;
   for (let p = s.core.positions.shift(); p; p = s.core.positions.shift()) {
     s.positions.push({ frame: p.frame, playing: p.playing, mode: p.mode, step: p.step, active: Array.from(p.active) });
   }
@@ -77,6 +83,27 @@ export function bass(
     st.oct = v.oct ?? 0;
     st.accent = v.accent ?? false;
     st.slide = v.slide ?? false;
+  }
+  return p;
+}
+
+/** Chords on the given steps of a chord pattern; `chord` is an index into CHORD_TYPES (default 0, major). */
+export function chord(
+  s: Song,
+  pattern: number,
+  steps: Record<number, { note?: number; oct?: -1 | 0 | 1; chord?: number; accent?: boolean; tie?: boolean }>,
+  length = 16,
+): ChordPattern {
+  const p = s.patterns.chord[pattern];
+  p.length = length;
+  for (const [k, v] of Object.entries(steps)) {
+    const st = p.steps[Number(k)];
+    st.gate = true;
+    st.note = v.note ?? 0;
+    st.oct = v.oct ?? 0;
+    st.chord = v.chord ?? 0;
+    st.accent = v.accent ?? false;
+    st.tie = v.tie ?? false;
   }
   return p;
 }

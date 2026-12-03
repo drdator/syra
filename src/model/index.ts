@@ -1,4 +1,5 @@
 export * from './ids';
+export * from './chords';
 export * from './params';
 export * from './types';
 export * from './factory';

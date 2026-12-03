@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bass, drum, expectedStepFrame, frames, pcf, render, setup, song } from '../test/harness';
+import { bass, chord, drum, expectedStepFrame, frames, pcf, render, setup, song } from '../test/harness';
 
 /** Every step of every bar has a bd hit, so drumA triggers mark step starts. */
 function everyStep(tempo: number) {
@@ -108,6 +108,9 @@ describe('chunking invariance', () => {
     bass(s, 'bass1', 0, { 0: {}, 2: { slide: true, note: 3 }, 3: { note: 7 }, 6: { accent: true }, 9: { slide: true }, 13: { oct: 1 } }, 14);
     bass(s, 'bass2', 0, { 1: { slide: true }, 2: { slide: true }, 5: {} }, 7);
     pcf(s, 0, [0, 3, 6, 9]);
+    chord(s, 0, { 0: { tie: true }, 1: { chord: 3 }, 4: { note: 5, accent: true }, 7: { tie: true }, 9: { oct: 1, tie: true }, 10: { oct: 1, tie: true } }, 11);
+    s.params['chord.dist'] = 1;
+    s.params['chord.reverbSend'] = 0.5;
     s.params['bass1.dist'] = 1;
     s.params['drumA.delaySend'] = 0.6;
     s.params['bass2.pan'] = 0.2;
@@ -120,6 +123,8 @@ describe('chunking invariance', () => {
       { t: 9.71, p: 'pcf.target', v: 4 },
       { t: 21, p: 'bass2.mute', v: 1 },
       { t: 0, p: 'bass2.mute', v: 0 },
+      { t: 0, p: 'chord.pan', v: 0.5 },
+      { t: 13.4, p: 'chord.pan', v: 0.1 },
     ];
     s.automation.sort((a, b) => a.t - b.t);
     s.arrangement.loop = { enabled: true, start: 0, end: 2 };
@@ -130,6 +135,7 @@ describe('chunking invariance', () => {
     const s = setup(busySetup(), 44100);
     s.rig.bass[0].value = 0.5;
     s.rig.bass[1].value = 0.3;
+    s.rig.chord[0].value = 0.2;
     s.rig.kits[1].dc = 0.1;
     s.rig.delay[0].wetL = 0.5;
     s.rig.delay[0].wetR = 0.25;
@@ -141,6 +147,9 @@ describe('chunking invariance', () => {
     s.core.setParam('drumA.dist', 1);
     s.core.setParam('comp.target', 4);
     s.core.setShuffle(0.8);
+    s.core.queueParam('bass1.mute', 1);
+    s.core.queueParam('drumB.solo', 1);
+    s.core.auditionChord(60, 3, true);
     const b = render(s, 150000, chunk);
     return { s, L: [...a.L, ...b.L], R: [...a.R, ...b.R] };
   }
@@ -154,9 +163,11 @@ describe('chunking invariance', () => {
       expect(Buffer.from(new Float32Array(r.R).buffer).equals(Buffer.from(new Float32Array(r128.R).buffer))).toBe(true);
       expect(r.s.rig.log.calls).toEqual(r128.s.rig.log.calls);
       expect(r.s.positions).toEqual(r128.s.positions);
+      expect(r.s.applied).toEqual(r128.s.applied);
     }
     // Sanity: the run actually did things.
     expect(r128.s.rig.log.calls.length).toBeGreaterThan(100);
     expect(r128.L.some((x) => x !== 0)).toBe(true);
+    expect(r128.s.applied).toEqual([['bass1.mute', 1], ['drumB.solo', 1]]);
   });
 });

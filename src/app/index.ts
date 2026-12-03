@@ -30,12 +30,15 @@ import {
   type DrumId,
   type TrackId,
 } from '../model/ids';
+import { CHORD_COUNT, chordRoot } from '../model/chords';
 import { clampParam, isParamId, paramSpec, type ParamId } from '../model/params';
 import type {
   AnyPattern,
   AutomationEvent,
   BassPattern,
   BassStep,
+  ChordPattern,
+  ChordStep,
   DrumHit,
   DrumPattern,
   LoopRegion,
@@ -58,10 +61,12 @@ import {
   clearPattern,
   clonePattern,
   isBassTrack,
+  isChordTrack,
   isDrumTrack,
   randomizePattern,
   shiftPattern,
   transposeBass,
+  transposeChord,
 } from '../model/ops';
 import { songFromJson, songToJson } from '../model/serialize';
 import { decodeShare, encodeShare } from '../model/share';
@@ -142,6 +147,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     active: { ...initial.selected },
     meters: zeroMeters(),
     automated: automatedRecord(initial.automation),
+    queued: {},
     canUndo: false,
     canRedo: false,
     clipboard: null,
@@ -423,6 +429,13 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       if (!pos.playing) {
         showHome();
         for (const t of TRACK_IDS) setState('active', t, state.song.selected[t]);
+        // Stopping makes the waiting changes at once. The engine reports each of them as well;
+        // whichever arrives first counts.
+        for (const id of Object.keys(state.queued) as ParamId[]) {
+          const v = state.queued[id];
+          setState('queued', id, undefined);
+          if (v !== undefined) changeParam(id, v, 'changed');
+        }
         if (wasPlaying) {
           endPass();
           if (pos.mode === 'song' || state.transport.mode === 'song') restoreLive();
@@ -463,6 +476,13 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
 
   const unsubMeter = engine.onMeter((levels) => {
     if (!disposed) setState('meters', reconcile(levels));
+  });
+
+  const unsubQueued = engine.onQueuedParam((id, v) => {
+    // A change that was taken back or replaced in the meantime is not ours any more.
+    if (disposed || state.queued[id] !== v) return;
+    setState('queued', id, undefined);
+    changeParam(id, v, 'never');
   });
 
   // --- audio -------------------------------------------------------------------------------------
@@ -561,22 +581,52 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   function setParam(id: ParamId, value: number) {
     if (!isParamId(id)) return;
     const v = clampParam(id, value);
+    // Setting a control by hand takes back a change that waits for the end of the pattern; the
+    // engine has to hear of it even when the value stays the same, to drop its waiting change.
+    const waiting = state.queued[id] !== undefined;
+    if (waiting) setState('queued', id, undefined);
+    changeParam(id, v, waiting ? 'always' : 'changed');
+  }
+
+  /**
+   * Give a control the (clamped) value `v`. The engine is told when that changes the value, or
+   * regardless with 'always'; 'never' is for a value the engine already has.
+   */
+  function changeParam(id: ParamId, v: number, tell: 'changed' | 'always' | 'never') {
     if (recordingActive()) {
       recordParam(id, v);
       return;
     }
-    if (v === state.song.params[id] && v === state.live[id]) return;
-    const automated = !!state.automated[id];
+    const changed = v !== state.song.params[id] || v !== state.live[id];
     if (v !== state.song.params[id]) {
       checkpoint(gestures.has(id) ? `gesture:${id}` : `param:${id}`, gestures.has(id));
       setState('song', 'params', id, v);
-      if (automated) {
+      if (state.automated[id]) {
         setAutomation(setAnchorValue(rawEvents(), id, v));
         scheduleAutomationPush();
       }
     }
-    setState('live', id, v);
-    engine.setParam(id, v);
+    if (changed) setState('live', id, v);
+    if (tell === 'always' || (changed && tell === 'changed')) engine.setParam(id, v);
+  }
+
+  function queueParam(id: ParamId, value: number) {
+    if (!isParamId(id)) return;
+    const v = clampParam(id, value);
+    if (!state.transport.playing) {
+      setParam(id, v);
+      return;
+    }
+    if (v === state.live[id]) {
+      // The control is already there: take a waiting change back (setParam makes the engine drop it).
+      if (state.queued[id] !== undefined) {
+        setState('queued', id, undefined);
+        engine.setParam(id, v);
+      }
+      return;
+    }
+    setState('queued', id, v);
+    engine.queueParam(id, v);
   }
 
   function beginGesture(id: ParamId) {
@@ -657,6 +707,24 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     pushPattern(device, idx);
   }
 
+  function setChordStep(step: number, patch: Partial<ChordStep>) {
+    if (!validStep(step) || !patch) return;
+    const idx = state.song.selected.chord;
+    const cur = state.song.patterns.chord[idx].steps[step];
+    const next: Partial<ChordStep> = {};
+    if (typeof patch.note === 'number' && Number.isFinite(patch.note)) next.note = Math.max(0, Math.min(12, Math.round(patch.note)));
+    if (typeof patch.oct === 'number' && Number.isFinite(patch.oct)) next.oct = Math.max(-1, Math.min(1, Math.round(patch.oct))) as ChordStep['oct'];
+    if (typeof patch.chord === 'number' && Number.isFinite(patch.chord)) next.chord = Math.max(0, Math.min(CHORD_COUNT - 1, Math.round(patch.chord)));
+    for (const k of ['gate', 'accent', 'tie'] as const) if (typeof patch[k] === 'boolean') next[k] = patch[k];
+    const keys = (Object.keys(next) as (keyof ChordStep)[]).filter((k) => next[k] !== cur[k]);
+    if (!keys.length) return;
+    checkpoint();
+    batch(() => {
+      for (const k of keys) setState('song', 'patterns', 'chord', idx, 'steps', step, k, next[k] as never);
+    });
+    pushPattern('chord', idx);
+  }
+
   function setDrumHit(device: DrumId, voiceIndex: number, step: number, hit: DrumHit) {
     if (!isDrumTrack(device) || !validStep(step)) return;
     if (!Number.isInteger(voiceIndex) || voiceIndex < 0 || voiceIndex >= KIT_VOICES[device].length) return;
@@ -712,8 +780,9 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         break;
       case 'transposeUp':
       case 'transposeDown':
-        if (!isBassTrack(track)) return;
-        next = transposeBass(cur as BassPattern, op === 'transposeUp' ? 1 : -1);
+        if (isBassTrack(track)) next = transposeBass(cur as BassPattern, op === 'transposeUp' ? 1 : -1);
+        else if (isChordTrack(track)) next = transposeChord(cur as ChordPattern, op === 'transposeUp' ? 1 : -1);
+        else return;
         break;
       case 'randomize':
         next = randomizePattern(track, cur, Math.random);
@@ -724,7 +793,11 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     replacePattern(track, idx, next);
   }
 
-  type Clip = { kind: 'bass'; pattern: BassPattern } | { kind: 'drum'; pattern: DrumPattern } | { kind: 'pcf'; pattern: PcfPattern };
+  type Clip =
+    | { kind: 'bass'; pattern: BassPattern }
+    | { kind: 'drum'; pattern: DrumPattern }
+    | { kind: 'pcf'; pattern: PcfPattern }
+    | { kind: 'chord'; pattern: ChordPattern };
   let clip: Clip | null = null;
 
   function copyPattern(track: TrackId) {
@@ -734,7 +807,9 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       ? { kind: 'bass', pattern: p as BassPattern }
       : isDrumTrack(track)
         ? { kind: 'drum', pattern: p as DrumPattern }
-        : { kind: 'pcf', pattern: p as PcfPattern };
+        : isChordTrack(track)
+          ? { kind: 'chord', pattern: p as ChordPattern }
+          : { kind: 'pcf', pattern: p as PcfPattern };
     setState('clipboard', clip.kind);
   }
 
@@ -744,6 +819,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     let next: AnyPattern;
     if (clip.kind === 'bass' && isBassTrack(track)) next = clonePattern(clip.pattern);
     else if (clip.kind === 'pcf' && track === 'pcf') next = clonePattern(clip.pattern);
+    else if (clip.kind === 'chord' && isChordTrack(track)) next = clonePattern(clip.pattern);
     else if (clip.kind === 'drum' && isDrumTrack(track)) {
       const src = clip.pattern;
       // Rows map by voice index; voices the source lacks stay empty.
@@ -766,6 +842,15 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     const midi = BASS_BASE_NOTE + s.note + 12 * s.oct;
     const accent = s.accent;
     withAudio(() => engine.auditionBass(device, midi, accent));
+  }
+
+  function auditionChord(step: number) {
+    if (!validStep(step)) return;
+    const s = state.song.patterns.chord[state.song.selected.chord].steps[step];
+    const root = chordRoot(s);
+    const type = s.chord;
+    const accent = s.accent;
+    withAudio(() => engine.auditionChord(root, type, accent));
   }
 
   // --- arrangement -------------------------------------------------------------------------------
@@ -844,6 +929,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       setState('song', reconcile(song));
       setState('live', reconcile({ ...song.params }));
       setState('automated', reconcile(automatedRecord(song.automation)));
+      setState('queued', reconcile({})); // loadSong makes the engine drop its waiting changes too
       if (!state.transport.playing) for (const t of TRACK_IDS) setState('active', t, song.selected[t]);
       if (state.transport.startBar >= song.arrangement.length) setState('transport', 'startBar', song.arrangement.length - 1);
       showHome();
@@ -974,6 +1060,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     setTempo,
     setShuffle,
     setParam,
+    queueParam,
     resetParam: (id) => {
       if (!isParamId(id)) return;
       closeGroup(`param:${id}`); // a reset is its own undo step
@@ -984,6 +1071,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     clearAutomation,
     selectPattern,
     setBassStep,
+    setChordStep,
     setDrumHit,
     setPcfStep,
     setPatternLength,
@@ -992,12 +1080,13 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     pastePattern,
     auditionDrum,
     auditionBass,
+    auditionChord,
     setArrangementCell,
     setSongLength,
     setLoop,
     setSongName,
     newSong: () => replaceSong(createEmptySong()),
-    loadDemo: () => replaceSong(createDemoSong()),
+    loadDemo: (id?: string) => replaceSong(createDemoSong(typeof id === 'string' ? id : undefined)),
     exportSongText: () => songToJson(snapshot(), true),
     importSongText,
     shareUrl,
@@ -1014,6 +1103,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     disposed = true;
     unsubPosition();
     unsubMeter();
+    unsubQueued();
     if (listensToHash) window.removeEventListener('hashchange', onHashChange);
     if (hadSave) saveNow();
     for (const id of timers) clearTimeout(id);

@@ -9,7 +9,7 @@ import { PatternSelect, PatternStatus, PatternTools } from './PatternBar';
  */
 export function ModuleFrame(props: {
   track: TrackId;
-  kind: 'bass' | 'drum' | 'pcf';
+  kind: 'bass' | 'drum' | 'pcf' | 'chord';
   title: string;
   label?: string;
   controls: JSX.Element;

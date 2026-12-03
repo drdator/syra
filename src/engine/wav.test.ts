@@ -5,7 +5,7 @@ import { KIT_A_VOICES } from '../model/ids';
 import type { Song } from '../model/types';
 import { SynthCore } from './core/SynthCore';
 import { makeFakeDsp } from './test/fakes';
-import { bass, drum, pcf, song } from './test/harness';
+import { bass, chord, drum, pcf, song } from './test/harness';
 import { encodeWav16, renderSongToFloat, renderSongToFloatAsync, renderWav } from './wav';
 
 /** A busy song: all tracks, slides, accents, effects on, automation, loop region. */
@@ -21,11 +21,15 @@ function busySong(): Song {
     bass(s, 'bass1', p, { 0: { accent: true }, 1: { slide: true, note: 3 }, 2: { note: 7 }, 5: { oct: 1, accent: true }, 7: { slide: true }, 8: { note: 10 }, 12: {}, 14: { slide: true, oct: -1 }, 15: {} });
     bass(s, 'bass2', p, { 0: { oct: -1 }, 3: { slide: true }, 4: { note: 5 }, 8: { accent: true } }, 12);
     pcf(s, p, [0, 3, 6, 10]);
+    chord(s, p, { 0: { note: 9, chord: 3, accent: true }, 3: { note: 9, chord: 3 }, 6: { note: 5, chord: 2, tie: true }, 7: { note: 5, chord: 2, tie: true }, 8: { note: 7, chord: 4 }, 11: { note: 12, oct: 1, chord: 7, accent: true } }, 12);
   }
   Object.assign(s.params, {
     'bass1.dist': 1,
     'drumA.dist': 1,
     'bass1.delaySend': 0.6,
+    'chord.level': 1,
+    'chord.fm': 0.8,
+    'chord.reverbSend': 0.5,
     'drumB.delaySend': 0.4,
     'delay.feedback': 0.85,
     'pcf.target': 2,
@@ -37,7 +41,7 @@ function busySong(): Song {
     'drumB.level': 1,
   });
   s.arrangement.length = 6;
-  for (const t of ['bass1', 'bass2', 'drumA', 'drumB', 'pcf'] as const) s.arrangement.tracks[t] = [0, 1, 0, -1, 1, 0];
+  for (const t of ['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord'] as const) s.arrangement.tracks[t] = [0, 1, 0, -1, 1, 0];
   s.automation = [
     { t: 0, p: 'bass1.cutoff', v: 0.2 },
     { t: 0, p: 'comp.target', v: 1 },
@@ -160,6 +164,47 @@ describe('integration with realDsp', () => {
     const real = limiterIsReal();
     console.log(`[engine] realDsp busy song: peak ${peak.toFixed(4)}, limiter ${real ? 'real' : 'placeholder (ceiling not asserted)'}`);
     if (real) expect(peak).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('integration: the chord synth through the real engine', () => {
+  function chordsAlone(edit: (s: Song) => void = () => {}): { left: Float32Array; right: Float32Array } {
+    const s = song(120);
+    chord(s, 0, { 0: { note: 9, chord: 3, tie: true }, 1: { note: 9, chord: 3, tie: true }, 2: { note: 9, chord: 3 }, 8: { note: 7, chord: 0, accent: true } });
+    edit(s);
+    return renderSongToFloat(s, { mode: 'pattern', bars: 1, tailSeconds: 1, sampleRate: 48000 });
+  }
+  const peakOf = (x: Float32Array, from = 0, to = x.length) => {
+    let p = 0;
+    for (let i = from; i < to; i++) p = Math.max(p, Math.abs(x[i]));
+    return p;
+  };
+
+  it('a chord pattern is heard, at a level that leaves the mix room', () => {
+    const out = chordsAlone();
+    const S = 6000;
+    expect(out.left.every((x) => Number.isFinite(x))).toBe(true);
+    // Sounding from the first step, silent in the rest between the two chords' tails, back on step 8.
+    expect(peakOf(out.left, 0, 3 * S)).toBeGreaterThan(0.1);
+    expect(peakOf(out.left, 0, 3 * S)).toBeLessThan(0.5);
+    expect(peakOf(out.left, 7 * S, 8 * S)).toBeLessThan(peakOf(out.left, 0, 3 * S) * 0.2);
+    // The accented chord is the louder one. (Measured as power, since a peak depends on how the notes
+    // line up; and it shares no note with the first chord, so all its voices start from silence.)
+    const rms = (from: number, to: number) => Math.sqrt(out.left.subarray(from, to).reduce((a, x) => a + x * x, 0) / (to - from));
+    expect(rms(8 * S + 600, 8 * S + 3000)).toBeGreaterThan(rms(600, 3000) * 1.25);
+    // Centre pan: both sides alike.
+    expect(peakOf(out.right)).toBeCloseTo(peakOf(out.left), 6);
+  });
+
+  it('mute silences it and the knobs change what comes out', () => {
+    expect(peakOf(chordsAlone((s) => (s.params['chord.mute'] = 1)).left)).toBe(0);
+    const base = chordsAlone();
+    const fm = chordsAlone((s) => (s.params['chord.fm'] = 1));
+    const slow = chordsAlone((s) => (s.params['chord.attack'] = 1));
+    const differs = (a: Float32Array, b: Float32Array) => a.some((x, i) => Math.abs(x - b[i]) > 1e-3);
+    expect(differs(base.left, fm.left)).toBe(true);
+    // A one second attack has barely begun after a tenth of a second.
+    expect(peakOf(slow.left, 0, 4800)).toBeLessThan(peakOf(base.left, 0, 4800) * 0.5);
   });
 });
 

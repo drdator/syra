@@ -30,7 +30,7 @@ describe('param registry', () => {
   it('contains the expected ids', () => {
     for (const id of [
       'bass1.cutoff', 'bass2.wave', 'drumA.bd.decay', 'drumA.cb.level', 'drumB.bd.attack',
-      'drumB.rd.tune', 'drumA.accent', 'bass1.level', 'drumB.mute', 'delay.steps', 'dist.shape',
+      'drumB.rd.tune', 'drumA.accent', 'bass1.level', 'drumB.mute', 'bass2.solo', 'delay.steps', 'dist.shape',
       'comp.target', 'pcf.mode', 'master.level',
     ]) {
       expect(isParamId(id), id).toBe(true);

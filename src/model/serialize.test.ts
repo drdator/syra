@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { decaySecondsFor } from '../dsp/bass/BassVoice';
 import { MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { PARAM_IDS, defaultParams } from './params';
 import { createEmptySong } from './factory';
@@ -29,7 +30,7 @@ describe('normalizeSong', () => {
   });
 
   it('throws SongFormatError only for non-songs', () => {
-    for (const bad of [null, undefined, 1, 'x', [], [1], true, { version: 2 }, { name: 'x' }, { version: '1' }]) {
+    for (const bad of [null, undefined, 1, 'x', [], [1], true, { version: 3 }, { version: 0 }, { name: 'x' }, { version: '1' }]) {
       expect(() => normalizeSong(bad)).toThrow(SongFormatError);
     }
   });
@@ -152,13 +153,13 @@ describe('JSON', () => {
   });
 
   it('rejects garbage text with SongFormatError', () => {
-    for (const t of ['', '{', 'null', '[]', '{"version":3}', 'hello']) expect(() => songFromJson(t)).toThrow(SongFormatError);
+    for (const t of ['', '{', 'null', '[]', '{"version":4}', 'hello']) expect(() => songFromJson(t)).toThrow(SongFormatError);
   });
 
   it('opens songs saved before the reverb existed: the new params take their defaults', () => {
     const old = JSON.parse(songToJson(createDemoSong()));
     const reverbKeys = Object.keys(old.params).filter((k) => k.startsWith('reverb.') || k.endsWith('.reverbSend'));
-    expect(reverbKeys).toHaveLength(8);
+    expect(reverbKeys).toHaveLength(9);
     for (const k of reverbKeys) delete old.params[k];
     const s = songFromJson(JSON.stringify(old));
     expect(songProblems(s)).toEqual([]);
@@ -166,6 +167,62 @@ describe('JSON', () => {
     for (const k of reverbKeys) expect(s.params[k as keyof typeof s.params], k).toBe(defaults[k as keyof typeof defaults]);
     expect(s.params['bass1.reverbSend']).toBe(0); // old songs stay dry
     expect(s.params['bass1.cutoff']).toBe(createDemoSong().params['bass1.cutoff']);
+  });
+
+  it('opens songs saved before the Slide knob existed with the classic slide time', () => {
+    const old = JSON.parse(songToJson(createDemoSong()));
+    delete old.params['bass1.slide'];
+    delete old.params['bass2.slide'];
+    const s = songFromJson(JSON.stringify(old));
+    expect(songProblems(s)).toEqual([]);
+    expect(s.params['bass1.slide']).toBe(0.5);
+    expect(s.params['bass2.slide']).toBe(0.5);
+  });
+
+  it('version 1 songs keep their bass decay times: the old knob range is the upper half of the new one', () => {
+    const v1Seconds = (knob: number) => 0.2 * Math.pow(10, knob); // the curve version 1 values were made for
+    const old = JSON.parse(songToJson(createDemoSong()));
+    old.version = 1;
+    old.params['bass1.decay'] = 0.38;
+    old.params['bass2.decay'] = 0;
+    old.params['drumA.bd.decay'] = 0.38; // other decays are not touched
+    old.automation = [
+      { t: 0, p: 'bass2.decay', v: 0 },
+      { t: 4, p: 'bass2.decay', v: 1 },
+      { t: 8, p: 'bass2.decay', v: 0.25 },
+      { t: 8, p: 'drumA.bd.decay', v: 0.25 },
+    ];
+    const s = songFromJson(JSON.stringify(old));
+    expect(songProblems(s)).toEqual([]);
+    expect(s.version).toBe(2);
+    expect(decaySecondsFor(s.params['bass1.decay'])).toBeCloseTo(v1Seconds(0.38), 9);
+    expect(decaySecondsFor(s.params['bass2.decay'])).toBeCloseTo(0.2, 9);
+    expect(s.params['drumA.bd.decay']).toBe(0.38);
+    const auto = s.automation.filter((e) => e.p === 'bass2.decay');
+    expect(auto.map((e) => e.t)).toEqual([0, 4, 8]);
+    expect(decaySecondsFor(auto[0].v)).toBeCloseTo(0.2, 9);
+    expect(decaySecondsFor(auto[1].v)).toBeCloseTo(2, 9);
+    expect(decaySecondsFor(auto[2].v)).toBeCloseTo(v1Seconds(0.25), 9);
+    expect(s.automation.find((e) => e.p === 'drumA.bd.decay' && e.t === 8)!.v).toBe(0.25);
+
+    // A version 1 song without the value had the old default, and the new default is the same time.
+    delete old.params['bass1.decay'];
+    const d = songFromJson(JSON.stringify(old));
+    expect(d.params['bass1.decay']).toBe(defaultParams()['bass1.decay']);
+    expect(decaySecondsFor(d.params['bass1.decay'])).toBeCloseTo(v1Seconds(0.4), 9);
+
+    // Saved again it is a version 2 song, and is not converted a second time.
+    expect(songFromJson(songToJson(s))).toEqual(s);
+  });
+
+  it('opens songs saved before the Solo switches existed with nothing soloed', () => {
+    const old = JSON.parse(songToJson(createDemoSong()));
+    const soloKeys = Object.keys(old.params).filter((k) => k.endsWith('.solo'));
+    expect(soloKeys).toHaveLength(5);
+    for (const k of soloKeys) delete old.params[k];
+    const s = songFromJson(JSON.stringify(old));
+    expect(songProblems(s)).toEqual([]);
+    for (const k of soloKeys) expect(s.params[k as keyof typeof s.params], k).toBe(0);
   });
 
   it('every param and track is present after normalize', () => {

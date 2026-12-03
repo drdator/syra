@@ -1,26 +1,42 @@
 /**
  * Share-link codec: a whole song in a URL fragment.
  *
- * Format "1": '1' + base64url(deflate-raw(JSON(compact))). The compact form (see `Compact`)
+ * Format "2": '2' + base64url(deflate-raw(JSON(compact))). The compact form (see `Compact`)
  * stores only what differs from an empty song:
  *   - params at their default value are omitted;
- *   - empty patterns are omitted; bass steps are packed into one integer each, drum rows into
- *     digit strings with trailing zeros trimmed, pcf steps into a 16-bit mask;
+ *   - empty patterns are omitted; bass and chord steps are packed into one integer each, drum
+ *     rows into digit strings with trailing zeros trimmed, pcf steps into a 16-bit mask;
  *   - the arrangement is run-length encoded per track;
  *   - automation is grouped per param as flat [t, v, t, v, ...] lists, without the t = 0 anchors
  *     (normalizeSong rebuilds them from params).
  * Values are stored losslessly, so decodeShare(encodeShare(s)) equals s for any normalized song.
  * Decoding always goes through normalizeSong, so a hostile link can at worst produce a valid,
  * odd song; anything unreadable is rejected with a SongFormatError.
+ *
+ * Format "1" is the same container holding a version 1 song (see SONG_VERSION); such links still
+ * open, and normalizeSong brings their values up to date.
+ *
+ * Links made before the chord track existed list five tracks where there are now six: a track a
+ * link does not mention gets what an empty song has.
  */
 import { KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type DrumId, type TrackId } from './ids';
 import { PARAMS, isParamId } from './params';
 import { DEFAULT_SONG_BARS, DEFAULT_TEMPO } from './factory';
-import { SONG_VERSION, type BassPattern, type BassStep, type DrumPattern, type PcfPattern, type Song } from './types';
+import { DEFAULT_CHORD } from './chords';
+import {
+  SONG_VERSION,
+  type BassPattern,
+  type BassStep,
+  type ChordPattern,
+  type ChordStep,
+  type DrumPattern,
+  type PcfPattern,
+  type Song,
+} from './types';
 import { SongFormatError, normalizeSong } from './serialize';
 import { isPatternEmpty } from './ops';
 
-export const SHARE_FORMAT = '1';
+export const SHARE_FORMAT = '2';
 /** Refuse links whose decompressed payload is larger than this (zip-bomb guard). */
 const MAX_INFLATED_BYTES = 4 * 1024 * 1024;
 /** Refuse absurdly long links before doing any work. */
@@ -38,12 +54,13 @@ interface Compact {
   s?: number;
   /** non-default params */
   p?: Record<string, number>;
-  /** patterns per track key: b1 b2 da db pf */
+  /** patterns per track key: b1 b2 da db pf ch */
   b1?: PatternEntry[];
   b2?: PatternEntry[];
   da?: PatternEntry[];
   db?: PatternEntry[];
   pf?: PatternEntry[];
+  ch?: PatternEntry[];
   /** selected, TRACK_IDS order (omitted when all 0) */
   sel?: number[];
   /** arrangement length (omitted when default) */
@@ -56,8 +73,8 @@ interface Compact {
   au?: Record<string, number[]>;
 }
 
-const TRACK_KEYS: Record<TrackId, 'b1' | 'b2' | 'da' | 'db' | 'pf'> = {
-  bass1: 'b1', bass2: 'b2', drumA: 'da', drumB: 'db', pcf: 'pf',
+const TRACK_KEYS: Record<TrackId, 'b1' | 'b2' | 'da' | 'db' | 'pf' | 'ch'> = {
+  bass1: 'b1', bass2: 'b2', drumA: 'da', drumB: 'db', pcf: 'pf', chord: 'ch',
 };
 
 // --- packing ---------------------------------------------------------------------------------
@@ -81,6 +98,25 @@ function unpackStep(x: unknown): BassStep | null {
   };
 }
 
+/** Like packStep with tie in the place of slide, plus 312 * chord. */
+function packChordStep(s: ChordStep): number {
+  return s.note + 13 * (s.oct + 1) + 39 * +s.gate + 78 * +s.accent + 156 * +s.tie + 312 * s.chord;
+}
+
+const EMPTY_CHORD_STEP = 13 + 312 * DEFAULT_CHORD;
+
+function unpackChordStep(x: unknown): ChordStep | null {
+  if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x >= 312 * 256) return null;
+  return {
+    note: x % 13,
+    oct: (Math.floor(x / 13) % 3) - 1 as ChordStep['oct'],
+    gate: Math.floor(x / 39) % 2 === 1,
+    accent: Math.floor(x / 78) % 2 === 1,
+    tie: Math.floor(x / 156) % 2 === 1,
+    chord: Math.floor(x / 312),
+  };
+}
+
 function compactPatterns(song: Song, track: TrackId): PatternEntry[] | undefined {
   const out: PatternEntry[] = [];
   song.patterns[track].forEach((p, i) => {
@@ -89,6 +125,12 @@ function compactPatterns(song: Song, track: TrackId): PatternEntry[] | undefined
       const packed = (p as BassPattern).steps.map(packStep);
       // Omit only patterns identical to an empty one (rests can still carry a pitch).
       if (len === null && packed.every((x) => x === EMPTY_STEP)) return;
+      out.push([i, len, ...packed]);
+      return;
+    }
+    if (track === 'chord') {
+      const packed = (p as ChordPattern).steps.map(packChordStep);
+      if (len === null && packed.every((x) => x === EMPTY_CHORD_STEP)) return;
       out.push([i, len, ...packed]);
       return;
     }
@@ -148,9 +190,9 @@ function toCompact(song: Song): Compact {
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
-function fromCompact(c: unknown): unknown {
+function fromCompact(c: unknown, version: number): unknown {
   if (!isObj(c)) throw new SongFormatError('Share link is damaged: unexpected content.');
-  const song: Record<string, unknown> = { version: SONG_VERSION };
+  const song: Record<string, unknown> = { version };
   song.name = typeof c.n === 'string' ? c.n : 'Untitled';
   song.tempo = typeof c.t === 'number' ? c.t : DEFAULT_TEMPO;
   song.shuffle = typeof c.s === 'number' ? c.s : 0;
@@ -167,6 +209,8 @@ function fromCompact(c: unknown): unknown {
       const length = len === null ? MAX_STEPS : len;
       if (t === 'bass1' || t === 'bass2') {
         list[i] = { length, steps: data.slice(0, MAX_STEPS).map(unpackStep) };
+      } else if (t === 'chord') {
+        list[i] = { length, steps: data.slice(0, MAX_STEPS).map(unpackChordStep) };
       } else if (t === 'drumA' || t === 'drumB') {
         list[i] = {
           length,
@@ -191,7 +235,8 @@ function fromCompact(c: unknown): unknown {
   const bars = Math.max(1, Math.min(MAX_SONG_BARS, Math.round(length) || 1));
   const tracks: Record<string, number[]> = {};
   TRACK_IDS.forEach((t, k) => {
-    if (!Array.isArray(c.a)) {
+    // No arrangement at all, or a link from before this track existed: what an empty song has.
+    if (!Array.isArray(c.a) || k >= c.a.length) {
       tracks[t] = new Array<number>(bars).fill(0);
       return;
     }
@@ -289,7 +334,8 @@ export async function decodeShare(text: string): Promise<Song> {
   let s = text.trim().replace(/^#/, '').replace(/^s=/, '');
   if (!s) throw new SongFormatError('Share link is empty.');
   if (s.length > MAX_ENCODED_CHARS) throw new SongFormatError('Share link is too large.');
-  if (s[0] !== SHARE_FORMAT) {
+  const version = s[0] === SHARE_FORMAT ? SONG_VERSION : s[0] === '1' ? 1 : 0;
+  if (!version) {
     throw new SongFormatError('Share link uses an unknown format (made with a newer version?).');
   }
   s = s.slice(1);
@@ -307,5 +353,5 @@ export async function decodeShare(text: string): Promise<Song> {
   } catch {
     throw new SongFormatError('Share link is damaged: unreadable content.');
   }
-  return normalizeSong(fromCompact(data));
+  return normalizeSong(fromCompact(data, version));
 }

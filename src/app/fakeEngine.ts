@@ -1,6 +1,7 @@
 /** A scriptable Engine for store tests: records every call and lets the test emit callbacks. */
 import type { Engine, EnginePosition, MeterLevels, RenderOptions } from '../engine/types';
 import { TRACK_IDS, type TrackId } from '../model/ids';
+import type { ParamId } from '../model/params';
 import type { PlayMode, Song } from '../model/types';
 
 export interface Call {
@@ -16,6 +17,7 @@ export class FakeEngine implements Engine {
   renderError: Error | null = null;
   private posCbs = new Set<(p: EnginePosition) => void>();
   private meterCbs = new Set<(m: MeterLevels) => void>();
+  private queuedCbs = new Set<(id: ParamId, v: number) => void>();
 
   private rec(name: string, args: unknown[]) {
     this.calls.push({ name, args });
@@ -38,6 +40,7 @@ export class FakeEngine implements Engine {
   }
   loadSong(song: Song) { this.rec('loadSong', [song]); }
   setParam(id: string, v: number) { this.rec('setParam', [id, v]); }
+  queueParam(id: string, v: number) { this.rec('queueParam', [id, v]); }
   setTempo(v: number) { this.rec('setTempo', [v]); }
   setShuffle(v: number) { this.rec('setShuffle', [v]); }
   setPattern(track: TrackId, index: number, pattern: unknown) { this.rec('setPattern', [track, index, pattern]); }
@@ -49,6 +52,7 @@ export class FakeEngine implements Engine {
   stop() { this.rec('stop', []); }
   triggerDrum(d: string, v: number, a: boolean) { this.rec('triggerDrum', [d, v, a]); }
   auditionBass(d: string, n: number, a: boolean) { this.rec('auditionBass', [d, n, a]); }
+  auditionChord(n: number, c: number, a: boolean) { this.rec('auditionChord', [n, c, a]); }
   onPosition(cb: (p: EnginePosition) => void) {
     this.posCbs.add(cb);
     return () => this.posCbs.delete(cb);
@@ -56,6 +60,10 @@ export class FakeEngine implements Engine {
   onMeter(cb: (m: MeterLevels) => void) {
     this.meterCbs.add(cb);
     return () => this.meterCbs.delete(cb);
+  }
+  onQueuedParam(cb: (id: ParamId, v: number) => void) {
+    this.queuedCbs.add(cb);
+    return () => this.queuedCbs.delete(cb);
   }
   async renderWav(song: Song, options: RenderOptions) {
     this.rec('renderWav', [song, options]);
@@ -69,7 +77,7 @@ export class FakeEngine implements Engine {
   dispose() { this.rec('dispose', []); }
 
   get listenerCount() {
-    return this.posCbs.size + this.meterCbs.size;
+    return this.posCbs.size + this.meterCbs.size + this.queuedCbs.size;
   }
 
   emitPosition(step: number, opts: { playing?: boolean; mode?: PlayMode; active?: Partial<Record<TrackId, number>> } = {}) {
@@ -80,6 +88,10 @@ export class FakeEngine implements Engine {
   }
   emitMeter(m: MeterLevels) {
     for (const cb of this.meterCbs) cb(m);
+  }
+  /** The engine reports that a queued param change has been applied. */
+  emitQueuedParam(id: ParamId, v: number) {
+    for (const cb of this.queuedCbs) cb(id, v);
   }
 }
 
