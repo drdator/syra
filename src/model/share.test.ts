@@ -11,7 +11,7 @@ describe('share codec', () => {
     const songs = [createEmptySong(), createDemoSong(), ...Array.from({ length: 15 }, () => randomSong(rnd))];
     for (const s of songs) {
       const text = await encodeShare(s);
-      expect(text).toMatch(/^1[A-Za-z0-9_-]+$/);
+      expect(text).toMatch(/^2[A-Za-z0-9_-]+$/);
       expect(await decodeShare(text)).toEqual(s);
       expect(await decodeShare(`#s=${text}`)).toEqual(s);
     }
@@ -34,12 +34,31 @@ describe('share codec', () => {
   it('rejects garbage with clear SongFormatErrors', async () => {
     const valid = await encodeShare(createDemoSong());
     const cases = [
-      '', '#', '#s=', '2abc', 'x', '1!!!!', '1', '1AAAA', '1' + 'A'.repeat(50),
+      '', '#', '#s=', '3abc', '2abc', 'x', '1!!!!', '1', '1AAAA', '1' + 'A'.repeat(50), '2', '2AAAA',
       valid.slice(0, valid.length >> 1), valid.slice(0, -3) + 'zzz',
     ];
     for (const c of cases) {
       await expect(decodeShare(c), JSON.stringify(c)).rejects.toBeInstanceOf(SongFormatError);
     }
+  });
+
+  it('still opens format 1 links, with the bass Decay moved to the knob position of the same time', async () => {
+    const encodeV1 = async (obj: unknown) => {
+      const stream = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      return '1' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+    // bass2.decay is left out, as a format 1 link did for a value at the default of its time (0.4).
+    const song = await decodeShare(await encodeV1({ n: 'Old', p: { 'bass1.decay': 0.2, 'bass1.cutoff': 0.9 }, au: { 'bass1.decay': [8, 1] } }));
+    expect(songProblems(song)).toEqual([]);
+    expect(song.name).toBe('Old');
+    expect(song.params['bass1.decay']).toBeCloseTo(0.6, 12);
+    expect(song.params['bass2.decay']).toBe(0.7);
+    expect(song.params['bass1.cutoff']).toBe(0.9);
+    expect(song.automation).toEqual([
+      { t: 0, p: 'bass1.decay', v: song.params['bass1.decay'] },
+      { t: 8, p: 'bass1.decay', v: 1 },
+    ]);
   });
 
   it('turns hostile but decodable payloads into valid songs or SongFormatErrors', async () => {

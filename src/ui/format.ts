@@ -17,6 +17,11 @@ export function formatParam(id: ParamId, value: number): string {
     const seconds = 0.3 * Math.pow(10 / 0.3, clamp(value, 0, 1));
     return `${seconds < 9.95 ? seconds.toFixed(1) : Math.round(seconds)} s`;
   }
+  if (id === 'bass1.slide' || id === 'bass2.slide') {
+    // Shown as the time a slide takes to cover 95 % of the way (three time constants). Same
+    // curve as the synth (slideTauFor in dsp/bass/BassVoice.ts); format.test.ts holds them together.
+    return `${Math.round(3 * 30 * Math.pow(6, 2 * clamp(value, 0, 1) - 1))} ms`;
+  }
   if (spec.bipolar) {
     const c = Math.round((value - 0.5) * 100);
     if (id.endsWith('.pan')) return c === 0 ? 'Center' : c < 0 ? `L ${-c}` : `R ${c}`;
@@ -30,6 +35,7 @@ const PREFIX: Record<string, string> = {
   bass2: 'Bass 2',
   drumA: 'Drum A',
   drumB: 'Drum B',
+  chord: 'Chords',
   delay: 'Delay',
   reverb: 'Reverb',
   dist: 'Distortion',

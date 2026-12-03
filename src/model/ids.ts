@@ -19,13 +19,22 @@ export const MAX_SONG_BARS = 512;
 
 export const BASS_IDS = ['bass1', 'bass2'] as const;
 export const DRUM_IDS = ['drumA', 'drumB'] as const;
-/** Sound-producing devices. Each has a mixer channel. Order is canonical everywhere. */
-export const DEVICE_IDS = ['bass1', 'bass2', 'drumA', 'drumB'] as const;
-/** Everything that owns patterns: the four devices plus the pattern-controlled filter. */
-export const TRACK_IDS = ['bass1', 'bass2', 'drumA', 'drumB', 'pcf'] as const;
+/** The chord synth: one polyphonic FM instrument whose steps are chords. */
+export const CHORD_ID = 'chord';
+/**
+ * Sound-producing devices. Each has a mixer channel. Order is canonical everywhere, and saved:
+ * comp.target / pcf.target values count along it. Only ever add at the end.
+ */
+export const DEVICE_IDS = ['bass1', 'bass2', 'drumA', 'drumB', 'chord'] as const;
+/**
+ * Everything that owns patterns: the devices plus the pattern-controlled filter. Share links
+ * list their tracks in this order. Only ever add at the end.
+ */
+export const TRACK_IDS = ['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord'] as const;
 
 export type BassId = (typeof BASS_IDS)[number];
 export type DrumId = (typeof DRUM_IDS)[number];
+export type ChordId = typeof CHORD_ID;
 export type DeviceId = (typeof DEVICE_IDS)[number];
 export type TrackId = (typeof TRACK_IDS)[number];
 
@@ -98,11 +107,15 @@ export const KIT_VOICE_PARAMS = {
 } as const;
 
 /** Bass synth knobs (normalized), in panel order. */
-export const BASS_SYNTH_PARAMS = ['wave', 'tune', 'cutoff', 'reso', 'envmod', 'decay', 'accent'] as const;
+export const BASS_SYNTH_PARAMS = ['wave', 'tune', 'cutoff', 'reso', 'envmod', 'decay', 'accent', 'slide'] as const;
 export type BassSynthParam = (typeof BASS_SYNTH_PARAMS)[number];
 
+/** Chord synth controls, in panel order. `ratio` is a select (CHORD_RATIOS), the rest are knobs. */
+export const CHORD_SYNTH_PARAMS = ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent'] as const;
+export type ChordSynthParam = (typeof CHORD_SYNTH_PARAMS)[number];
+
 /** Mixer channel controls every device has. */
-export const CHANNEL_PARAMS = ['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute'] as const;
+export const CHANNEL_PARAMS = ['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute', 'solo'] as const;
 export type ChannelParam = (typeof CHANNEL_PARAMS)[number];
 
 /**
@@ -110,6 +123,12 @@ export type ChannelParam = (typeof CHANNEL_PARAMS)[number];
  * midi = BASS_BASE_NOTE + step.note + 12 * step.oct, so the range is 24..60.
  */
 export const BASS_BASE_NOTE = 36;
+
+/**
+ * MIDI note of a chord step's root with note = 0 and oct = 0 (C3, 130.81 Hz).
+ * root = CHORD_BASE_NOTE + step.note + 12 * step.oct, so roots span 36..72.
+ */
+export const CHORD_BASE_NOTE = 48;
 
 export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C'] as const;
 

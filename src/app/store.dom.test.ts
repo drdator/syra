@@ -16,7 +16,7 @@ describe('browser defaults', () => {
     expect(location.hash).toBe('');
     expect(location.search).toBe('?x=1');
     const url = await store.actions.shareUrl();
-    expect(url.startsWith(`${location.origin}/app/?x=1#s=1`)).toBe(true);
+    expect(url.startsWith(`${location.origin}/app/?x=1#s=2`)).toBe(true);
     store.dispose(); // flushes the pending autosave
     expect(JSON.parse(localStorage.getItem(AUTOSAVE_KEY)!).name).toBe('From link');
 

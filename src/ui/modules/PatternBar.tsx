@@ -1,15 +1,15 @@
 import { For, Show, createEffect, createSignal, on } from 'solid-js';
 import type { PatternOp } from '../../app/types';
 import { BANK_NAMES, MAX_STEPS, PATTERNS_PER_BANK, patternName, type TrackId } from '../../model/ids';
-import type { BassPattern, DrumPattern, PcfPattern } from '../../model/types';
+import type { BassPattern, ChordPattern, DrumPattern, PcfPattern } from '../../model/types';
 import { Stepper } from '../controls/Stepper';
 import { TRACK_LABELS, useStore } from '../ctx';
 
 const BANK_IDX = [0, 1, 2, 3];
 const SLOT_IDX = [0, 1, 2, 3, 4, 5, 6, 7];
 
-function clipKind(track: TrackId): 'bass' | 'drum' | 'pcf' {
-  return track === 'pcf' ? 'pcf' : track.startsWith('bass') ? 'bass' : 'drum';
+function clipKind(track: TrackId): 'bass' | 'drum' | 'pcf' | 'chord' {
+  return track === 'pcf' || track === 'chord' ? track : track.startsWith('bass') ? 'bass' : 'drum';
 }
 
 function useTrack(track: TrackId) {
@@ -32,7 +32,7 @@ export function PatternSelect(props: { track: TrackId }) {
     const p = state.song.patterns[track][index];
     if (!p) return false;
     if (track === 'pcf') return (p as PcfPattern).steps.some(Boolean);
-    if (track === 'bass1' || track === 'bass2') return (p as BassPattern).steps.some((s) => s.gate);
+    if (track === 'bass1' || track === 'bass2' || track === 'chord') return (p as BassPattern | ChordPattern).steps.some((s) => s.gate);
     return (p as DrumPattern).rows.some((r) => r.some((h) => h > 0));
   };
   const bankHas = (b: number) => {
@@ -126,7 +126,7 @@ export function PatternTools(props: { track: TrackId }) {
   const { state, actions } = useStore();
   const track = props.track;
   const pattern = () => state.song.patterns[track][state.song.selected[track]];
-  const isBass = track === 'bass1' || track === 'bass2';
+  const hasNotes = track === 'bass1' || track === 'bass2' || track === 'chord';
   const tool = (op: PatternOp, label: string, title: string) => (
     <button type="button" class="tool" data-track={track} data-op={op} title={title} aria-label={title} onClick={() => actions.patternOp(track, op)}>
       {label}
@@ -149,7 +149,7 @@ export function PatternTools(props: { track: TrackId }) {
         {tool('shiftLeft', '←', 'Shift the pattern one step left')}
         {tool('shiftRight', '→', 'Shift the pattern one step right')}
       </span>
-      <Show when={isBass}>
+      <Show when={hasNotes}>
         <span class="tool-group">
           {tool('transposeDown', '−1', 'Transpose down a semitone')}
           {tool('transposeUp', '+1', 'Transpose up a semitone')}

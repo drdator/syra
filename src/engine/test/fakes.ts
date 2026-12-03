@@ -3,6 +3,7 @@
  * call with the exact frame at which it happened (read from the core's `now`), and write simple
  * recognisable signals:
  *   - FakeBass: outputs `value` (accent: 2 * value) while its gate is open, 0 otherwise
+ *   - FakeChord: the same, and records the notes of every chord
  *   - FakeKit: outputs a constant `dc`, plus an impulse (1, accent 2) on the frame of a trigger
  *   - FakeDistortion: multiplies by `gain` (default 2)
  *   - FakePatternFilter: multiplies by `gain` (default 0.5)
@@ -14,6 +15,7 @@
  */
 import type {
   BassVoiceDsp,
+  ChordSynthDsp,
   CompressorDsp,
   DelayDsp,
   DistortionDsp,
@@ -75,6 +77,34 @@ export class FakeBass implements BassVoiceDsp {
   }
   reset(): void {
     this.log.rec(this.name, 'reset');
+  }
+}
+
+export class FakeChord implements ChordSynthDsp {
+  gate = false;
+  accent = false;
+  notes: number[] = [];
+  value = 0;
+  constructor(readonly log: Recorder) {}
+  setParam(name: string, value: number): void {
+    this.log.rec('chord', 'setParam', name, value);
+  }
+  noteOn(notes: ArrayLike<number>, count: number, accent: boolean, legato: boolean): void {
+    this.gate = true;
+    this.accent = accent;
+    this.notes = Array.from({ length: count }, (_, i) => notes[i]);
+    this.log.rec('chord', 'noteOn', this.notes, accent, legato);
+  }
+  noteOff(): void {
+    this.gate = false;
+    this.log.rec('chord', 'noteOff');
+  }
+  process(out: Float32Array, from: number, to: number): void {
+    const v = this.gate ? (this.accent ? 2 : 1) * this.value : 0;
+    out.fill(v, from, to);
+  }
+  reset(): void {
+    this.log.rec('chord', 'reset');
   }
 }
 
@@ -221,6 +251,7 @@ export interface FakeRig {
   factory: DspFactory;
   log: Recorder;
   bass: FakeBass[];
+  chord: FakeChord[];
   kits: FakeKit[];
   dist: FakeDistortion[];
   delay: FakeDelay[];
@@ -236,6 +267,7 @@ export function makeFakeDsp(): FakeRig {
   const rig: FakeRig = {
     log,
     bass: [],
+    chord: [],
     kits: [],
     dist: [],
     delay: [],
@@ -247,6 +279,11 @@ export function makeFakeDsp(): FakeRig {
       bass: () => {
         const u = new FakeBass(`bass${rig.bass.length + 1}`, log);
         rig.bass.push(u);
+        return u;
+      },
+      chord: () => {
+        const u = new FakeChord(log);
+        rig.chord.push(u);
         return u;
       },
       kitA: () => {

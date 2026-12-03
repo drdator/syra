@@ -5,7 +5,9 @@
  * import, share links). It accepts anything JSON-shaped and returns a fully valid Song, or
  * throws SongFormatError when the input is not recognisably a song at all.
  */
+import { CHORD_COUNT, DEFAULT_CHORD } from './chords';
 import {
+  BASS_IDS,
   KIT_VOICES,
   MAX_SONG_BARS,
   MAX_STEPS,
@@ -24,6 +26,8 @@ import {
   type AutomationEvent,
   type BassPattern,
   type BassStep,
+  type ChordPattern,
+  type ChordStep,
   type DrumHit,
   type DrumPattern,
   type PcfPattern,
@@ -37,6 +41,15 @@ export class SongFormatError extends Error {
     this.name = 'SongFormatError';
   }
 }
+
+/**
+ * Version 1 -> 2: the bass Decay knobs got a wider range, 0.02 .. 2 s where it was 0.2 .. 2 s, on
+ * the same exponential curve. The old range is therefore the upper half of the new knob, and an
+ * old value moves there to keep its time. (The curve is decaySecondsFor in dsp/bass/BassVoice.ts;
+ * serialize.test.ts holds the two together.)
+ */
+const V1_BASS_DECAY: ReadonlySet<string> = new Set(BASS_IDS.map((b) => `${b}.decay`));
+const bassDecayFromV1 = (v: number) => 0.5 + 0.5 * (v < 0 ? 0 : v > 1 ? 1 : v);
 
 export const MAX_NAME_LENGTH = 100;
 /** Upper bound on automation events kept (protects against absurd inputs). */
@@ -78,6 +91,25 @@ function normBassPattern(x: unknown): BassPattern {
   const o = isObj(x) ? x : {};
   const steps = arr(o.steps);
   return { length: normLength(o.length), steps: Array.from({ length: MAX_STEPS }, (_, i) => normBassStep(steps[i])) };
+}
+
+function normChordStep(x: unknown): ChordStep {
+  const o = isObj(x) ? x : {};
+  return {
+    note: int(o.note, 0, 12, 0),
+    oct: int(o.oct, -1, 1, 0) as ChordStep['oct'],
+    // A chord this build does not know (a later one's) plays as the default rather than as a neighbour.
+    chord: isNum(o.chord) && Number.isInteger(o.chord) && o.chord >= 0 && o.chord < CHORD_COUNT ? o.chord : DEFAULT_CHORD,
+    gate: bool(o.gate),
+    accent: bool(o.accent),
+    tie: bool(o.tie),
+  };
+}
+
+function normChordPattern(x: unknown): ChordPattern {
+  const o = isObj(x) ? x : {};
+  const steps = arr(o.steps);
+  return { length: normLength(o.length), steps: Array.from({ length: MAX_STEPS }, (_, i) => normChordStep(steps[i])) };
 }
 
 function normHit(x: unknown): DrumHit {
@@ -137,7 +169,7 @@ function normArrangement(x: unknown): Arrangement {
  * finite times inside the song, known params, clamped values, and exactly one t = 0 event per
  * automated param whose value equals params[p] (params win over a conflicting anchor).
  */
-function normAutomation(x: unknown, params: Record<ParamId, number>, songSteps: number): AutomationEvent[] {
+function normAutomation(x: unknown, params: Record<ParamId, number>, songSteps: number, v1: boolean): AutomationEvent[] {
   const list = arr(x);
   const kept: { e: AutomationEvent; i: number }[] = [];
   const automated = new Set<ParamId>();
@@ -147,7 +179,8 @@ function normAutomation(x: unknown, params: Record<ParamId, number>, songSteps: 
     if (o.t < 0 || o.t >= songSteps) continue;
     automated.add(o.p);
     if (o.t === 0) continue; // anchors are rebuilt below
-    kept.push({ e: { t: o.t, p: o.p, v: clampParam(o.p, o.v) }, i });
+    const v = v1 && V1_BASS_DECAY.has(o.p) ? bassDecayFromV1(o.v) : o.v;
+    kept.push({ e: { t: o.t, p: o.p, v: clampParam(o.p, v) }, i });
   }
   kept.sort((a, b) => a.e.t - b.e.t || paramIndex(a.e.p) - paramIndex(b.e.p) || a.i - b.i);
   const anchors = PARAM_IDS.filter((p) => automated.has(p)).map((p) => ({ t: 0, p, v: params[p] }));
@@ -156,7 +189,8 @@ function normAutomation(x: unknown, params: Record<ParamId, number>, songSteps: 
 
 export function normalizeSong(input: unknown): Song {
   if (!isObj(input)) throw new SongFormatError('Not a song: expected an object.');
-  if (input.version !== SONG_VERSION) {
+  const v1 = input.version === 1;
+  if (input.version !== SONG_VERSION && !v1) {
     throw new SongFormatError(
       input.version === undefined
         ? 'Not a song: missing version.'
@@ -170,7 +204,11 @@ export function normalizeSong(input: unknown): Song {
 
   const paramsIn = isObj(input.params) ? input.params : {};
   const params = {} as Record<ParamId, number>;
-  for (const id of PARAM_IDS) params[id] = clampParam(id, isNum(paramsIn[id]) ? paramsIn[id] : NaN);
+  for (const id of PARAM_IDS) {
+    const v = paramsIn[id];
+    // A missing value takes the default, which for the bass Decay is the old default's time too.
+    params[id] = clampParam(id, !isNum(v) ? NaN : v1 && V1_BASS_DECAY.has(id) ? bassDecayFromV1(v) : v);
+  }
 
   const pIn = isObj(input.patterns) ? input.patterns : {};
   const patterns = {
@@ -179,6 +217,7 @@ export function normalizeSong(input: unknown): Song {
     drumA: normPatternList(pIn.drumA, (x) => normDrumPattern('drumA', x)),
     drumB: normPatternList(pIn.drumB, (x) => normDrumPattern('drumB', x)),
     pcf: normPatternList(pIn.pcf, normPcfPattern),
+    chord: normPatternList(pIn.chord, normChordPattern),
   };
 
   const selIn = isObj(input.selected) ? input.selected : {};
@@ -186,7 +225,7 @@ export function normalizeSong(input: unknown): Song {
   for (const t of TRACK_IDS) selected[t] = int(selIn[t], 0, PATTERN_COUNT - 1, 0);
 
   const arrangement = normArrangement(input.arrangement);
-  const automation = normAutomation(input.automation, params, arrangement.length * STEPS_PER_BAR);
+  const automation = normAutomation(input.automation, params, arrangement.length * STEPS_PER_BAR, v1);
 
   return { version: SONG_VERSION, name, tempo, shuffle, params, patterns, selected, arrangement, automation };
 }
@@ -233,7 +272,8 @@ export function songProblems(song: unknown): string[] {
         if (!Array.isArray(p.steps) || p.steps.length !== MAX_STEPS) return bad(`${t}[${i}].steps`);
         for (const st of p.steps as any[]) {
           if (!st || typeof st !== 'object' || !Number.isInteger(st.note) || st.note < 0 || st.note > 12 || ![-1, 0, 1].includes(st.oct as number) ||
-            !bits(st.gate) || !bits(st.accent) || !bits(st.slide)) bad(`${t}[${i}] step`);
+            !bits(st.gate) || !bits(st.accent)) bad(`${t}[${i}] step`);
+          else if (t === 'chord' ? !bits(st.tie) || !Number.isInteger(st.chord) || st.chord < 0 || st.chord >= CHORD_COUNT : !bits(st.slide)) bad(`${t}[${i}] step`);
         }
       }
     });

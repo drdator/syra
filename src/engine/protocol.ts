@@ -5,15 +5,18 @@
  * Main -> worklet (ToWorklet):
  *   load    whole song (plain copy, never a store proxy)
  *   p       one param by dense index (paramIndex) -- the hot path, kept tiny
+ *   pq      one param that waits for the end of its track's pattern (Engine.queueParam)
  *   tempo / shuffle / pat / sel / mode / arr / auto
  *   play    { bar }  (bar only matters in song mode)
  *   stop
  *   drum    audition a drum voice
  *   bass    audition a bass note
+ *   chord   audition a chord (MIDI root, chord type)
  *
  * Worklet -> main (FromWorklet):
  *   pos     a position update; `a` = active pattern per track in TRACK_IDS order
  *   meter   `d` = post-fader device peaks (DEVICE_IDS order), `m` = master [L, R]
+ *   pq      a queued param change was applied (dense index, value)
  *   error   something threw inside the worklet (audio keeps running)
  */
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song } from '../model/types';
@@ -23,6 +26,7 @@ export const PROCESSOR_NAME = 'syra-engine';
 export type ToWorklet =
   | { t: 'load'; song: Song }
   | { t: 'p'; i: number; v: number }
+  | { t: 'pq'; i: number; v: number }
   | { t: 'tempo'; v: number }
   | { t: 'shuffle'; v: number }
   | { t: 'pat'; track: number; index: number; pattern: AnyPattern }
@@ -33,9 +37,11 @@ export type ToWorklet =
   | { t: 'play'; bar: number }
   | { t: 'stop' }
   | { t: 'drum'; device: number; voice: number; accent: boolean }
-  | { t: 'bass'; device: number; note: number; accent: boolean };
+  | { t: 'bass'; device: number; note: number; accent: boolean }
+  | { t: 'chord'; note: number; type: number; accent: boolean };
 
 export type FromWorklet =
   | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; a: number[] }
   | { t: 'meter'; d: number[]; m: [number, number] }
+  | { t: 'pq'; i: number; v: number }
   | { t: 'error'; message: string };

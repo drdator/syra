@@ -18,18 +18,21 @@ export const TRACK_LABELS: Record<TrackId, string> = {
   drumA: 'Drum A',
   drumB: 'Drum B',
   pcf: 'Filter',
+  chord: 'Chords',
 };
 
 /**
- * Colour is light: only things that are on are coloured. The four instruments take the classic
- * drum-machine key colourway (red, orange, yellow, cream), in rack order; processing (filter,
- * effects) is the one cool hue, and the master is plain legend white.
+ * Colour is light: only things that are on are coloured. The first four instruments take the
+ * classic drum-machine key colourway (red, orange, yellow, cream), in rack order, and the chord
+ * synth the green that follows them; processing (filter, effects) is the one cool hue, and the
+ * master is plain legend white.
  */
 export const TRACK_HUES: Record<TrackId | 'fx' | 'master', string> = {
   bass1: '#ff5a47',
   bass2: '#ff9838',
   drumA: '#f7d046',
   drumB: '#f1ead9',
+  chord: '#7fdb8f',
   pcf: '#8ab4f0',
   fx: '#8ab4f0',
   master: '#f1ead9',

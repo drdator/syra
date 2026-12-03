@@ -8,6 +8,7 @@ import { isTyping } from './format';
 import { AudioAlert, Header } from './Header';
 import { Arrangement } from './modules/Arrangement';
 import { BassModule } from './modules/BassModule';
+import { ChordModule } from './modules/ChordModule';
 import { DrumModule } from './modules/DrumModule';
 import { EffectsPanel, FilterModule } from './modules/FxRack';
 
@@ -87,8 +88,11 @@ export function App(props: { store: AppStore }) {
             <BassModule device="bass2" />
             <DrumModule device="drumA" />
             <DrumModule device="drumB" />
-            <FilterModule />
-            <EffectsPanel />
+            <ChordModule />
+            <div class="rack-stack">
+              <FilterModule />
+              <EffectsPanel />
+            </div>
           </div>
         </main>
         <ParamMenu />

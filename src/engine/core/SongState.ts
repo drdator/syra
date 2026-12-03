@@ -4,17 +4,20 @@
  * graphs or allocates while sequencing. Every writer sanitizes its input: indices are clamped,
  * garbage becomes a rest / silence, so a malformed message can never make playback throw.
  */
-import { KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type TrackId } from '../../model/ids';
+import { CHORD_COUNT, DEFAULT_CHORD } from '../../model/chords';
+import { CHORD_BASE_NOTE, KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type TrackId } from '../../model/ids';
 import { PARAMS, PARAM_COUNT, isParamId, paramIndex } from '../../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent } from '../../model/types';
 import { BASS_BASE_NOTE } from '../../model/ids';
 
-export const TRACK_COUNT = 5;
+/** Tracks by their index in TRACK_IDS. */
+export const TRACK_COUNT = 6;
 export const T_BASS1 = 0;
 export const T_BASS2 = 1;
 export const T_DRUMA = 2;
 export const T_DRUMB = 3;
 export const T_PCF = 4;
+export const T_CHORD = 5;
 
 /** Voices per kit (both kits have 11, but derive it from the contract). */
 export const KIT_VOICE_COUNT = [KIT_VOICES.drumA.length, KIT_VOICES.drumB.length] as const;
@@ -23,7 +26,11 @@ export const BASS_GATE = 1;
 export const BASS_ACCENT = 2;
 export const BASS_SLIDE = 4;
 
-/** Track id or index -> index 0..4, or -1 if invalid. */
+export const CHORD_GATE = 1;
+export const CHORD_ACCENT = 2;
+export const CHORD_TIE = 4;
+
+/** Track id or index -> index 0..5, or -1 if invalid. */
 export function trackIndex(track: TrackId | number | unknown): number {
   if (typeof track === 'number') return Number.isInteger(track) && track >= 0 && track < TRACK_COUNT ? track : -1;
   return TRACK_IDS.indexOf(track as TrackId);
@@ -64,6 +71,12 @@ export class SongState {
   ];
   /** PCF: 0/1 per step, [pattern * MAX_STEPS + step]. */
   readonly pcfSteps = new Uint8Array(PATTERN_COUNT * MAX_STEPS);
+  /** Chords: MIDI note of the root per step, [pattern * MAX_STEPS + step]. */
+  readonly chordRoot = new Uint8Array(PATTERN_COUNT * MAX_STEPS).fill(CHORD_BASE_NOTE);
+  /** Chords: index into CHORD_TYPES per step, same indexing. */
+  readonly chordType = new Uint8Array(PATTERN_COUNT * MAX_STEPS).fill(DEFAULT_CHORD);
+  /** Chords: CHORD_GATE | CHORD_ACCENT | CHORD_TIE per step, same indexing. */
+  readonly chordFlags = new Uint8Array(PATTERN_COUNT * MAX_STEPS);
 
   readonly selected = new Int8Array(TRACK_COUNT);
 
@@ -109,6 +122,17 @@ export class SongState {
         const row = arr(rows[v]);
         const base = (index * voices + v) * MAX_STEPS;
         for (let s = 0; s < MAX_STEPS; s++) hits[base + s] = clampInt(row[s], 0, 2, 0);
+      }
+    } else if (track === T_CHORD) {
+      const steps = arr(p.steps);
+      const base = index * MAX_STEPS;
+      for (let s = 0; s < MAX_STEPS; s++) {
+        const st = (steps[s] ?? {}) as Record<string, unknown>;
+        this.chordRoot[base + s] = CHORD_BASE_NOTE + clampInt(st.note, 0, 12, 0) + 12 * clampInt(st.oct, -1, 1, 0);
+        const type = st.chord;
+        this.chordType[base + s] = typeof type === 'number' && Number.isInteger(type) && type >= 0 && type < CHORD_COUNT ? type : DEFAULT_CHORD;
+        this.chordFlags[base + s] =
+          (st.gate === true ? CHORD_GATE : 0) | (st.accent === true ? CHORD_ACCENT : 0) | (st.tie === true ? CHORD_TIE : 0);
       }
     } else {
       const steps = arr(p.steps);

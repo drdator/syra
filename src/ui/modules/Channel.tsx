@@ -37,7 +37,7 @@ export function Meter(props: { level: () => number; label: string; horizontal?: 
 
 /**
  * The mixer channel of a device, on the device's own panel next to its sound controls: meter,
- * level, pan, the two effect sends, and the distortion and mute switches.
+ * level, pan, the two effect sends, and the distortion, mute and solo switches.
  */
 export function MixGroup(props: { device: DeviceId }) {
   const { state } = useStore();
@@ -51,7 +51,8 @@ export function MixGroup(props: { device: DeviceId }) {
       <Knob id={`${d}.reverbSend`} size="sm" label="Reverb" />
       <div class="mix-switches">
         <ParamToggle id={`${d}.dist`} title="Send this channel through the distortion" />
-        <ParamToggle id={`${d}.mute`} title="Mute this channel" />
+        <ParamToggle id={`${d}.mute`} title="Mute this channel" queue />
+        <ParamToggle id={`${d}.solo`} title="Solo this channel: silence every channel that is not soloed" queue />
       </div>
     </div>
   );

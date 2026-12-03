@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import type { Actions } from '../app/types';
+import { DEMO_SONGS } from '../model/demo';
 import { PARAMS, PARAM_IDS } from '../model/params';
 import { App } from './App';
 import { createFakeStore, type FakeStore } from './dev/fakeStore';
@@ -46,7 +47,7 @@ afterEach(() => {
 
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params', () => {
-    expect(PARAMS.length).toBe(109);
+    expect(PARAMS.length).toBe(129);
     const counts = new Map<string, number>();
     for (const el of $$('[data-param]')) {
       const id = el.dataset.param!;
@@ -66,25 +67,33 @@ describe('integration hooks', () => {
     expect($$('[data-track^="drum"][data-voice][data-step]')).toHaveLength(2 * 11 * 16);
     expect($$('[data-track^="drum"][data-audition]')).toHaveLength(22);
     expect($$('[data-track="pcf"][data-step]')).toHaveLength(16);
-    for (const t of ['bass1', 'bass2', 'drumA', 'drumB', 'pcf']) {
+    expect($$('[data-track="chord"][data-step][data-note]')).toHaveLength(16 * 13);
+    expect($$('select[data-track="chord"][data-step][data-chord]')).toHaveLength(16);
+    for (const flag of ['down', 'up', 'accent', 'tie']) {
+      expect($$(`[data-track="chord"][data-step][data-flag="${flag}"]`)).toHaveLength(16);
+    }
+    for (const t of ['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord']) {
       expect($$(`[data-track="${t}"][data-pattern]`), t).toHaveLength(8);
       expect($$(`[data-track="${t}"][data-bank]`), t).toHaveLength(4);
       expect($$(`[data-track="${t}"][data-length]`), t).toHaveLength(1);
       const ops = $$(`[data-track="${t}"][data-op]`).map((e) => e.dataset.op).sort();
       const expected = ['clear', 'copy', 'paste', 'randomize', 'shiftLeft', 'shiftRight'];
-      if (t.startsWith('bass')) expected.push('transposeDown', 'transposeUp');
+      if (t.startsWith('bass') || t === 'chord') expected.push('transposeDown', 'transposeUp');
       expect(ops, t).toEqual(expected.sort());
     }
-    for (const a of ['toggle-play', 'record', 'mode-pattern', 'mode-song', 'undo', 'redo', 'new', 'demo', 'save', 'load', 'share', 'export-wav', 'start-audio']) {
+    for (const a of ['toggle-play', 'record', 'mode-pattern', 'mode-song', 'undo', 'redo', 'new', 'save', 'load', 'share', 'export-wav', 'start-audio']) {
       expect($$(`[data-action="${a}"]`), a).toHaveLength(1);
     }
-    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(5 * store.state.song.arrangement.length);
+    // One menu item per demo song.
+    expect($$('[data-action="demo"]').map((e) => e.dataset.demo)).toEqual(DEMO_SONGS.map((d) => d.id));
+    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(6 * store.state.song.arrangement.length);
   });
 
   it('arrangement cells follow the song length', () => {
     store.actions.setSongLength(21);
-    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(5 * 21);
+    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(6 * 21);
     expect($$('[data-arr-track="pcf"][data-arr-bar="20"]')).toHaveLength(1);
+    expect($$('[data-arr-track="chord"][data-arr-bar="20"]')).toHaveLength(1);
   });
 
   it('pattern buttons switch with the bank', () => {
@@ -117,6 +126,71 @@ describe('actions', () => {
     expect(spies.setBassStep).toHaveBeenLastCalledWith('bass1', 2, { oct: 1 });
     $('[data-track="bass1"][data-step="2"][data-flag="up"]').click();
     expect(spies.setBassStep).toHaveBeenLastCalledWith('bass1', 2, { oct: 0 });
+  });
+
+  it('chord note cell places a chord on that root, auditions it, and a second click makes a rest', () => {
+    const cell = $('[data-track="chord"][data-step="3"][data-note="0"]');
+    cell.click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(3, { note: 0, gate: true });
+    expect(spies.auditionChord).toHaveBeenLastCalledWith(3);
+    expect(cell.classList.contains('on')).toBe(true);
+    // The step's chord is the default minor seventh: C, D#, G, A#. Its other notes are marked.
+    const tones = $$('[data-track="chord"][data-step="3"].tone').map((e) => Number(e.dataset.note)).sort((a, b) => a - b);
+    expect(tones).toEqual([3, 7, 10]);
+    expect($$('[data-track="chord"][data-step="4"].tone')).toHaveLength(0);
+    cell.click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(3, { gate: false });
+    expect(cell.classList.contains('on')).toBe(false);
+    expect($$('[data-track="chord"][data-step="3"].tone')).toHaveLength(0);
+  });
+
+  it('the Chord row names the chord of a step, picks another, and removes it', () => {
+    const pick = (step: number, value: number) => {
+      const sel = $<HTMLSelectElement>(`select[data-track="chord"][data-step="${step}"]`);
+      sel.value = String(value);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return sel;
+    };
+    const name = (step: number) => $(`select[data-track="chord"][data-step="${step}"]`).parentElement!.querySelector('.chord-cell-name')!.textContent!.trim();
+    const sel = $<HTMLSelectElement>('select[data-track="chord"][data-step="5"]');
+    expect(sel.options).toHaveLength(13);
+    expect(sel.value).toBe('-1');
+    expect(name(5)).toBe('');
+
+    // Picking a chord on an empty step places it there.
+    pick(5, 0);
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(5, { chord: 0, gate: true });
+    expect(spies.auditionChord).toHaveBeenLastCalledWith(5);
+    expect(sel.value).toBe('0');
+    expect(name(5)).toBe('M');
+    expect($$('[data-track="chord"][data-step="5"].tone').map((e) => Number(e.dataset.note)).sort((a, b) => a - b)).toEqual([4, 7]);
+
+    // The next chord placed on an empty step is of the kind picked last; a step that has one keeps its own.
+    $('[data-track="chord"][data-step="6"][data-note="5"]').click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(6, { note: 5, gate: true, chord: 0 });
+    pick(6, 7);
+    expect(name(6)).toBe('m9');
+    $('[data-track="chord"][data-step="5"][data-note="2"]').click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(5, { note: 2, gate: true });
+    expect(name(5)).toBe('M');
+
+    pick(5, -1);
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(5, { gate: false });
+    expect(name(5)).toBe('');
+    expect(sel.value).toBe('-1');
+  });
+
+  it('chord flag toggles patch the step', () => {
+    $('[data-track="chord"][data-step="2"][data-flag="accent"]').click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(2, { accent: true });
+    $('[data-track="chord"][data-step="2"][data-flag="tie"]').click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(2, { tie: true });
+    $('[data-track="chord"][data-step="2"][data-flag="down"]').click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(2, { oct: -1 });
+    $('[data-track="chord"][data-step="2"][data-flag="up"]').click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(2, { oct: 1 });
+    $('[data-track="chord"][data-step="2"][data-flag="up"]').click();
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(2, { oct: 0 });
   });
 
   it('drum cell cycles off -> hit -> accent -> off', () => {
@@ -215,6 +289,24 @@ describe('actions', () => {
     expect(store.state.transport.playing).toBe(true);
     $('[data-action="mode-pattern"]').click();
     expect(spies.setMode).toHaveBeenLastCalledWith('pattern');
+  });
+
+  it('the File menu lists the demo songs by name and style; picking one loads it and closes the menu', () => {
+    const menu = $('.doc-items');
+    expect(menu.classList.contains('open')).toBe(false);
+    $('.doc-button').click();
+    expect(menu.classList.contains('open')).toBe(true);
+    const items = $$('[data-action="demo"]');
+    expect(items.length).toBeGreaterThanOrEqual(4);
+    items.forEach((item, i) => {
+      expect(item.getAttribute('role')).toBe('menuitem');
+      expect(item.textContent).toContain(DEMO_SONGS[i].name);
+      expect(item.querySelector('small')!.textContent).toBe(DEMO_SONGS[i].style);
+    });
+    items[2].click();
+    expect(spies.loadDemo).toHaveBeenCalledTimes(1);
+    expect(spies.loadDemo).toHaveBeenCalledWith(DEMO_SONGS[2].id);
+    expect(menu.classList.contains('open')).toBe(false);
   });
 
   it('keyboard shortcuts: space plays, mod+z undoes, shift+mod+z redoes', () => {
@@ -319,9 +411,37 @@ describe('knob', () => {
     expect(knob.querySelector('.auto-mark')).toBeNull();
   });
 
+  it('Shift-click on Mute or Solo queues the change for the end of the pattern', () => {
+    const shiftClick = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    store.setState('transport', 'playing', true);
+    const mute = $('[data-param="drumB.mute"]');
+    shiftClick(mute);
+    expect(spies.queueParam).toHaveBeenLastCalledWith('drumB.mute', 1);
+    expect(spies.setParam).not.toHaveBeenCalled();
+    expect(mute.classList.contains('queued')).toBe(true);
+    expect(mute.getAttribute('aria-checked')).toBe('false'); // not switched yet
+    expect(mute.title).toContain('turns on when the pattern ends');
+    shiftClick(mute); // again: take it back
+    expect(spies.queueParam).toHaveBeenLastCalledWith('drumB.mute', 0);
+    expect(mute.classList.contains('queued')).toBe(false);
+
+    shiftClick($('[data-param="bass1.solo"]'));
+    expect(spies.queueParam).toHaveBeenLastCalledWith('bass1.solo', 1);
+    $('[data-param="bass1.solo"]').click(); // a plain click switches now and ends the wait
+    expect(spies.setParam).toHaveBeenLastCalledWith('bass1.solo', 1);
+    expect($('[data-param="bass1.solo"]').classList.contains('queued')).toBe(false);
+
+    spies.queueParam.mockClear();
+    shiftClick($('[data-param="bass2.dist"]')); // other switches do not queue
+    expect(spies.queueParam).not.toHaveBeenCalled();
+    expect(spies.setParam).toHaveBeenLastCalledWith('bass2.dist', 1);
+  });
+
   it('switches and selects set their params', () => {
     $('[data-param="drumB.mute"]').click();
     expect(spies.setParam).toHaveBeenLastCalledWith('drumB.mute', 1);
+    $('[data-param="bass2.solo"]').click();
+    expect(spies.setParam).toHaveBeenLastCalledWith('bass2.solo', 1);
     $('[data-param="bass1.wave"]').click();
     expect(spies.setParam).toHaveBeenLastCalledWith('bass1.wave', 1);
     const sel = $<HTMLSelectElement>('[data-param="comp.target"]');
@@ -396,10 +516,10 @@ describe('playhead and rendering granularity', () => {
     play(4);
     await Promise.resolve();
     mo.disconnect();
-    // 2 bass columns x 2 + (11 drum cells + 1 header) x 2 columns x 2 kits + 2 pcf cells
-    // + 2 header strip pads + 1 step readout text node = 57, out of 1500+ elements.
+    // 2 bass columns x 2 + 2 chord columns + (11 drum cells + 1 header) x 2 columns x 2 kits + 2 pcf cells
+    // + 2 header strip pads + 1 step readout text node = 59, out of 1500+ elements.
     const kinds = [...mutated].map((n) => (n instanceof HTMLElement ? n.className.split(" ")[0] : n.nodeName));
-    expect(mutated.size, JSON.stringify(kinds)).toBeLessThanOrEqual(57);
+    expect(mutated.size, JSON.stringify(kinds)).toBeLessThanOrEqual(59);
     const total = root.querySelectorAll('*').length;
     expect(total).toBeGreaterThan(1500);
   });

@@ -27,9 +27,10 @@
  * Level conventions (full scale = 1.0):
  *  - A bass voice at default params peaks around 0.5 un-accented, up to about 0.9 accented.
  *  - A single drum hit at its default level peaks around 0.5..0.7 normal, up to about 0.9 accented.
+ *  - A chord at default params peaks around 0.5 un-accented, up to about 0.9 accented.
  *  - Effects are roughly unity gain at their default settings.
  */
-import type { BassSynthParam } from '../model/ids';
+import type { BassSynthParam, ChordSynthParam } from '../model/ids';
 
 export interface BassVoiceDsp {
   /**
@@ -45,6 +46,29 @@ export interface BassVoiceDsp {
    */
   noteOn(note: number, accent: boolean, slide: boolean): void;
   /** Gate off. */
+  noteOff(): void;
+  /** Write (overwrite, not add) mono samples into out[from..to). */
+  process(out: Float32Array, from: number, to: number): void;
+  reset(): void;
+}
+
+/** The polyphonic synth of the chord track: all the notes of a chord are struck and let go together. */
+export interface ChordSynthDsp {
+  /**
+   * ratio: index into CHORD_RATIOS (model/chords.ts), the modulator's frequency as a multiple of
+   * the note's. fm / decay / attack / release / detune / accent: normalized knobs.
+   */
+  setParam(name: ChordSynthParam, value: number): void;
+  /**
+   * Gate on for the chord notes[0..count), MIDI notes, at most MAX_CHORD_NOTES of them.
+   * legato = false: a new chord. Whatever is held is let go and every note is struck.
+   * legato = true : tied to the chord that is held. Notes the two share keep sounding and are
+   *                 not struck again, the rest of the old chord is let go, the rest of the new
+   *                 one is struck. If nothing is held, treat it as legato = false.
+   * Notes that were let go earlier keep ringing out under the new chord.
+   */
+  noteOn(notes: ArrayLike<number>, count: number, accent: boolean, legato: boolean): void;
+  /** Gate off: let go of every held note. */
   noteOff(): void;
   /** Write (overwrite, not add) mono samples into out[from..to). */
   process(out: Float32Array, from: number, to: number): void;
@@ -135,6 +159,7 @@ export interface LimiterDsp {
 /** How the engine core obtains its DSP units. Tests inject fakes; production uses the real classes. */
 export interface DspFactory {
   bass(sampleRate: number): BassVoiceDsp;
+  chord(sampleRate: number): ChordSynthDsp;
   kitA(sampleRate: number): DrumKitDsp;
   kitB(sampleRate: number): DrumKitDsp;
   distortion(sampleRate: number): DistortionDsp;

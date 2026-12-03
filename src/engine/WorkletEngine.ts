@@ -22,6 +22,7 @@ export class WorkletEngine implements Engine {
   private disposed = false;
   private readonly positionListeners = new Set<(pos: EnginePosition) => void>();
   private readonly meterListeners = new Set<(levels: MeterLevels) => void>();
+  private readonly queuedListeners = new Set<(id: ParamId, value: number) => void>();
 
   get running(): boolean {
     return this.isRunning;
@@ -77,6 +78,9 @@ export class WorkletEngine implements Engine {
       for (let i = 0; i < DEVICE_IDS.length; i++) devices[DEVICE_IDS[i]] = m.d[i] ?? 0;
       const levels: MeterLevels = { devices, master: [m.m[0] ?? 0, m.m[1] ?? 0] };
       for (const cb of this.meterListeners) cb(levels);
+    } else if (m.t === 'pq') {
+      const id = PARAM_IDS[m.i];
+      if (id !== undefined) for (const cb of this.queuedListeners) cb(id, m.v);
     } else if (m.t === 'error') {
       console.error('[engine worklet]', m.message);
     }
@@ -95,6 +99,11 @@ export class WorkletEngine implements Engine {
   setParam(id: ParamId, value: number): void {
     if (!this.isRunning || !isParamId(id)) return;
     this.post({ t: 'p', i: paramIndex(id), v: +value });
+  }
+
+  queueParam(id: ParamId, value: number): void {
+    if (!this.isRunning || !isParamId(id)) return;
+    this.post({ t: 'pq', i: paramIndex(id), v: +value });
   }
 
   setTempo(bpm: number): void {
@@ -152,6 +161,10 @@ export class WorkletEngine implements Engine {
     this.post({ t: 'bass', device: d, note: midiNote, accent: !!accent });
   }
 
+  auditionChord(midiRoot: number, chordType: number, accent: boolean): void {
+    this.post({ t: 'chord', note: midiRoot, type: chordType, accent: !!accent });
+  }
+
   onPosition(cb: (pos: EnginePosition) => void): () => void {
     this.positionListeners.add(cb);
     return () => this.positionListeners.delete(cb);
@@ -160,6 +173,11 @@ export class WorkletEngine implements Engine {
   onMeter(cb: (levels: MeterLevels) => void): () => void {
     this.meterListeners.add(cb);
     return () => this.meterListeners.delete(cb);
+  }
+
+  onQueuedParam(cb: (id: ParamId, value: number) => void): () => void {
+    this.queuedListeners.add(cb);
+    return () => this.queuedListeners.delete(cb);
   }
 
   renderWav(song: Song, options: RenderOptions): Promise<Blob> {
@@ -171,6 +189,7 @@ export class WorkletEngine implements Engine {
     this.disposed = true;
     this.positionListeners.clear();
     this.meterListeners.clear();
+    this.queuedListeners.clear();
     this.teardown();
   }
 
@@ -203,6 +222,7 @@ function plainPattern(p: AnyPattern): AnyPattern {
     steps: steps.map((s) => {
       if (s === null || typeof s !== 'object') return s; // pcf steps are booleans
       const b = s as Record<string, unknown>;
+      if ('chord' in b) return { note: b.note, oct: b.oct, chord: b.chord, gate: b.gate, accent: b.accent, tie: b.tie };
       return { note: b.note, oct: b.oct, gate: b.gate, accent: b.accent, slide: b.slide };
     }),
   } as AnyPattern;

@@ -13,7 +13,7 @@
 import type { MeterLevels } from '../engine/types';
 import type { BassId, DrumId, TrackId } from '../model/ids';
 import type { ParamId } from '../model/params';
-import type { BassStep, DrumHit, LoopRegion, PlayMode, Song } from '../model/types';
+import type { BassStep, ChordStep, DrumHit, LoopRegion, PlayMode, Song } from '../model/types';
 
 export type AudioStatus = 'off' | 'starting' | 'on' | 'error';
 
@@ -60,10 +60,15 @@ export interface AppState {
   meters: MeterLevels;
   /** Params that have at least one automation event (for a marker on the control). */
   automated: Partial<Record<ParamId, boolean>>;
+  /**
+   * Controls with a change waiting for the end of their instrument's pattern (queueParam), and
+   * the value they will get. `live` keeps the current value until the change is made.
+   */
+  queued: Partial<Record<ParamId, number>>;
   canUndo: boolean;
   canRedo: boolean;
   /** Which kind of pattern is on the clipboard, if any. Bass patterns paste into either bass, drum patterns into either kit. */
-  clipboard: 'bass' | 'drum' | 'pcf' | null;
+  clipboard: 'bass' | 'drum' | 'pcf' | 'chord' | null;
   /** WAV export progress 0..1, or null when not exporting. */
   exportProgress: number | null;
   /** Transient message for the user (the store clears it after a few seconds). */
@@ -88,6 +93,12 @@ export interface Actions {
   // --- params ---------------------------------------------------------------------------------
   /** Set a control. Value is clamped/rounded per the param registry. */
   setParam(id: ParamId, value: number): void;
+  /**
+   * Set a control when its instrument's pattern ends (see Engine.queueParam); state.queued shows
+   * the wait. When stopped it is setParam. Asking for the value the control already has takes a
+   * waiting change back, and so does setParam.
+   */
+  queueParam(id: ParamId, value: number): void;
   /** Back to the registry default. */
   resetParam(id: ParamId): void;
   /**
@@ -105,11 +116,13 @@ export interface Actions {
   selectPattern(track: TrackId, index: number): void;
   /** Edit a step of the track's selected pattern. */
   setBassStep(device: BassId, step: number, patch: Partial<BassStep>): void;
+  /** Edit a step of the chord track's selected pattern. */
+  setChordStep(step: number, patch: Partial<ChordStep>): void;
   setDrumHit(device: DrumId, voiceIndex: number, step: number, hit: DrumHit): void;
   setPcfStep(step: number, on: boolean): void;
   /** Set the selected pattern's length, 1..MAX_STEPS. */
   setPatternLength(track: TrackId, length: number): void;
-  /** Transform the selected pattern. Transpose only applies to bass tracks (no-op elsewhere). */
+  /** Transform the selected pattern. Transpose only applies to the bass and chord tracks (no-op elsewhere). */
   patternOp(track: TrackId, op: PatternOp): void;
   copyPattern(track: TrackId): void;
   /** Paste over the selected pattern if the clipboard kind fits the track; otherwise a no-op. */
@@ -117,6 +130,8 @@ export interface Actions {
   /** Hear a sound without the transport (starts audio if needed). */
   auditionDrum(device: DrumId, voiceIndex: number): void;
   auditionBass(device: BassId, step: number): void;
+  /** Hear the chord on a step of the chord track's selected pattern. */
+  auditionChord(step: number): void;
 
   // --- arrangement (song mode) ----------------------------------------------------------------
   /** pattern = 0..PATTERN_COUNT-1, or -1 for silence. */
@@ -129,7 +144,8 @@ export interface Actions {
   setSongName(name: string): void;
   /** Replace the document with an empty song / the built-in demo song. Undoable. */
   newSong(): void;
-  loadDemo(): void;
+  /** Replace the song with a built-in demo: the one with this id (see DEMO_SONGS), or the default one. */
+  loadDemo(id?: string): void;
   /** The document as pretty-printed JSON text, for saving to a file. */
   exportSongText(): string;
   /** Load a document from JSON text. On invalid input: leaves the song untouched, sets an error notice and returns false. */

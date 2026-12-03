@@ -18,8 +18,9 @@ import {
   TRACK_IDS,
   type TrackId,
 } from '../../model/ids';
+import { randomChordPattern } from '../../model/ops';
 import { PARAMS, clampParam, paramSpec, type ParamId } from '../../model/params';
-import type { BassPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
+import type { BassPattern, ChordPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
 import { demoSong } from './demoSong';
 
 export interface FakeStoreOptions {
@@ -54,8 +55,9 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     audio: 'off',
     audioError: null,
     active: { ...song.selected },
-    meters: { devices: { bass1: 0, bass2: 0, drumA: 0, drumB: 0 }, master: [0, 0] },
+    meters: { devices: { bass1: 0, bass2: 0, drumA: 0, drumB: 0, chord: 0 }, master: [0, 0] },
     automated: { 'bass1.cutoff': true, 'pcf.freq': true, 'drumB.ch.decay': true },
+    queued: {},
     canUndo: false,
     canRedo: false,
     clipboard: null,
@@ -108,13 +110,29 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     }
   };
 
+  /** Make the queued changes whose track starts its pattern over at `step` (all of them without a step). */
+  const runQueued = (step?: number) => {
+    for (const id of Object.keys(state.queued) as ParamId[]) {
+      const v = state.queued[id];
+      if (v === undefined) continue;
+      if (step !== undefined) {
+        const t = id.split('.')[0] as TrackId;
+        const idx = TRACK_IDS.includes(t) ? state.active[t] : -1;
+        const pos = state.transport.mode === 'song' ? step % STEPS_PER_BAR : step;
+        if (pos % (idx < 0 ? STEPS_PER_BAR : state.song.patterns[t][idx].length) !== 0) continue;
+      }
+      setState('queued', id, undefined);
+      actions.setParam(id, v);
+    }
+  };
+
   const hitAt = (t: TrackId, step: number): number => {
     const idx = state.active[t];
     if (idx < 0) return 0;
     const p = state.song.patterns[t][idx];
     const s = (state.transport.mode === 'song' ? step % STEPS_PER_BAR : step) % p.length;
-    if (t === 'bass1' || t === 'bass2') {
-      const st = (p as BassPattern).steps[s];
+    if (t === 'bass1' || t === 'bass2' || t === 'chord') {
+      const st = (p as BassPattern | ChordPattern).steps[s];
       return st.gate ? (st.accent ? 1 : 0.7) : 0;
     }
     if (t === 'drumA' || t === 'drumB') {
@@ -138,9 +156,11 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     batch(() => {
       if (step % STEPS_PER_BAR === 0) enterBar(Math.floor(step / STEPS_PER_BAR));
       setState('transport', { step, bar: Math.floor(step / STEPS_PER_BAR) });
+      runQueued(step);
+      const anySolo = DEVICE_IDS.some((d) => state.live[`${d}.solo`]);
       for (const d of DEVICE_IDS) {
         const h = hitAt(d, step);
-        if (h > 0 && !state.live[`${d}.mute`]) {
+        if (h > 0 && !state.live[`${d}.mute`] && (!anySolo || state.live[`${d}.solo`])) {
           setState('meters', 'devices', d, Math.max(state.meters.devices[d], h * (0.5 + state.live[`${d}.level`] * 0.6)));
         }
       }
@@ -202,6 +222,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     clearTimeout(clock);
     batch(() => {
       setState('transport', 'playing', false);
+      runQueued();
       setState('active', { ...unwrap(state.song.selected) });
       for (const id of PARAMS) setState('live', id.id, state.song.params[id.id]);
     });
@@ -221,20 +242,21 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
 
   const patternOp = (t: TrackId, op: PatternOp) => {
     const isBass = t === 'bass1' || t === 'bass2';
-    if ((op === 'transposeUp' || op === 'transposeDown') && !isBass) return;
+    const isChord = t === 'chord';
+    if ((op === 'transposeUp' || op === 'transposeDown') && !isBass && !isChord) return;
     editPattern(t, (p) => {
       if (op === 'clear') {
         const e = emptyPattern(t) as any;
-        if (isBass) p.steps = e.steps;
+        if (isBass || isChord) p.steps = e.steps;
         else if (t === 'pcf') p.steps = e.steps;
         else p.rows = e.rows;
       } else if (op === 'shiftLeft' || op === 'shiftRight') {
         const dir = op === 'shiftRight' ? 1 : -1;
-        if (isBass || t === 'pcf') rotate(p.steps, p.length, dir);
+        if (isBass || isChord || t === 'pcf') rotate(p.steps, p.length, dir);
         else for (const r of p.rows) rotate(r, p.length, dir);
       } else if (op === 'transposeUp' || op === 'transposeDown') {
         const d = op === 'transposeUp' ? 1 : -1;
-        for (const s of (p as BassPattern).steps) {
+        for (const s of (p as BassPattern | ChordPattern).steps) {
           let n = s.note + d;
           if (n > 12) {
             n -= 12;
@@ -255,6 +277,8 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
             accent: Math.random() < 0.25,
             slide: Math.random() < 0.2,
           }));
+        } else if (isChord) {
+          (p as ChordPattern).steps = randomChordPattern(Math.random, p.length).steps;
         } else if (t === 'pcf') {
           (p as PcfPattern).steps = Array.from({ length: MAX_STEPS }, () => Math.random() < 0.35);
         } else {
@@ -271,7 +295,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
   };
 
   let clipboardData: unknown = null;
-  const kindOf = (t: TrackId) => (t === 'pcf' ? 'pcf' : t.startsWith('bass') ? 'bass' : 'drum') as 'bass' | 'drum' | 'pcf';
+  const kindOf = (t: TrackId) => (t === 'pcf' || t === 'chord' ? t : t.startsWith('bass') ? 'bass' : 'drum') as 'bass' | 'drum' | 'pcf' | 'chord';
 
   // ---------------------------------------------------------------- actions
   const actions: Actions = {
@@ -302,10 +326,16 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       const v = clampParam(id, value);
       if (gestureDepth === 0) snapshot();
       batch(() => {
+        setState('queued', id, undefined);
         setState('song', 'params', id, v);
         setState('live', id, v);
         if (state.transport.recording && state.transport.playing && state.transport.mode === 'song') setState('automated', id, true);
       });
+    },
+    queueParam: (id, value) => {
+      const v = clampParam(id, value);
+      if (!state.transport.playing) actions.setParam(id, v);
+      else setState('queued', id, v === state.live[id] ? undefined : v);
     },
     resetParam: (id) => actions.setParam(id, paramSpec(id).def),
     beginGesture: () => {
@@ -330,6 +360,10 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     setBassStep: (device, step, patch) => {
       snapshot();
       setState('song', 'patterns', device, selIdx(device), 'steps', step, patch);
+    },
+    setChordStep: (step, patch) => {
+      snapshot();
+      setState('song', 'patterns', 'chord', selIdx('chord'), 'steps', step, patch);
     },
     setDrumHit: (device, voice, step, hit) => {
       snapshot();
@@ -358,6 +392,9 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       if (state.audio !== 'on') void startAudio();
     },
     auditionBass: () => {
+      if (state.audio !== 'on') void startAudio();
+    },
+    auditionChord: () => {
       if (state.audio !== 'on') void startAudio();
     },
     setArrangementCell: (t, bar, pattern) => {
@@ -398,7 +435,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       restore(createEmptySong());
       setState('automated', reconcile({}));
     },
-    loadDemo: () => {
+    loadDemo: (_id?: string) => {
       snapshot();
       restore(demoSong());
     },

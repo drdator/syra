@@ -550,6 +550,15 @@ button.audio-chip:hover:not(:disabled) {
   background: var(--line);
 }
 
+/* The label over a group of menu items (the demo songs). */
+.doc-heading {
+  margin: 5px 10px 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
 .doc-note {
   margin: 6px 10px 4px;
   font-size: 11.5px;
@@ -677,6 +686,18 @@ span.audio-chip {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+/* The two processing panels share one cell of the rack, next to the chord synth. */
+.rack-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rack-stack > .module-fx {
+  flex: 1;
 }
 
 .module,
@@ -853,7 +874,7 @@ span.audio-chip {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 10px 4px;
+  gap: 10px 3px;
 }
 
 .ctl-group.mix .meter {
@@ -904,7 +925,7 @@ span.audio-chip {
 }
 
 .knob-lg {
-  width: 56px;
+  width: 52px;
 }
 
 .knob-face {
@@ -1036,26 +1057,44 @@ span.audio-chip {
   color: var(--ink);
 }
 
-.tgl.on .lamp {
-  background: var(--hue);
-  box-shadow: 0 0 8px var(--hue);
+.tgl {
+  --lamp: var(--hue);
 }
 
-.tgl[data-param$='.mute'].on .lamp {
-  background: var(--rec);
-  box-shadow: 0 0 8px var(--rec);
+.tgl[data-param$='.mute'] {
+  --lamp: var(--rec);
 }
 
+.tgl[data-param$='.solo'] {
+  --lamp: var(--key-3);
+}
+
+.tgl.on .lamp,
+.tgl.queued .lamp {
+  background: var(--lamp);
+  box-shadow: 0 0 8px var(--lamp);
+}
+
+/* A change that waits for the end of the pattern: the lamp blinks, and wears a ring so the wait
+   also shows where motion is turned off. */
+.tgl.queued .lamp {
+  outline: 1px solid var(--lamp);
+  outline-offset: 2px;
+  animation: syra-blink 0.5s steps(2, jump-none) infinite;
+}
+
+/* Three switches in a stack no taller than the bass sound controls, so the row keeps its height. */
 .mix-switches {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
   align-self: center;
   margin-left: 2px;
 }
 
 .mix-switches .tgl {
   min-width: 58px;
+  height: 20px;
 }
 
 .pselect-box {
@@ -1154,8 +1193,8 @@ span.audio-chip {
 .voice-knobs {
   display: flex;
   align-items: flex-end;
-  gap: 4px;
-  min-width: calc(var(--n, 3) * 44px + (var(--n, 3) - 1) * 4px);
+  gap: 3px;
+  min-width: calc(var(--n, 3) * 44px + (var(--n, 3) - 1) * 3px);
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -1486,6 +1525,78 @@ span.audio-chip {
 .flag-accent.on,
 .flag-accent.on:hover {
   background: var(--hue);
+}
+
+/* --- chord roll: the bass roll, plus the other notes of each chord and a row that names it --- */
+
+.note-cell.tone {
+  background: color-mix(in srgb, var(--hue) 24%, var(--cell));
+}
+
+.note-cell.tone:hover {
+  background: color-mix(in srgb, var(--hue) 34%, var(--cell));
+}
+
+.roll-flag-label.chord-label,
+.chord-cell {
+  height: 20px;
+  line-height: 20px;
+}
+
+/* The picker is a native select laid invisibly over the cell, which prints the chord's short name. */
+.chord-cell {
+  position: relative;
+  border-radius: 2px;
+  background: var(--cell);
+}
+
+.chord-cell:hover {
+  background: var(--cell-lit);
+}
+
+.chord-cell.on {
+  background: color-mix(in srgb, var(--hue) 20%, #17181a);
+}
+
+.chord-cell-name {
+  display: block;
+  overflow: hidden;
+  color: var(--hue);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.chord-cell select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  appearance: none;
+  cursor: pointer;
+}
+
+.chord-cell:has(select:focus-visible) {
+  outline: 2px solid var(--focus);
+  z-index: 2;
+}
+
+.roll-col.playing .chord-cell {
+  background: var(--cell-lit);
+}
+
+.roll-col.playing .chord-cell.on {
+  background: #fff;
+}
+
+.roll-col.playing .chord-cell.on .chord-cell-name {
+  color: var(--on-light);
 }
 
 /* --- drum grid --- */

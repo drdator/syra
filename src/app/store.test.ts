@@ -3,7 +3,7 @@ import { createEffect, createRoot } from 'solid-js';
 import { unwrap } from 'solid-js/store';
 import { createAppStore, AUTOSAVE_KEY, type StoreOptions } from './index';
 import { FakeEngine, MemoryStorage } from './fakeEngine';
-import { createDemoSong } from '../model/demo';
+import { DEMO_SONGS, createDemoSong } from '../model/demo';
 import { createEmptySong } from '../model/factory';
 import { songProblems, songToJson } from '../model/serialize';
 import { encodeShare } from '../model/share';
@@ -178,8 +178,9 @@ describe('audio', () => {
 
   it('meters', () => {
     const { s, engine } = setup();
-    engine.emitMeter({ devices: { bass1: 0.5, bass2: 0, drumA: 1.2, drumB: 0 }, master: [0.3, 0.4] });
+    engine.emitMeter({ devices: { bass1: 0.5, bass2: 0, drumA: 1.2, drumB: 0, chord: 0.7 }, master: [0.3, 0.4] });
     expect(s.meters.devices.drumA).toBe(1.2);
+    expect(s.meters.devices.chord).toBe(0.7);
     expect(s.meters.master).toEqual([0.3, 0.4]);
   });
 });
@@ -297,6 +298,217 @@ describe('document edits are forwarded with the narrowest call', () => {
     a.patternOp('bass2', 'clear');
     expect(s.song.patterns.bass2[5].steps.some((x) => x.gate)).toBe(false);
     expect(engine.names().filter((n) => n !== 'selectPattern').every((n) => n === 'setPattern')).toBe(true);
+  });
+});
+
+describe('chords', () => {
+  it('setChordStep edits the selected chord pattern, clamped, as one undo step per edit', () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    a.selectPattern('chord', 2);
+    engine.reset();
+    a.setChordStep(4, { note: 9, chord: 3, gate: true });
+    expect(unwrap(s.song.patterns.chord[2].steps[4])).toEqual({ note: 9, oct: 0, chord: 3, gate: true, accent: false, tie: false });
+    expect(s.song.patterns.chord[0].steps[4].gate).toBe(false);
+    const call = engine.callsOf('setPattern').at(-1)!;
+    expect(call.slice(0, 2)).toEqual(['chord', 2]);
+    expect(call[2]).toEqual(unwrap(s.song.patterns.chord[2]));
+    expect(call[2]).not.toBe(unwrap(s.song.patterns.chord[2]));
+    a.setChordStep(4, { note: 40, oct: -7 as never, chord: 99, accent: true, tie: true });
+    expect(unwrap(s.song.patterns.chord[2].steps[4])).toEqual({ note: 12, oct: -1, chord: 11, gate: true, accent: true, tie: true });
+    a.setChordStep(4, { note: 2.6, chord: -3, oct: 0.4 as never });
+    expect(s.song.patterns.chord[2].steps[4]).toMatchObject({ note: 3, oct: 0, chord: 0 });
+    expect(engine.names().every((n) => n === 'setPattern')).toBe(true);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+
+    // Nothing to change, or nonsense: no engine call, no undo step.
+    const n = engine.calls.length;
+    a.setChordStep(4, { note: 3, gate: true });
+    a.setChordStep(4, {});
+    a.setChordStep(4, { note: NaN, chord: 'min' as never, gate: 1 as never });
+    a.setChordStep(99, { gate: true });
+    a.setChordStep(-1, { gate: true });
+    a.setChordStep(4, null as never);
+    expect(engine.calls.length).toBe(n);
+
+    a.undo();
+    expect(s.song.patterns.chord[2].steps[4]).toMatchObject({ note: 12, oct: -1, chord: 11 });
+    a.undo();
+    a.undo();
+    expect(unwrap(s.song.patterns.chord[2].steps[4])).toEqual({ note: 0, oct: 0, chord: 3, gate: false, accent: false, tie: false });
+    expect(engine.callsOf('setPattern').length + engine.callsOf('loadSong').length).toBeGreaterThan(n);
+  });
+
+  it('the pattern tools work on chord patterns: transpose, shift, randomize, clear, length', () => {
+    const { a, s } = setup({ song: createEmptySong() });
+    a.setChordStep(0, { note: 11, chord: 2, gate: true, tie: true });
+    a.patternOp('chord', 'transposeUp');
+    a.patternOp('chord', 'transposeUp');
+    expect(s.song.patterns.chord[0].steps[0]).toMatchObject({ note: 1, oct: 1, chord: 2, gate: true, tie: true });
+    // Every step moves, the rests too, like a bass line.
+    expect(s.song.patterns.chord[0].steps[5]).toMatchObject({ note: 2, oct: 0 });
+    a.patternOp('chord', 'transposeDown');
+    expect(s.song.patterns.chord[0].steps[0]).toMatchObject({ note: 0, oct: 1 });
+    a.patternOp('chord', 'shiftRight');
+    expect(s.song.patterns.chord[0].steps[1]).toMatchObject({ note: 0, oct: 1, chord: 2, gate: true });
+    expect(s.song.patterns.chord[0].steps[0].gate).toBe(false);
+    a.setPatternLength('chord', 12);
+    expect(s.song.patterns.chord[0].length).toBe(12);
+    a.patternOp('chord', 'randomize');
+    expect(s.song.patterns.chord[0].length).toBe(12);
+    expect(s.song.patterns.chord[0].steps.some((x) => x.gate)).toBe(true);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+    a.patternOp('chord', 'clear');
+    expect(s.song.patterns.chord[0].steps.some((x) => x.gate)).toBe(false);
+    expect(s.song.patterns.chord[0].length).toBe(12);
+  });
+
+  it('a copied chord pattern pastes into chord patterns only', () => {
+    const { a, s } = setup({ song: createEmptySong() });
+    a.setChordStep(3, { note: 7, chord: 5, gate: true, accent: true });
+    a.copyPattern('chord');
+    expect(s.clipboard).toBe('chord');
+    a.pastePattern('bass1');
+    expect(s.song.patterns.bass1[0].steps[3].gate).toBe(false);
+    a.selectPattern('chord', 9);
+    a.pastePattern('chord');
+    expect(unwrap(s.song.patterns.chord[9])).toEqual(unwrap(s.song.patterns.chord[0]));
+    // A bass pattern does not paste into the chord track either.
+    a.copyPattern('bass1');
+    expect(s.clipboard).toBe('bass');
+    a.setChordStep(0, { gate: true });
+    a.pastePattern('chord');
+    expect(s.song.patterns.chord[9].steps[0].gate).toBe(true);
+  });
+
+  it('auditionChord starts audio and plays the chord of the step as it is in the selected pattern', async () => {
+    const { a, engine } = setup({ song: createEmptySong() });
+    a.selectPattern('chord', 1);
+    a.setChordStep(6, { note: 9, oct: -1, chord: 7, gate: true, accent: true });
+    a.auditionChord(6);
+    await vi.waitFor(() => expect(engine.callsOf('auditionChord')).toHaveLength(1));
+    expect(engine.callsOf('auditionChord')[0]).toEqual([48 + 9 - 12, 7, true]);
+    // A step that is off still has a chord to listen to.
+    a.auditionChord(0);
+    expect(engine.callsOf('auditionChord')[1]).toEqual([48, 3, false]);
+    a.auditionChord(99);
+    a.auditionChord(-1);
+    expect(engine.callsOf('auditionChord')).toHaveLength(2);
+  });
+
+  it('the chord knobs and channel are params like any other: set, queued, automated', async () => {
+    const ctx = setup({ song: createEmptySong() });
+    const { a, s, engine } = ctx;
+    a.setParam('chord.fm', 0.8);
+    a.setParam('chord.ratio', 5);
+    expect(s.live['chord.fm']).toBe(0.8);
+    expect(engine.callsOf('setParam').slice(-2)).toEqual([['chord.fm', 0.8], ['chord.ratio', 5]]);
+    await playSong(ctx, { recording: true });
+    a.setParam('chord.decay', 0.9);
+    expect(unwrap(s.song.automation).some((e: AutomationEvent) => e.p === 'chord.decay' && e.v === 0.9)).toBe(true);
+    expect(s.automated['chord.decay']).toBe(true);
+  });
+});
+
+describe('queued params (changes that wait for the end of the pattern)', () => {
+  async function playing() {
+    const ctx = setup({ song: testSong() });
+    await ctx.a.startAudio();
+    ctx.a.play();
+    ctx.engine.emitPosition(0);
+    ctx.engine.reset();
+    return ctx;
+  }
+
+  it('stopped: queueParam is setParam', () => {
+    const { a, s, engine } = setup({ song: testSong() });
+    a.queueParam('bass1.mute', 1);
+    expect(s.song.params['bass1.mute']).toBe(1);
+    expect(s.queued).toEqual({});
+    expect(engine.calls).toEqual([{ name: 'setParam', args: ['bass1.mute', 1] }]);
+  });
+
+  it('playing: the control keeps its value until the engine reports the change, then it is an undoable edit', async () => {
+    const { a, s, engine } = await playing();
+    a.queueParam('bass1.mute', 5);
+    expect(engine.calls).toEqual([{ name: 'queueParam', args: ['bass1.mute', 1] }]);
+    expect(s.queued['bass1.mute']).toBe(1);
+    expect(s.live['bass1.mute']).toBe(0);
+    expect(s.song.params['bass1.mute']).toBe(0);
+    expect(s.canUndo).toBe(false);
+    engine.emitPosition(5);
+    expect(s.queued['bass1.mute']).toBe(1);
+
+    engine.emitQueuedParam('bass1.mute', 1);
+    expect(s.queued['bass1.mute']).toBeUndefined();
+    expect(s.live['bass1.mute']).toBe(1);
+    expect(s.song.params['bass1.mute']).toBe(1);
+    expect(engine.names()).toEqual(['queueParam']); // the engine already has the value
+    a.undo();
+    expect(s.song.params['bass1.mute']).toBe(0);
+  });
+
+  it('queueing the value a control already has takes the waiting change back', async () => {
+    const { a, s, engine } = await playing();
+    a.queueParam('drumA.solo', 0); // nothing waits: nothing to do
+    expect(engine.calls).toEqual([]);
+    a.queueParam('drumA.solo', 1);
+    a.queueParam('drumA.solo', 0);
+    expect(s.queued['drumA.solo']).toBeUndefined();
+    expect(engine.calls).toEqual([
+      { name: 'queueParam', args: ['drumA.solo', 1] },
+      { name: 'setParam', args: ['drumA.solo', 0] }, // makes the engine drop its waiting change
+    ]);
+    engine.emitQueuedParam('drumA.solo', 1); // a report that was already under way is not ours any more
+    expect(s.live['drumA.solo']).toBe(0);
+    expect(s.canUndo).toBe(false);
+  });
+
+  it('setParam takes a waiting change back, also when it sets the current value', async () => {
+    const { a, s, engine } = await playing();
+    a.queueParam('bass2.mute', 1);
+    a.setParam('bass2.mute', 1);
+    expect(s.queued['bass2.mute']).toBeUndefined();
+    expect(s.live['bass2.mute']).toBe(1);
+    a.queueParam('bass2.mute', 0);
+    a.setParam('bass2.mute', 1);
+    expect(s.queued['bass2.mute']).toBeUndefined();
+    expect(engine.calls.slice(1)).toEqual([
+      { name: 'setParam', args: ['bass2.mute', 1] },
+      { name: 'queueParam', args: ['bass2.mute', 0] },
+      { name: 'setParam', args: ['bass2.mute', 1] },
+    ]);
+  });
+
+  it('stopping makes the waiting changes; loading a song forgets them', async () => {
+    const { a, s, engine } = await playing();
+    a.queueParam('bass1.mute', 1);
+    a.queueParam('drumB.solo', 1);
+    engine.emitQueuedParam('drumB.solo', 1); // the engine got to this one first
+    engine.emitPosition(7, { playing: false });
+    expect(s.queued).toEqual({});
+    expect(s.song.params['bass1.mute']).toBe(1);
+    expect(s.song.params['drumB.solo']).toBe(1);
+
+    a.play();
+    engine.emitPosition(0);
+    a.queueParam('bass1.mute', 0);
+    a.newSong();
+    expect(s.queued).toEqual({});
+    engine.emitQueuedParam('bass1.mute', 0);
+    expect(s.canRedo).toBe(false);
+    expect(s.song.params['bass1.mute']).toBe(0); // the new song's own value
+  });
+
+  it('while recording, the change is written as automation when it is made', async () => {
+    const ctx = setup({ song: testSong() });
+    await playSong(ctx, { recording: true });
+    advance(ctx, 1, 14);
+    ctx.a.queueParam('bass1.mute', 1);
+    expect(ctx.s.song.automation).toEqual([]);
+    ctx.engine.emitQueuedParam('bass1.mute', 1);
+    expect(ctx.s.song.params['bass1.mute']).toBe(0);
+    expect(ctx.s.live['bass1.mute']).toBe(1);
+    expect(ctx.s.song.automation.map((e) => [e.p, e.v])).toEqual([['bass1.mute', 0], ['bass1.mute', 1]]);
   });
 });
 
@@ -633,7 +845,7 @@ describe('undo / redo', () => {
     ctx.a.setMode('pattern');
     ctx.a.setRecording(true);
     ctx.a.locate(3);
-    ctx.engine.emitMeter({ devices: { bass1: 1, bass2: 0, drumA: 0, drumB: 0 }, master: [1, 1] });
+    ctx.engine.emitMeter({ devices: { bass1: 1, bass2: 0, drumA: 0, drumB: 0, chord: 0 }, master: [1, 1] });
     expect(ctx.s.canUndo).toBe(false);
   });
 
@@ -672,6 +884,44 @@ describe('undo / redo', () => {
     expect(s.automated).toEqual({});
     a.undo();
     expect(unwrap(s.song)).toEqual(testSong());
+  });
+
+  it('loadDemo loads the demo song asked for, hands it to the engine, and each load is one undo step', () => {
+    const { a, s, engine } = setup({ song: testSong() });
+    a.startAudio();
+    for (const d of DEMO_SONGS) {
+      engine.reset();
+      a.loadDemo(d.id);
+      expect(unwrap(s.song), d.id).toEqual(d.create());
+      expect(s.song.name).toBe(`${d.name} (demo)`);
+      expect(engine.callsOf('loadSong')).toHaveLength(1);
+      expect(engine.callsOf('loadSong')[0][0]).toEqual(d.create());
+      // The knobs show the new song's values.
+      expect(s.live['bass1.cutoff']).toBe(d.create().params['bass1.cutoff']);
+    }
+    // Back through them one at a time, to the song that was there before.
+    for (let i = DEMO_SONGS.length - 2; i >= 0; i--) {
+      a.undo();
+      expect(s.song.name).toBe(`${DEMO_SONGS[i].name} (demo)`);
+    }
+    a.undo();
+    expect(unwrap(s.song)).toEqual(testSong());
+    a.redo();
+    expect(unwrap(s.song)).toEqual(DEMO_SONGS[0].create());
+  });
+
+  it('loadDemo without an id, or with one that is not a demo, loads the first demo song', () => {
+    const { a, s } = setup({ song: testSong() });
+    const first = DEMO_SONGS[0].create();
+    a.loadDemo('no-such-song');
+    expect(unwrap(s.song)).toEqual(first);
+    a.loadDemo(DEMO_SONGS[1].id);
+    a.loadDemo();
+    expect(unwrap(s.song)).toEqual(first);
+    // A click handler may pass its event along; that is not an id.
+    a.loadDemo(DEMO_SONGS[1].id);
+    (a.loadDemo as (x: unknown) => void)({ type: 'click' });
+    expect(unwrap(s.song)).toEqual(first);
   });
 });
 
@@ -765,7 +1015,7 @@ describe('persistence and documents', () => {
     vi.useRealTimers();
     const { a } = setup({ song: testSong() });
     const url = await a.shareUrl();
-    expect(url.startsWith('#s=1')).toBe(true);
+    expect(url.startsWith('#s=2')).toBe(true);
     const other = setup({ hash: url });
     await vi.waitFor(() => expect(unwrap(other.s.song)).toEqual(testSong()));
   });
@@ -773,7 +1023,7 @@ describe('persistence and documents', () => {
   it('dispose unsubscribes, clears timers and stops the engine', () => {
     const { store, engine, a, s } = setup();
     a.notify('info', 'x');
-    expect(engine.listenerCount).toBe(2);
+    expect(engine.listenerCount).toBe(3);
     store.dispose();
     expect(engine.listenerCount).toBe(0);
     expect(engine.callsOf('stop')).toHaveLength(1);

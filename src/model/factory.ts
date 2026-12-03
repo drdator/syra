@@ -2,12 +2,16 @@
  * Constructors for empty documents and patterns. Shared by every layer.
  * CONTRACT FILE (written up front so all layers have fixtures): extend, don't change behavior.
  */
+import { DEFAULT_CHORD } from './chords';
 import { KIT_VOICES, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type DrumId, type TrackId } from './ids';
 import { defaultParams } from './params';
 import {
   SONG_VERSION,
+  type AnyPattern,
   type BassPattern,
   type BassStep,
+  type ChordPattern,
+  type ChordStep,
   type DrumHit,
   type DrumPattern,
   type PcfPattern,
@@ -25,6 +29,14 @@ export function emptyBassPattern(): BassPattern {
   return { length: MAX_STEPS, steps: Array.from({ length: MAX_STEPS }, emptyBassStep) };
 }
 
+export function emptyChordStep(): ChordStep {
+  return { note: 0, oct: 0, chord: DEFAULT_CHORD, gate: false, accent: false, tie: false };
+}
+
+export function emptyChordPattern(): ChordPattern {
+  return { length: MAX_STEPS, steps: Array.from({ length: MAX_STEPS }, emptyChordStep) };
+}
+
 export function emptyDrumPattern(kit: DrumId): DrumPattern {
   return {
     length: MAX_STEPS,
@@ -36,9 +48,10 @@ export function emptyPcfPattern(): PcfPattern {
   return { length: MAX_STEPS, steps: new Array<boolean>(MAX_STEPS).fill(false) };
 }
 
-export function emptyPattern(track: TrackId): BassPattern | DrumPattern | PcfPattern {
+export function emptyPattern(track: TrackId): AnyPattern {
   if (track === 'bass1' || track === 'bass2') return emptyBassPattern();
   if (track === 'drumA' || track === 'drumB') return emptyDrumPattern(track);
+  if (track === 'chord') return emptyChordPattern();
   return emptyPcfPattern();
 }
 
@@ -63,6 +76,7 @@ export function createEmptySong(): Song {
       drumA: many(() => emptyDrumPattern('drumA')),
       drumB: many(() => emptyDrumPattern('drumB')),
       pcf: many(emptyPcfPattern),
+      chord: many(emptyChordPattern),
     },
     selected: perTrack(() => 0),
     arrangement: {

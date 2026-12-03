@@ -32,12 +32,13 @@ export function BassModule(props: { device: BassId }) {
         <>
           <div class="ctl-group sound" role="group" aria-label={`${TRACK_LABELS[d]} sound`}>
             <ParamToggle id={`${d}.wave`} names={['Saw', 'Square']} title="Oscillator waveform" />
-            <Knob id={`${d}.tune`} />
+            <Knob id={`${d}.tune`} size="sm" />
             <Knob id={`${d}.cutoff`} size="lg" />
             <Knob id={`${d}.reso`} size="lg" />
             <Knob id={`${d}.envmod`} />
             <Knob id={`${d}.decay`} />
             <Knob id={`${d}.accent`} />
+            <Knob id={`${d}.slide`} size="sm" />
           </div>
           <MixGroup device={d} />
         </>

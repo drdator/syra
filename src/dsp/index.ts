@@ -3,6 +3,7 @@
  * (sampleRate) constructors below are fixed.
  */
 import { BassVoice } from './bass/BassVoice';
+import { ChordSynth } from './chord/ChordSynth';
 import { KitA } from './drums/kitA/KitA';
 import { KitB } from './drums/kitB/KitB';
 import { Compressor } from './fx/Compressor';
@@ -14,10 +15,11 @@ import { Reverb } from './fx/Reverb';
 import type { DspFactory } from './types';
 
 export * from './types';
-export { BassVoice, KitA, KitB, Compressor, Delay, Distortion, Limiter, PatternFilter, Reverb };
+export { BassVoice, ChordSynth, KitA, KitB, Compressor, Delay, Distortion, Limiter, PatternFilter, Reverb };
 
 export const realDsp: DspFactory = {
   bass: (sr) => new BassVoice(sr),
+  chord: (sr) => new ChordSynth(sr),
   kitA: (sr) => new KitA(sr),
   kitB: (sr) => new KitB(sr),
   distortion: (sr) => new Distortion(sr),

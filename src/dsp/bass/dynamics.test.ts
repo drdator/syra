@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BassVoice } from './BassVoice';
+import { BassVoice, decaySecondsFor, slideTauFor } from './BassVoice';
 import {
   centroid,
   estimatePitch,
@@ -83,6 +83,50 @@ describe('slide', () => {
     }
   });
 
+  it('the Slide knob sets the glide time: 5 ms at 0, 30 ms at the centre, 180 ms at 1', () => {
+    for (const [knob, tau] of [
+      [0, 5],
+      [0.25, 12.2],
+      [0.5, 30],
+      [0.75, 73.5],
+      [1, 180],
+    ]) {
+      expect(slideTauFor(knob) * 1000).toBeCloseTo(tau, 0);
+      const v = voice({ slide: knob });
+      const { values } = trace(
+        v,
+        ms(900),
+        [
+          { at: 0, type: 'on', note: 36 },
+          { at: tie, type: 'on', note: 48, slide: true },
+        ],
+        (x) => x.currentPitch,
+      );
+      const t63 = crossing(values, tie, 36 + 0.632 * 12, true);
+      expect(Math.abs(t63 - tau) / tau, `knob ${knob}: 63 % after ${t63} ms`).toBeLessThan(0.12);
+    }
+  });
+
+  it('moving the Slide knob in the middle of a glide leaves the pitch continuous', () => {
+    const v = voice({ slide: 1 });
+    const n = ms(500);
+    const out = new Float32Array(n);
+    const pitch = new Float64Array(n);
+    v.noteOn(36, false, false);
+    for (let i = 0; i < n; i += 16) {
+      if (i === ms(100)) v.noteOn(60, false, true);
+      if (i >= ms(120)) v.setParam('slide', (i / 16) % 2 ? 0 : 1); // flap between the extremes
+      v.process(out, i, Math.min(n, i + 16));
+      for (let j = i; j < Math.min(n, i + 16); j++) pitch[j] = v.currentPitch;
+    }
+    let maxStep = 0;
+    for (let i = 1; i < n; i++) maxStep = Math.max(maxStep, Math.abs(pitch[i] - pitch[i - 1]));
+    // 24 semitones at the fastest setting move at most 24 / (5 ms) per second
+    expect(maxStep).toBeLessThanOrEqual((24 / 0.005 / FS) * 1.01 * 16);
+    expect(pitch[n - 1]).toBeGreaterThan(59.5);
+    expect(out.every(Number.isFinite)).toBe(true);
+  });
+
   it('arrives at the target pitch (measured from audio)', () => {
     const { out } = slide(36, 48, { cutoff: 1, reso: 0, envmod: 0 });
     const hz = estimatePitch(out, FS, ms(450), ms(120), midiToHz(48) / 1.2, midiToHz(48) * 1.2);
@@ -140,15 +184,18 @@ describe('filter envelope', () => {
     return crossing(values, top, 0.05, false) / 1000;
   }
 
-  it('decay knob spans about 0.2 s to 2 s (time to fall to 5%)', () => {
-    expect(decayTime({ decay: 0 }, false)).toBeCloseTo(0.2, 2);
-    expect(decayTime({ decay: 0.5 }, false)).toBeCloseTo(Math.sqrt(0.2 * 2), 2);
+  it('decay knob spans about 0.02 s to 2 s (time to fall to 5%), with the classic 0.2 s at the centre', () => {
+    expect(decayTime({ decay: 0 }, false)).toBeCloseTo(0.02, 3);
+    expect(decayTime({ decay: 0.25 }, false)).toBeCloseTo(Math.sqrt(0.02 * 0.2), 2);
+    expect(decayTime({ decay: 0.5 }, false)).toBeCloseTo(0.2, 2);
     expect(decayTime({ decay: 1 }, false)).toBeCloseTo(2, 2);
+    for (const k of [0, 0.3, 0.7, 1]) expect(decayTime({ decay: k }, false)).toBeCloseTo(decaySecondsFor(k), 2);
   });
 
-  it('accent forces the short decay', () => {
+  it('accent forces the classic 0.2 s decay, wherever the knob is', () => {
     expect(decayTime({ decay: 1 }, true)).toBeCloseTo(0.2, 2);
     expect(decayTime({ decay: 0.5 }, true)).toBeCloseTo(0.2, 2);
+    expect(decayTime({ decay: 0 }, true)).toBeCloseTo(0.2, 2);
   });
 
   it('attack is about 3 ms', () => {
@@ -160,12 +207,27 @@ describe('filter envelope', () => {
   });
 
   it('decay knob changes the audible brightness later in the note', () => {
-    const c = [0, 0.5, 1].map((decay) => {
+    const c = [0.5, 0.75, 1].map((decay) => {
       const out = render(voice({ decay }), ms(700), [{ at: 0, type: 'on', note: 36 }]);
       return centroid(out, FS, ms(400), 4096);
     });
     expect(c[1]).toBeGreaterThan(c[0] * 1.15);
     expect(c[2]).toBeGreaterThan(c[1] * 1.15);
+  });
+
+  it('decay knob is heard all along its travel in a running line of 16ths (notes of half a step)', () => {
+    // The end of a note at 130 bpm, some 50 ms after it started: each quarter turn of the knob
+    // leaves it clearly brighter than the one before. (With only the classic 0.2 .. 2 s on the
+    // knob, the whole travel made about as much difference here as one of these quarters.)
+    const bpm = 130;
+    const stepLen = Math.round((60 / bpm / 4) * FS);
+    const steps = Array.from({ length: 12 }, () => ({ note: 36 }));
+    const late = [0, 0.25, 0.5, 0.75, 1].map((decay) => {
+      const out = render(voice({ cutoff: 0.3, reso: 0.72, envmod: 0.45, decay }), 12 * stepLen, patternEvents(steps, FS, bpm));
+      return centroid(out, FS, 8 * stepLen + (stepLen >> 1) - 1024, 1024);
+    });
+    for (let i = 1; i < late.length; i++) expect(late[i], `knob ${i / 4}`).toBeGreaterThan(late[i - 1] * 1.08);
+    expect(late[4]).toBeGreaterThan(late[0] * 1.9);
   });
 });
 

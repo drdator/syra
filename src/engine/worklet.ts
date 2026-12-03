@@ -5,8 +5,11 @@
  * Never throws out of process() or the message handler: a bad message is reported back as an
  * 'error' message and otherwise ignored; if rendering throws, the block is silenced.
  */
+import { DEVICE_IDS } from '../model/ids';
 import { SynthCore } from './core/SynthCore';
 import { PROCESSOR_NAME, type FromWorklet, type ToWorklet } from './protocol';
+
+const DEVICES = DEVICE_IDS.length;
 
 // AudioWorkletGlobalScope members (not in the DOM lib).
 declare const sampleRate: number;
@@ -39,6 +42,9 @@ class SyraProcessor extends AudioWorkletProcessor {
     switch (m.t) {
       case 'p':
         core.setParam(m.i, m.v);
+        break;
+      case 'pq':
+        core.queueParam(m.i, m.v);
         break;
       case 'load':
         core.loadSong(m.song);
@@ -76,6 +82,9 @@ class SyraProcessor extends AudioWorkletProcessor {
       case 'bass':
         core.auditionBass(m.device, m.note, m.accent);
         break;
+      case 'chord':
+        core.auditionChord(m.note, m.type, m.accent);
+        break;
     }
   }
 
@@ -99,10 +108,16 @@ class SyraProcessor extends AudioWorkletProcessor {
     return true;
   }
 
-  /** Post queued position records and a due meter report. */
+  /** Post applied queued params, queued position records and a due meter report. */
   private drain(): void {
     try {
       const core = this.core;
+      const applied = core.applied;
+      for (let k = 0; k < applied.count; k++) {
+        const msg: FromWorklet = { t: 'pq', i: applied.param[k], v: applied.value[k] };
+        this.port.postMessage(msg);
+      }
+      applied.count = 0;
       for (let p = core.positions.shift(); p; p = core.positions.shift()) {
         const msg: FromWorklet = {
           t: 'pos',
@@ -115,7 +130,8 @@ class SyraProcessor extends AudioWorkletProcessor {
       }
       const m = core.takeMeters();
       if (m) {
-        const msg: FromWorklet = { t: 'meter', d: [m[0], m[1], m[2], m[3]], m: [m[4], m[5]] };
+        // Device peaks in DEVICE_IDS order, then master left and right.
+        const msg: FromWorklet = { t: 'meter', d: Array.from(m.subarray(0, DEVICES)), m: [m[DEVICES], m[DEVICES + 1]] };
         this.port.postMessage(msg);
       }
     } catch (err) {

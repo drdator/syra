@@ -11,21 +11,24 @@
  * `takeMeters()`. Neither process() nor any event handling in it allocates.
  *
  * Rendering: each process() call is cut into internal blocks of at most BLOCK frames, and each
- * block into sub-ranges at event frames (step starts, bass gate-offs, audition note-offs,
- * intra-step automation, insert-effect switch points). Events are handled at the start of a
- * sub-range, then all DSP units render that sub-range. Every decision that changes the audio
- * happens at an event frame and every smoother advances per sample, so the output does not
- * depend on how the caller chunks process() calls.
+ * block into sub-ranges at event frames (step starts, bass and chord gate-offs, audition note-offs,
+ * intra-step automation, queued param changes, insert-effect switch points). Events are handled
+ * at the start of a sub-range, then all DSP units render that sub-range. Every decision that
+ * changes the audio happens at an event frame and every smoother advances per sample, so the
+ * output does not depend on how the caller chunks process() calls.
  *
- * Signal flow per device (bass1, bass2, drumA, drumB), each mono in its own scratch buffer:
+ * Signal flow per device (bass1, bass2, drumA, drumB, chord), each mono in its own scratch buffer:
  *   device -> Distortion (own instance, if <dev>.dist) -> PatternFilter (if pcf.target)
- *   -> Compressor mono (if comp.target) -> fader (level, mute) -> equal-power pan -> master
+ *   -> Compressor mono (if comp.target) -> fader (level, mute, solo) -> equal-power pan -> master
  *   and two post-fader mono sends -> Delay and -> Reverb (each adds stereo wet to master).
  * Master: Compressor stereo (if comp.target = master) -> master level -> Limiter -> out.
+ * Solo: while any device is soloed, the faders of the others close (so their sends do too).
+ * Mute wins over solo.
  */
 import { realDsp } from '../../dsp';
 import type {
   BassVoiceDsp,
+  ChordSynthDsp,
   CompressorDsp,
   DelayDsp,
   DistortionDsp,
@@ -36,8 +39,21 @@ import type {
   ReverbDsp,
 } from '../../dsp/types';
 import { smoothCoef } from '../../dsp/util';
+import { CHORD_COUNT, MAX_CHORD_NOTES, chordNotes } from '../../model/chords';
 import { createEmptySong } from '../../model/factory';
-import { BASS_IDS, DEVICE_IDS, DRUM_IDS, MAX_STEPS, TRACK_IDS, type DeviceId, MAX_TEMPO, MIN_TEMPO, PATTERN_COUNT, type BassSynthParam, type TrackId } from '../../model/ids';
+import {
+  BASS_IDS,
+  DEVICE_IDS,
+  DRUM_IDS,
+  MAX_STEPS,
+  MAX_TEMPO,
+  MIN_TEMPO,
+  PATTERN_COUNT,
+  TRACK_IDS,
+  type BassSynthParam,
+  type ChordSynthParam,
+  type TrackId,
+} from '../../model/ids';
 import { PARAMS, PARAM_COUNT, PARAM_IDS, isParamId, paramIndex, type ParamId } from '../../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song } from '../../model/types';
 import { InsertSlot } from './InsertSlot';
@@ -50,6 +66,8 @@ import {
   R_CH_PAN,
   R_CH_RSEND,
   R_CH_SEND,
+  R_CH_SOLO,
+  R_CHORD,
   R_COMP,
   R_COMP_TARGET,
   R_DELAY,
@@ -68,9 +86,13 @@ import {
   BASS_ACCENT,
   BASS_GATE,
   BASS_SLIDE,
+  CHORD_ACCENT,
+  CHORD_GATE,
+  CHORD_TIE,
   KIT_VOICE_COUNT,
   SongState,
   TRACK_COUNT,
+  T_CHORD,
   T_PCF,
   clampInt,
   clampParamIndex,
@@ -82,13 +104,26 @@ import { StepClock, ceilFrame } from './StepClock';
 export const BLOCK = 128;
 export const MODE_PATTERN = 0;
 export const MODE_SONG = 1;
-/** Insert target index meaning "the master bus" (devices are 0..3). */
-const MASTER_TARGET = 4;
-const DEVICE_COUNT = 4;
+/** Devices in DEVICE_IDS order: the two basses, the two kits, the chord synth. */
+const DEVICE_COUNT = DEVICE_IDS.length;
+const D_CHORD = 4;
+/** Insert target index meaning "the master bus" (devices are 0..DEVICE_COUNT - 1). */
+const MASTER_TARGET = DEVICE_COUNT;
+/** The gated instruments: the two basses, then the chord synth. */
+const GATED = 3;
+const G_CHORD = 2;
+/** An auditioned chord sounds this many steps (a bass note sounds one). */
+const CHORD_AUDITION_STEPS = 2;
 /** Automation time tolerance in steps. */
 const T_EPS = 1e-9;
 /** Gain smoothing time constant. */
 const GAIN_SMOOTH_SECONDS = 0.003;
+/**
+ * A queued param change is applied this long before the step it waits for: five time constants,
+ * so a fader has all but finished moving (-43 dB) when that step sounds. A mute then takes the
+ * downbeat with it instead of letting its attack through, and an unmute has it at full level.
+ */
+export const QUEUE_LEAD_SECONDS = 5 * GAIN_SMOOTH_SECONDS;
 /** Insert crossfade length. */
 const INSERT_RAMP_SECONDS = 0.005;
 /** Meter reports per second. */
@@ -120,6 +155,7 @@ export class SynthCore {
   readonly active = new Int16Array(TRACK_COUNT);
 
   private readonly basses: BassVoiceDsp[];
+  private readonly chord: ChordSynthDsp;
   private readonly kits: DrumKitDsp[];
   private readonly dists: DistortionDsp[];
   private readonly delay: DelayDsp;
@@ -137,16 +173,31 @@ export class SynthCore {
   /** Clock index of the step that fired last (for intra-step automation timing). */
   private lastClockStep = 0;
 
-  // --- bass gates ----------------------------------------------------------------------------
-  private readonly gateOffAt = new Float64Array(2).fill(Infinity);
-  private readonly gateOpen = new Uint8Array(2);
-  private readonly prevSlide = new Uint8Array(2);
-  private readonly auditionOffAt = new Float64Array(2).fill(Infinity);
+  // --- gates of the basses and the chord synth (index G_CHORD) -----------------------------------
+  private readonly gateOffAt = new Float64Array(GATED).fill(Infinity);
+  private readonly gateOpen = new Uint8Array(GATED);
+  /** The step before had gate and slide (bass) or gate and tie (chords): the next note is tied to it. */
+  private readonly prevSlide = new Uint8Array(GATED);
+  private readonly auditionOffAt = new Float64Array(GATED).fill(Infinity);
+  /** The notes of the chord being struck. */
+  private readonly chordBuf = new Uint8Array(MAX_CHORD_NOTES);
 
   // --- automation ----------------------------------------------------------------------------
   private autoCursor = 0;
   private readonly chaseVal = new Float64Array(PARAM_COUNT);
   private readonly chaseSet = new Uint8Array(PARAM_COUNT);
+
+  // --- queued params ---------------------------------------------------------------------------
+  /** Values waiting for their track's pattern to start over (qSet marks the params that wait). */
+  private readonly qVal = new Float64Array(PARAM_COUNT);
+  private readonly qSet = new Uint8Array(PARAM_COUNT);
+  private qCount = 0;
+  private readonly queueLead: number;
+  /**
+   * Queued changes that have been applied, oldest first: `count` pairs of param index and value.
+   * The caller reads them after process() or a setter and sets `count` back to 0.
+   */
+  readonly applied = { count: 0, param: new Int16Array(PARAM_COUNT), value: new Float64Array(PARAM_COUNT) };
 
   // --- mixer ---------------------------------------------------------------------------------
   private readonly devBuf: Float32Array[];
@@ -187,7 +238,8 @@ export class SynthCore {
     this.sampleRate = sampleRate;
     this.basses = [dsp.bass(sampleRate), dsp.bass(sampleRate)];
     this.kits = [dsp.kitA(sampleRate), dsp.kitB(sampleRate)];
-    this.dists = [0, 1, 2, 3].map(() => dsp.distortion(sampleRate));
+    this.chord = dsp.chord(sampleRate);
+    this.dists = DEVICE_IDS.map(() => dsp.distortion(sampleRate));
     this.delay = dsp.delay(sampleRate);
     this.reverb = dsp.reverb(sampleRate);
     this.comp = dsp.compressor(sampleRate);
@@ -196,10 +248,11 @@ export class SynthCore {
 
     this.routes = buildParamRoutes();
     this.clock = new StepClock(sampleRate, this.tempo);
-    this.devBuf = [0, 1, 2, 3].map(() => new Float32Array(BLOCK));
+    this.devBuf = DEVICE_IDS.map(() => new Float32Array(BLOCK));
     this.smooth = smoothCoef(GAIN_SMOOTH_SECONDS, sampleRate);
+    this.queueLead = Math.max(1, Math.round(QUEUE_LEAD_SECONDS * sampleRate));
     const ramp = Math.max(1, Math.round(INSERT_RAMP_SECONDS * sampleRate));
-    this.distSlots = [0, 1, 2, 3].map(() => new InsertSlot(ramp));
+    this.distSlots = DEVICE_IDS.map(() => new InsertSlot(ramp));
     this.pcfSlot = new InsertSlot(ramp);
     this.compSlot = new InsertSlot(ramp);
     this.meterPeriod = Math.max(1, Math.round(sampleRate / METER_RATE));
@@ -228,6 +281,8 @@ export class SynthCore {
     this.song.setAutomation(s.automation);
     this.setTempo(typeof s.tempo === 'number' ? s.tempo : 120);
     this.setShuffle(typeof s.shuffle === 'number' ? s.shuffle : 0);
+    this.qSet.fill(0);
+    this.qCount = 0;
     const params = (s.params ?? {}) as Record<string, unknown>;
     for (let i = 0; i < PARAM_COUNT; i++) {
       const v = params[PARAM_IDS[i]];
@@ -240,18 +295,37 @@ export class SynthCore {
     }
   }
 
-  /** Set a param by id or dense index. Out-of-range values are clamped, unknown ids ignored. */
+  /**
+   * Set a param by id or dense index. Out-of-range values are clamped, unknown ids ignored.
+   * A queued change of the same param is dropped.
+   */
   setParam(id: ParamId | number, value: number): void {
-    let i: number;
-    if (typeof id === 'number') {
-      if (!Number.isInteger(id) || id < 0 || id >= PARAM_COUNT) return;
-      i = id;
-    } else {
-      if (!isParamId(id)) return;
-      i = paramIndex(id);
-    }
-    if (typeof value !== 'number') return;
+    const i = resolveParam(id);
+    if (i < 0 || typeof value !== 'number') return;
+    this.dropQueued(i);
     this.applyParam(i, clampParamIndex(i, value));
+  }
+
+  /**
+   * Like setParam, but while playing the change waits until the track the param belongs to
+   * starts its pattern over or gets another pattern (params of no track wait for the next bar).
+   * It is applied QUEUE_LEAD_SECONDS before that step. When stopped it is applied at once, and
+   * stopping applies everything that still waits. Each applied change is reported in `applied`.
+   */
+  queueParam(id: ParamId | number, value: number): void {
+    const i = resolveParam(id);
+    if (i < 0 || typeof value !== 'number') return;
+    const v = clampParamIndex(i, value);
+    if (!this.playing) {
+      this.dropQueued(i);
+      this.applyQueued(i, v);
+      return;
+    }
+    if (!this.qSet[i]) {
+      this.qSet[i] = 1;
+      this.qCount++;
+    }
+    this.qVal[i] = v;
   }
 
   setTempo(bpm: number): void {
@@ -319,7 +393,7 @@ export class SynthCore {
     }
   }
 
-  /** Stop the clock and close the bass gates; DSP units keep ringing. Always reports a position. */
+  /** Stop the clock and close the bass and chord gates; DSP units keep ringing. Always reports a position. */
   stop(): void {
     this.halt();
     this.emitPosition();
@@ -340,6 +414,15 @@ export class SynthCore {
     if (note < 0) return;
     this.basses[b].noteOn(note, accent === true, false);
     this.auditionOffAt[b] = this.now + Math.max(1, Math.round(this.clock.stepSamples));
+  }
+
+  /** Play a chord a couple of steps long on the chord synth, independent of the transport. */
+  auditionChord(midiRoot: number, chordType: number, accent: boolean): void {
+    const root = clampInt(midiRoot, 0, 127, -1);
+    const type = clampInt(chordType, 0, CHORD_COUNT - 1, -1);
+    if (root < 0 || type < 0) return;
+    this.chord.noteOn(this.chordBuf, chordNotes(root, type, this.chordBuf), accent === true, false);
+    this.auditionOffAt[G_CHORD] = this.now + Math.max(1, Math.round(CHORD_AUDITION_STEPS * this.clock.stepSamples));
   }
 
   /** Snap all smoothers and insert crossfades to their targets (fresh renders start settled). */
@@ -431,20 +514,21 @@ export class SynthCore {
     const now = this.now;
     for (let guard = 0; guard < 8; guard++) {
       let any = false;
-      for (let b = 0; b < 2; b++) {
-        if (this.gateOffAt[b] <= now) {
-          this.gateOffAt[b] = Infinity;
-          this.gateOpen[b] = 0;
-          this.basses[b].noteOff();
+      for (let g = 0; g < GATED; g++) {
+        if (this.gateOffAt[g] <= now) {
+          this.gateOffAt[g] = Infinity;
+          this.gateOpen[g] = 0;
+          this.gateOff(g);
           any = true;
         }
-        if (this.auditionOffAt[b] <= now) {
-          this.auditionOffAt[b] = Infinity;
-          this.basses[b].noteOff();
+        if (this.auditionOffAt[g] <= now) {
+          this.auditionOffAt[g] = Infinity;
+          this.gateOff(g);
           any = true;
         }
       }
       if (this.playing && this.mode === MODE_SONG && this.runIntraStepAutomation(now)) any = true;
+      if (this.playing && this.qCount > 0 && this.clock.nextFireFrame(now) - this.queueLead <= now && this.runQueued(false)) any = true;
       if (this.playing && this.clock.nextFireFrame(now) <= now) {
         this.fireStep();
         any = true;
@@ -462,13 +546,18 @@ export class SynthCore {
     const now = this.now;
     let next = Infinity;
     if (this.playing) next = this.clock.nextFireFrame(now);
-    for (let b = 0; b < 2; b++) {
-      if (this.gateOffAt[b] < next) next = this.gateOffAt[b];
-      if (this.auditionOffAt[b] < next) next = this.auditionOffAt[b];
+    for (let g = 0; g < GATED; g++) {
+      if (this.gateOffAt[g] < next) next = this.gateOffAt[g];
+      if (this.auditionOffAt[g] < next) next = this.auditionOffAt[g];
     }
     if (this.playing && this.mode === MODE_SONG) {
       const f = this.intraStepAutomationFrame();
       if (f < next) next = f;
+    }
+    if (this.playing && this.qCount > 0) {
+      // Not when the lead point has passed: runEvents has then applied all that was due.
+      const f = this.clock.nextFireFrame(now) - this.queueLead;
+      if (f > now && f < next && this.queuedDueNextStep()) next = f;
     }
     for (let d = 0; d < DEVICE_COUNT; d++) {
       const f = now + this.distSlots[d].framesToSwitch();
@@ -489,7 +578,8 @@ export class SynthCore {
     for (let d = 0; d < DEVICE_COUNT; d++) {
       const buf = this.devBuf[d];
       if (d < 2) this.basses[d].process(buf, a, b);
-      else this.kits[d - 2].process(buf, a, b);
+      else if (d < D_CHORD) this.kits[d - 2].process(buf, a, b);
+      else this.chord.process(buf, a, b);
       this.insertMono(this.dists[d], this.distSlots[d], buf, a, b);
       if (this.pcfSlot.cur === d) this.insertMono(this.pcf, this.pcfSlot, buf, a, b);
       if (this.compSlot.cur === d) this.insertMono(this.comp, this.compSlot, buf, a, b);
@@ -725,6 +815,40 @@ export class SynthCore {
         this.prevSlide[b] = 0;
       }
     }
+    // Chord synth: the bass rules, with a chord for the note and tie for slide.
+    {
+      if (this.gateOffAt[G_CHORD] !== Infinity) {
+        this.gateOffAt[G_CHORD] = Infinity;
+        this.gateOpen[G_CHORD] = 0;
+        this.chord.noteOff();
+      }
+      const p = this.active[T_CHORD];
+      let flags = 0;
+      let idx = 0;
+      if (p >= 0) {
+        idx = p * MAX_STEPS + this.patternStep(T_CHORD, p, s, posInBar);
+        flags = song.chordFlags[idx];
+      }
+      if (flags & CHORD_GATE) {
+        const tie = this.prevSlide[G_CHORD] === 1;
+        this.auditionOffAt[G_CHORD] = Infinity;
+        const count = chordNotes(song.chordRoot[idx], song.chordType[idx], this.chordBuf);
+        this.chord.noteOn(this.chordBuf, count, (flags & CHORD_ACCENT) !== 0, tie);
+        this.gateOpen[G_CHORD] = 1;
+        if (flags & CHORD_TIE) {
+          this.prevSlide[G_CHORD] = 1;
+        } else {
+          this.prevSlide[G_CHORD] = 0;
+          this.gateOffAt[G_CHORD] = now + Math.max(1, Math.round(this.clock.stepSamples / 2));
+        }
+      } else {
+        if (this.gateOpen[G_CHORD]) {
+          this.gateOpen[G_CHORD] = 0;
+          this.chord.noteOff();
+        }
+        this.prevSlide[G_CHORD] = 0;
+      }
+    }
     // Drum kits.
     for (let k = 0; k < 2; k++) {
       const t = 2 + k;
@@ -762,15 +886,22 @@ export class SynthCore {
     this.playing = false;
     this.closeGates();
     if (this.mode === MODE_PATTERN) for (let t = 0; t < TRACK_COUNT; t++) this.active[t] = this.song.selected[t];
+    if (this.qCount > 0) this.runQueued(true);
   }
 
   private closeGates(): void {
-    for (let b = 0; b < 2; b++) {
-      if (this.gateOpen[b] || this.gateOffAt[b] !== Infinity) this.basses[b].noteOff();
-      this.gateOpen[b] = 0;
-      this.gateOffAt[b] = Infinity;
-      this.prevSlide[b] = 0;
+    for (let g = 0; g < GATED; g++) {
+      if (this.gateOpen[g] || this.gateOffAt[g] !== Infinity) this.gateOff(g);
+      this.gateOpen[g] = 0;
+      this.gateOffAt[g] = Infinity;
+      this.prevSlide[g] = 0;
     }
+  }
+
+  /** Gate off on a gated instrument: a bass, or the chord synth. */
+  private gateOff(g: number): void {
+    if (g === G_CHORD) this.chord.noteOff();
+    else this.basses[g].noteOff();
   }
 
   private refreshIdleActive(): void {
@@ -789,6 +920,69 @@ export class SynthCore {
     slot.mode = this.mode;
     slot.step = this.step;
     for (let t = 0; t < TRACK_COUNT; t++) slot.active[t] = this.active[t];
+  }
+
+  // =========================================================================================
+  // Queued params
+  // =========================================================================================
+
+  /**
+   * Whether the step that fires next starts `track`'s pattern over or gives the track another
+   * pattern (track < 0: whether it starts a bar). Mirrors what fireStep will decide.
+   */
+  private nextStepStartsPattern(track: number): boolean {
+    const song = this.song;
+    if (this.mode === MODE_SONG) {
+      let s = this.nextSongStep;
+      if (!this.firstStep && song.loopEnabled && s === song.loopEnd * MAX_STEPS) s = song.loopStart * MAX_STEPS;
+      // The end of the song ends every pattern (playback stops there).
+      if (s < 0 || s >= song.arrLength * MAX_STEPS) return true;
+      const pos = s & 15;
+      if (pos === 0 || track < 0) return pos === 0; // every bar starts its patterns from the top
+      const p = song.arrAt(track, s >> 4);
+      return p >= 0 && pos % song.length(track, p) === 0;
+    }
+    const s = this.clock.next;
+    const bar = s % MAX_STEPS === 0;
+    if (track < 0) return bar;
+    const p = bar ? song.selected[track] : this.active[track];
+    if (p !== this.active[track]) return true;
+    return p < 0 ? bar : s % song.length(track, p) === 0;
+  }
+
+  private queuedDueNextStep(): boolean {
+    const track = this.routes.track;
+    for (let i = 0; i < PARAM_COUNT; i++) if (this.qSet[i] && this.nextStepStartsPattern(track[i])) return true;
+    return false;
+  }
+
+  /** Apply the waiting changes that are due at the step that fires next, or all of them. */
+  private runQueued(all: boolean): boolean {
+    const track = this.routes.track;
+    let any = false;
+    for (let i = 0; i < PARAM_COUNT && this.qCount > 0; i++) {
+      if (!this.qSet[i] || !(all || this.nextStepStartsPattern(track[i]))) continue;
+      this.qSet[i] = 0;
+      this.qCount--;
+      this.applyQueued(i, this.qVal[i]);
+      any = true;
+    }
+    return any;
+  }
+
+  private applyQueued(i: number, v: number): void {
+    this.applyParam(i, v);
+    const a = this.applied;
+    if (a.count >= a.param.length) return; // nobody is reading: the value itself is still applied
+    a.param[a.count] = i;
+    a.value[a.count] = v;
+    a.count++;
+  }
+
+  private dropQueued(i: number): void {
+    if (!this.qSet[i]) return;
+    this.qSet[i] = 0;
+    this.qCount--;
   }
 
   // =========================================================================================
@@ -864,6 +1058,9 @@ export class SynthCore {
       case R_BASS:
         this.basses[dev].setParam(r.name[i] as BassSynthParam, v);
         break;
+      case R_CHORD:
+        this.chord.setParam(r.name[i] as ChordSynthParam, v);
+        break;
       case R_KIT_ACCENT:
         this.kits[dev].setAccent(v);
         break;
@@ -873,6 +1070,9 @@ export class SynthCore {
       case R_CH_LEVEL:
       case R_CH_MUTE:
         this.updateChannelGain(dev);
+        break;
+      case R_CH_SOLO:
+        for (let d = 0; d < DEVICE_COUNT; d++) this.updateChannelGain(d);
         break;
       case R_CH_PAN:
         this.plTgt[dev] = Math.cos(v * HALF_PI);
@@ -921,15 +1121,20 @@ export class SynthCore {
     }
   }
 
+  /** Fader target: closed when muted, or when another device is soloed and this one is not. */
   private updateChannelGain(d: number): void {
-    const level = this.params[this.levelIndex[d]];
-    const mute = this.params[this.muteIndex[d]];
-    const x = level / 0.75;
-    this.gTgt[d] = mute >= 0.5 ? 0 : x * x;
+    const p = this.params;
+    let silent = p[this.muteIndex[d]] >= 0.5;
+    if (!silent && p[this.soloIndex[d]] < 0.5) {
+      for (let o = 0; o < DEVICE_COUNT; o++) if (p[this.soloIndex[o]] >= 0.5) silent = true;
+    }
+    const x = p[this.levelIndex[d]] / 0.75;
+    this.gTgt[d] = silent ? 0 : x * x;
   }
 
-  private readonly levelIndex = [0, 1, 2, 3].map((d) => paramIndex(`${deviceId(d)}.level` as ParamId));
-  private readonly muteIndex = [0, 1, 2, 3].map((d) => paramIndex(`${deviceId(d)}.mute` as ParamId));
+  private readonly levelIndex = DEVICE_IDS.map((d) => paramIndex(`${d}.level`));
+  private readonly muteIndex = DEVICE_IDS.map((d) => paramIndex(`${d}.mute`));
+  private readonly soloIndex = DEVICE_IDS.map((d) => paramIndex(`${d}.solo`));
 
   /** delay.steps index i = i + 1 steps; delay.triplet makes the unit 4/3 of a 16th. */
   private updateDelayTime(): void {
@@ -947,6 +1152,8 @@ function trackId(t: number): TrackId {
   return TRACK_IDS[t];
 }
 
-function deviceId(d: number): DeviceId {
-  return DEVICE_IDS[d];
+/** Param id or dense index -> dense index, or -1 if unknown. */
+function resolveParam(id: ParamId | number): number {
+  if (typeof id === 'number') return Number.isInteger(id) && id >= 0 && id < PARAM_COUNT ? id : -1;
+  return isParamId(id) ? paramIndex(id) : -1;
 }

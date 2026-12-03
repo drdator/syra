@@ -7,7 +7,14 @@
 import type { TrackId } from './ids';
 import type { ParamId } from './params';
 
-export const SONG_VERSION = 1;
+/**
+ * Version history (normalizeSong reads all of them and returns the current one):
+ *   1  first format.
+ *   2  the bass Decay knobs span 0.02 .. 2 s instead of 0.2 .. 2 s; a version 1 value v is 0.5 + 0.5 v.
+ *      Also has the chord track (its params, patterns and arrangement row); a song without
+ *      them, of either version, opens with the defaults and empty chord patterns.
+ */
+export const SONG_VERSION = 2;
 
 export interface BassStep {
   /** Semitones above C, 0..12 (12 is the C an octave up). */
@@ -29,6 +36,30 @@ export interface BassPattern {
   length: number;
   /** Always exactly MAX_STEPS entries. */
   steps: BassStep[];
+}
+
+export interface ChordStep {
+  /** Root of the chord: semitones above C, 0..12 (12 is the C an octave up). */
+  note: number;
+  /** Octave transpose. */
+  oct: -1 | 0 | 1;
+  /** Which chord is built on the root: index into CHORD_TYPES (chords.ts). */
+  chord: number;
+  /** true = a chord sounds on this step, false = rest. */
+  gate: boolean;
+  accent: boolean;
+  /**
+   * Tie this step INTO the next one: the chord is held for the whole step and, if the next step
+   * is also a chord, the notes the two share keep sounding instead of being struck again (so
+   * the same chord twice is one long chord).
+   */
+  tie: boolean;
+}
+
+export interface ChordPattern {
+  length: number;
+  /** Always exactly MAX_STEPS entries. */
+  steps: ChordStep[];
 }
 
 /** 0 = no hit, 1 = normal hit, 2 = accented hit. */
@@ -53,10 +84,11 @@ export interface Patterns {
   drumA: DrumPattern[];
   drumB: DrumPattern[];
   pcf: PcfPattern[];
+  chord: ChordPattern[];
 }
 
 export type PatternOf<T extends TrackId> = Patterns[T][number];
-export type AnyPattern = BassPattern | DrumPattern | PcfPattern;
+export type AnyPattern = BassPattern | DrumPattern | PcfPattern | ChordPattern;
 
 export interface LoopRegion {
   enabled: boolean;

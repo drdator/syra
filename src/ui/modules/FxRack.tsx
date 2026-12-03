@@ -1,5 +1,6 @@
 import { For, Index, type JSX } from 'solid-js';
 import { MAX_STEPS } from '../../model/ids';
+import { COMP_TARGETS, PCF_TARGETS } from '../../model/params';
 import { Knob } from '../controls/Knob';
 import { ParamSelect, ParamToggle } from '../controls/Switches';
 import { TRACK_HUES, usePlayStep, useStore } from '../ctx';
@@ -16,11 +17,12 @@ const TARGET_NAMES: Record<string, string> = {
   bass2: 'Bass 2',
   drumA: 'Drum A',
   drumB: 'Drum B',
+  chord: 'Chords',
 };
-const COMP_LABELS = ['off', 'master', 'bass1', 'bass2', 'drumA', 'drumB'].map((k) => TARGET_NAMES[k]);
+const COMP_LABELS = COMP_TARGETS.map((k) => TARGET_NAMES[k]);
 /** Marks printed under the output meter, in dB. */
 const METER_MARKS = [-36, -24, -12, -6, 0];
-const PCF_LABELS = ['off', 'bass1', 'bass2', 'drumA', 'drumB'].map((k) => TARGET_NAMES[k]);
+const PCF_LABELS = PCF_TARGETS.map((k) => TARGET_NAMES[k]);
 
 function Unit(props: { title: string; class?: string; hue?: string; note?: string; children: JSX.Element }) {
   return (

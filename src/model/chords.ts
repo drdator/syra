@@ -1,0 +1,62 @@
+/**
+ * The chords a chord step can play, and the FM ratios of the chord synth.
+ * CONTRACT FILE: both lists are saved by index (ChordStep.chord, the chord.ratio param), so
+ * entries are only ever added at the end and never reordered.
+ */
+import { CHORD_BASE_NOTE } from './ids';
+
+export interface ChordType {
+  id: string;
+  /** Name for menus and labels, e.g. "Minor 7". */
+  name: string;
+  /** What is printed on a step, three characters at most. */
+  short: string;
+  /** Semitones above the root, ascending, starting with 0. At most MAX_CHORD_NOTES. */
+  notes: readonly number[];
+}
+
+/** The most notes a chord has (and the most the chord synth is asked to strike at once). */
+export const MAX_CHORD_NOTES = 4;
+
+export const CHORD_TYPES: readonly ChordType[] = [
+  { id: 'maj', name: 'Major', short: 'M', notes: [0, 4, 7] },
+  { id: 'min', name: 'Minor', short: 'm', notes: [0, 3, 7] },
+  { id: 'maj7', name: 'Major 7', short: 'M7', notes: [0, 4, 7, 11] },
+  { id: 'min7', name: 'Minor 7', short: 'm7', notes: [0, 3, 7, 10] },
+  { id: 'dom7', name: 'Dominant 7', short: '7', notes: [0, 4, 7, 10] },
+  { id: 'sus2', name: 'Sus 2', short: 's2', notes: [0, 2, 7] },
+  { id: 'sus4', name: 'Sus 4', short: 's4', notes: [0, 5, 7] },
+  // The ninths leave out the fifth, as a keyboard player would with four fingers.
+  { id: 'min9', name: 'Minor 9', short: 'm9', notes: [0, 3, 10, 14] },
+  { id: 'maj9', name: 'Major 9', short: 'M9', notes: [0, 4, 11, 14] },
+  { id: 'dim', name: 'Diminished', short: 'dim', notes: [0, 3, 6] },
+  { id: 'fifth', name: 'Fifth', short: '5', notes: [0, 7, 12] },
+  { id: 'note', name: 'Single note', short: '1', notes: [0] },
+];
+
+export const CHORD_COUNT = CHORD_TYPES.length;
+
+/** The chord of a step nobody has chosen one for: a minor seventh. */
+export const DEFAULT_CHORD = 3;
+
+/**
+ * `chord.ratio` options: the frequency of the FM modulator as a multiple of the note's. Whole
+ * numbers give harmonic tones (1 full, 2 hollow, higher ones glassy), 0.5 adds the octave below,
+ * 3.5 is the bell.
+ */
+export const CHORD_RATIOS = [0.5, 1, 2, 3, 3.5, 4, 5, 7] as const;
+
+/** MIDI note of a chord step's root. */
+export function chordRoot(step: { note: number; oct: number }): number {
+  return CHORD_BASE_NOTE + step.note + 12 * step.oct;
+}
+
+/**
+ * Write the MIDI notes of chord `type` on `root` into `out` (at least MAX_CHORD_NOTES long) and
+ * return how many there are. An unknown type plays the default chord. Does not allocate.
+ */
+export function chordNotes(root: number, type: number, out: { [i: number]: number }): number {
+  const notes = (CHORD_TYPES[type] ?? CHORD_TYPES[DEFAULT_CHORD]).notes;
+  for (let i = 0; i < notes.length; i++) out[i] = root + notes[i];
+  return notes.length;
+}
