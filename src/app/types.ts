@@ -38,7 +38,16 @@ export interface Notice {
   text: string;
 }
 
-export type PatternOp = 'clear' | 'shiftLeft' | 'shiftRight' | 'transposeUp' | 'transposeDown' | 'randomize';
+export type PatternOp =
+  | 'clear'
+  | 'shiftLeft'
+  | 'shiftRight'
+  | 'transposeUp'
+  | 'transposeDown'
+  | 'randomize'
+  | 'mutate'
+  | 'newNotes'
+  | 'newRhythm';
 
 export interface AppState {
   /** The document. Persisted, shared, undoable. */
@@ -109,7 +118,11 @@ export interface Actions {
   setPcfStep(step: number, on: boolean): void;
   /** Set the selected pattern's length, 1..MAX_STEPS. */
   setPatternLength(track: TrackId, length: number): void;
-  /** Transform the selected pattern. Transpose only applies to bass tracks (no-op elsewhere). */
+  /**
+   * Transform the selected pattern. Randomize replaces it; mutate changes a few steps and keeps
+   * the rest. Transpose, newNotes (re-roll pitches, keep the rhythm) and newRhythm (re-roll gates,
+   * accents and slides, keep the note order) only apply to bass tracks (no-op elsewhere).
+   */
   patternOp(track: TrackId, op: PatternOp): void;
   copyPattern(track: TrackId): void;
   /** Paste over the selected pattern if the clipboard kind fits the track; otherwise a no-op. */

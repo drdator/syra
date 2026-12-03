@@ -279,6 +279,12 @@ describe('document edits are forwarded with the narrowest call', () => {
     a.patternOp('drumA', 'transposeUp'); // no-op
     a.patternOp('drumA', 'randomize');
     expect(s.song.patterns.drumA[0].rows[0].some(Boolean)).toBe(true);
+    const beat = JSON.stringify(unwrap(s.song.patterns.drumA[0]));
+    a.patternOp('drumA', 'newNotes'); // bass only: no-op
+    a.patternOp('drumA', 'newRhythm');
+    expect(JSON.stringify(unwrap(s.song.patterns.drumA[0]))).toBe(beat);
+    a.patternOp('drumA', 'mutate');
+    expect(JSON.stringify(unwrap(s.song.patterns.drumA[0]))).not.toBe(beat);
     a.copyPattern('drumA');
     expect(s.clipboard).toBe('drum');
     a.pastePattern('bass1'); // wrong kind: no-op

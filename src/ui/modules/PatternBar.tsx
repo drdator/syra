@@ -157,6 +157,13 @@ export function PatternTools(props: { track: TrackId }) {
       </Show>
       <span class="tool-spacer" />
       <span class="tool-group">
+        {tool('mutate', 'Mutate', 'Change a few steps and keep the rest')}
+        <Show when={isBass}>
+          {tool('newNotes', 'Notes', 'New notes in the same key, keeping the rhythm')}
+          {tool('newRhythm', 'Rhythm', 'New rhythm, keeping the notes in order')}
+        </Show>
+      </span>
+      <span class="tool-group">
         {tool('randomize', 'Random', 'Replace this pattern with a random one')}
         {tool('clear', 'Clear', 'Clear every step of this pattern')}
       </span>

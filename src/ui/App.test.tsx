@@ -71,8 +71,8 @@ describe('integration hooks', () => {
       expect($$(`[data-track="${t}"][data-bank]`), t).toHaveLength(4);
       expect($$(`[data-track="${t}"][data-length]`), t).toHaveLength(1);
       const ops = $$(`[data-track="${t}"][data-op]`).map((e) => e.dataset.op).sort();
-      const expected = ['clear', 'copy', 'paste', 'randomize', 'shiftLeft', 'shiftRight'];
-      if (t.startsWith('bass')) expected.push('transposeDown', 'transposeUp');
+      const expected = ['clear', 'copy', 'mutate', 'paste', 'randomize', 'shiftLeft', 'shiftRight'];
+      if (t.startsWith('bass')) expected.push('newNotes', 'newRhythm', 'transposeDown', 'transposeUp');
       expect(ops, t).toEqual(expected.sort());
     }
     for (const a of ['toggle-play', 'record', 'mode-pattern', 'mode-song', 'undo', 'redo', 'new', 'demo', 'save', 'load', 'share', 'export-wav', 'start-audio']) {

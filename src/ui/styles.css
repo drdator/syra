@@ -1179,8 +1179,9 @@ span.audio-chip {
 
 .pattern-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   min-width: 500px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line);
@@ -1189,6 +1190,11 @@ span.audio-chip {
 .tool-group {
   display: inline-flex;
   gap: 1px;
+}
+
+/* Keeps the last group on the right when the row wraps. */
+.pattern-tools > .tool-group:last-child {
+  margin-left: auto;
 }
 
 .tool-spacer {

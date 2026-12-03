@@ -59,7 +59,10 @@ import {
   clonePattern,
   isBassTrack,
   isDrumTrack,
+  mutatePattern,
   randomizePattern,
+  rerollBassNotes,
+  rerollBassRhythm,
   shiftPattern,
   transposeBass,
 } from '../model/ops';
@@ -717,6 +720,14 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         break;
       case 'randomize':
         next = randomizePattern(track, cur, Math.random);
+        break;
+      case 'mutate':
+        next = mutatePattern(track, cur, Math.random);
+        break;
+      case 'newNotes':
+      case 'newRhythm':
+        if (!isBassTrack(track)) return;
+        next = (op === 'newNotes' ? rerollBassNotes : rerollBassRhythm)(cur as BassPattern, Math.random);
         break;
       default:
         return;

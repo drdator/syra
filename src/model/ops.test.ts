@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { KIT_VOICES, MAX_STEPS } from './ids';
+import { KIT_VOICES, MAX_STEPS, type TrackId } from './ids';
 import { emptyBassPattern, emptyDrumPattern, emptyPcfPattern } from './factory';
 import {
   clearPattern,
   isPatternEmpty,
+  mutatePattern,
   randomBassPattern,
   randomDrumPattern,
   randomPcfPattern,
   randomizePattern,
+  rerollBassNotes,
+  rerollBassRhythm,
   shiftPattern,
+  stepPitch,
   transposeBass,
   transposeStep,
 } from './ops';
-import type { BassPattern, BassStep } from './types';
+import type { AnyPattern, BassPattern, BassStep } from './types';
 import { normalizeSong } from './serialize';
 import { seeded } from './testing';
 
@@ -131,10 +135,17 @@ describe('transpose', () => {
 
 describe('randomize', () => {
   it('is deterministic for a given source and keeps length', () => {
-    const a = randomizePattern('bass1', numberedBass(12), seeded(1));
-    const b = randomizePattern('bass1', numberedBass(12), seeded(1));
-    expect(a).toEqual(b);
-    expect(a.length).toBe(12);
+    const ops = [
+      (rnd: () => number) => randomizePattern('bass1', numberedBass(12), rnd),
+      (rnd: () => number) => mutatePattern('bass1', numberedBass(12), rnd),
+      (rnd: () => number) => rerollBassNotes(numberedBass(12), rnd),
+      (rnd: () => number) => rerollBassRhythm(numberedBass(12), rnd),
+    ];
+    for (const op of ops) {
+      const a = op(seeded(1));
+      expect(a).toEqual(op(seeded(1)));
+      expect(a.length).toBe(12);
+    }
   });
 
   it('produces valid patterns for every track', () => {
@@ -212,5 +223,117 @@ describe('randomize', () => {
       expect(n).toBeGreaterThanOrEqual(3);
       expect(n).toBeLessThanOrEqual(14);
     }
+  });
+});
+
+describe('mutate and re-roll', () => {
+  /** A bass line from absolute pitches (null = rest), accented on the beat, sliding on step 5. */
+  function line(pitches: (number | null)[], length = MAX_STEPS): BassPattern {
+    const p = emptyBassPattern();
+    p.length = length;
+    pitches.forEach((pitch, i) => {
+      const oct = (pitch === null ? 0 : pitch >= 12 ? 1 : pitch < 0 ? -1 : 0) as BassStep['oct'];
+      p.steps[i] = { note: (pitch ?? 0) - 12 * oct, oct, gate: pitch !== null, accent: i % 4 === 0, slide: i === 5 };
+    });
+    return p;
+  }
+  const _ = null;
+  // A minor and E phrygian: the root is the most common note, and each line fits only that key.
+  const lines = [
+    { root: 9, p: line([9, _, 12, 9, _, 16, 19, _, 9, 21, _, 7, 9, _, 12, 16]) },
+    { root: 4, p: line([4, 4, _, 7, 5, _, 16, 11, _, 4, 14, _, 4, 7, _, 2], 12) },
+  ];
+  const minorPhrygian = [0, 1, 3, 5, 7, 10];
+  const inKey = (root: number, s: BassStep) => minorPhrygian.includes((((stepPitch(s) - root) % 12) + 12) % 12);
+  const rhythm = (p: BassPattern) => p.steps.map(({ gate, accent, slide }) => ({ gate, accent, slide }));
+  const melody = (p: BassPattern) => p.steps.slice(0, p.length).filter((s) => s.gate).map(stepPitch);
+
+  it('new notes keep the rhythm exactly and stay in the key of the line', () => {
+    for (const { root, p } of lines) {
+      deepFreeze(p);
+      for (let seed = 0; seed < 30; seed++) {
+        const q = rerollBassNotes(p, seeded(seed));
+        expect(q.length).toBe(p.length);
+        expect(rhythm(q)).toEqual(rhythm(p));
+        expect(q.steps.map(stepPitch)).not.toEqual(p.steps.map(stepPitch));
+        for (const s of q.steps) expect(inKey(root, s), `pitch ${stepPitch(s)} over root ${root}`).toBe(true);
+      }
+    }
+  });
+
+  it('new rhythm keeps the notes in their order', () => {
+    for (const { p } of lines) {
+      deepFreeze(p);
+      const notes = melody(p);
+      const rhythms = new Set<string>();
+      for (let seed = 0; seed < 30; seed++) {
+        const q = rerollBassRhythm(p, seeded(seed));
+        expect(q.length).toBe(p.length);
+        expect(melody(q)).toEqual(melody(q).map((_, k) => notes[k % notes.length]));
+        rhythms.add(JSON.stringify(rhythm(q)));
+      }
+      expect(rhythms.size).toBeGreaterThan(20);
+    }
+  });
+
+  const randomOf = (track: TrackId, rnd: () => number, length: number): AnyPattern =>
+    track === 'bass1' ? randomBassPattern(rnd, length) : track === 'pcf' ? randomPcfPattern(rnd, length) : randomDrumPattern(track as 'drumA' | 'drumB', rnd, length);
+  const column = (p: AnyPattern, i: number) => JSON.stringify('rows' in p ? p.rows.map((r) => r[i]) : p.steps[i]);
+
+  it('mutate changes two or three played steps of 16 (fewer when shorter) and nothing else', () => {
+    const rnd = seeded(5);
+    for (const track of ['bass1', 'drumA', 'drumB', 'pcf'] as const) {
+      for (const [length, most] of [[16, 3], [6, 1]]) {
+        for (let n = 0; n < 100; n++) {
+          const p = deepFreeze(randomOf(track, rnd, length));
+          const q = mutatePattern(track, p, rnd);
+          expect(q.length).toBe(length);
+          const changed = Array.from({ length: MAX_STEPS }, (_, i) => i).filter((i) => column(p, i) !== column(q, i));
+          expect(changed.length, track).toBeGreaterThanOrEqual(1);
+          expect(changed.length, track).toBeLessThanOrEqual(most);
+          expect(changed.every((i) => i < length), track).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('mutate and re-roll fill an empty pattern instead of doing nothing', () => {
+    const rnd = seeded(6);
+    for (const track of ['bass1', 'drumA', 'drumB', 'pcf'] as const) {
+      const p = clearPattern(track, randomOf(track, rnd, 10));
+      const q = mutatePattern(track, p, rnd);
+      expect(isPatternEmpty(q), track).toBe(false);
+      expect(q.length).toBe(10);
+    }
+    const empty = emptyBassPattern();
+    expect(isPatternEmpty(rerollBassNotes(empty, rnd))).toBe(false);
+    expect(isPatternEmpty(rerollBassRhythm(empty, rnd))).toBe(false);
+  });
+
+  it('repeated mutation evolves a line without losing its key, beat or density', () => {
+    const rnd = seeded(8);
+    let gates = 0, triggers = 0;
+    const runs = 30;
+    for (let run = 0; run < runs; run++) {
+      let bass = lines[0].p;
+      let beat = randomDrumPattern('drumB', rnd);
+      const start = beat;
+      let pcf = randomPcfPattern(rnd);
+      for (let n = 0; n < 50; n++) {
+        bass = mutatePattern('bass1', bass, rnd);
+        beat = mutatePattern('drumB', beat, rnd);
+        pcf = mutatePattern('pcf', pcf, rnd);
+        for (const s of bass.steps) if (s.gate) expect(inKey(lines[0].root, s)).toBe(true);
+      }
+      gates += bass.steps.filter((s) => s.gate).length;
+      triggers += pcf.steps.filter(Boolean).length;
+      // Kicks on the beat and the backbeat stay where they were.
+      for (let i = 0; i < 16; i += 4) if (start.rows[0][i]) expect(beat.rows[0][i]).toBeGreaterThan(0);
+      for (const v of [1, 6]) for (const i of [4, 12]) if (start.rows[v][i]) expect(beat.rows[v][i]).toBeGreaterThan(0);
+    }
+    expect(gates / runs / MAX_STEPS).toBeGreaterThan(0.45);
+    expect(gates / runs / MAX_STEPS).toBeLessThan(0.85);
+    expect(triggers / runs).toBeGreaterThan(3);
+    expect(triggers / runs).toBeLessThan(9);
   });
 });

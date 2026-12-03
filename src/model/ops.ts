@@ -108,40 +108,67 @@ function pick<E>(rnd: Random, items: readonly E[], weights?: readonly number[]):
 }
 
 /**
- * Bass line in a minor/phrygian flavour around a root. The scale degrees and their weights
- * favour root, octave, minor third, fifth and minor seventh; the flat second (phrygian) shows
- * up now and then for that acid tension.
+ * Intervals above the root in semitones, and their weights, of generated bass lines: a
+ * minor/phrygian flavour favouring root, octave, minor third, fifth and minor seventh, with the
+ * flat second (phrygian) now and then for that acid tension.
  */
+const BASS_INTERVALS = [0, 12, 3, 5, 7, 10, 1, 15, -2];
+const BASS_WEIGHTS = [10, 4, 4, 2, 4, 3, 1, 1, 1];
+
+/** Pitch class 0..11 of an absolute pitch. */
+const pitchClass = (pitch: number) => ((pitch % 12) + 12) % 12;
+
+/** Weight of each pitch class above the root (index 0..11) in BASS_INTERVALS; 0 = out of scale. */
+const SCALE_WEIGHTS = BASS_INTERVALS.reduce((w, iv, k) => {
+  w[pitchClass(iv)] += BASS_WEIGHTS[k];
+  return w;
+}, new Array<number>(12).fill(0));
+
+/** Note and octave of an absolute pitch, first folded into the playable range -12..24. */
+function pitchToStep(pitch: number): Pick<BassStep, 'note' | 'oct'> {
+  while (pitch > 24) pitch -= 12;
+  while (pitch < -12) pitch += 12;
+  const oct = (pitch >= 12 ? 1 : pitch < 0 ? -1 : 0) as BassStep['oct'];
+  return { note: pitch - 12 * oct, oct };
+}
+
+/** A scale pitch above the absolute `root`, with the occasional octave jump for a bouncing line. */
+function randomBassPitch(rnd: Random, root: number): number {
+  let pitch = root + pick(rnd, BASS_INTERVALS, BASS_WEIGHTS);
+  const jump = rnd();
+  if (jump < 0.12) pitch += 12;
+  else if (jump < 0.17) pitch -= 12;
+  return pitch;
+}
+
+/** Whether step `i` sounds. Strong steps (on the beat) sound more often; step 0 always does. */
+function randomGate(rnd: Random, i: number, density: number): boolean {
+  const strength = i % 4 === 0 ? 0.25 : i % 2 === 0 ? 0.05 : -0.05;
+  return i === 0 || chance(rnd, density + strength);
+}
+
+/** Accent (likelier on the beat) and slide of step `i`; a rest gets neither. */
+function randomFlags(rnd: Random, i: number, gate: boolean, accentRate: number, slideRate: number) {
+  return {
+    accent: gate && chance(rnd, accentRate + (i % 4 === 0 ? 0.1 : 0)),
+    slide: gate && chance(rnd, slideRate),
+  };
+}
+
+const randomAccentRate = (rnd: Random) => 0.2 + rnd() * 0.15;
+const randomSlideRate = (rnd: Random) => 0.12 + rnd() * 0.12;
+
+/** Bass line in a minor/phrygian flavour (BASS_INTERVALS) around a random root. */
 export function randomBassPattern(rnd: Random, length = MAX_STEPS): BassPattern {
   const root = pick(rnd, [0, 2, 5, 7, 9], [3, 1, 2, 1, 3]);
-  // Intervals above the root in semitones and their weights.
-  const intervals = [0, 12, 3, 5, 7, 10, 1, 15, -2];
-  const weights = [10, 4, 4, 2, 4, 3, 1, 1, 1];
   const density = 0.55 + rnd() * 0.3;
-  const accentRate = 0.2 + rnd() * 0.15;
-  const slideRate = 0.12 + rnd() * 0.12;
+  const accentRate = randomAccentRate(rnd);
+  const slideRate = randomSlideRate(rnd);
   const steps: BassStep[] = [];
   for (let i = 0; i < MAX_STEPS; i++) {
-    // Strong steps (on the beat) sound more often than weak ones.
-    const strength = i % 4 === 0 ? 0.25 : i % 2 === 0 ? 0.05 : -0.05;
-    const gate = i === 0 || chance(rnd, density + strength);
-    let pitch = root + pick(rnd, intervals, weights);
-    // Occasional octave jump up or down for the classic bouncing line.
-    const jump = rnd();
-    if (jump < 0.12) pitch += 12;
-    else if (jump < 0.17) pitch -= 12;
-    // Bring into the playable range -12..24 keeping the pitch class.
-    while (pitch > 24) pitch -= 12;
-    while (pitch < -12) pitch += 12;
-    const oct = (pitch >= 12 ? 1 : pitch < 0 ? -1 : 0) as BassStep['oct'];
-    const step: BassStep = {
-      note: pitch - 12 * oct,
-      oct,
-      gate,
-      accent: gate && chance(rnd, accentRate + (i % 4 === 0 ? 0.1 : 0)),
-      slide: gate && chance(rnd, slideRate),
-    };
-    steps.push(step);
+    const gate = randomGate(rnd, i, density);
+    const pitch = pitchToStep(randomBassPitch(rnd, root));
+    steps.push({ ...pitch, gate, ...randomFlags(rnd, i, gate, accentRate, slideRate) });
   }
   return { length, steps };
 }
@@ -237,4 +264,273 @@ export function isPatternEmpty(p: AnyPattern): boolean {
   if ('rows' in p) return p.rows.every((r) => r.every((h) => h === 0));
   if (typeof p.steps[0] === 'boolean') return (p.steps as boolean[]).every((s) => !s);
   return (p as BassPattern).steps.every((s) => !s.gate);
+}
+
+// --- partial re-roll -------------------------------------------------------------------------
+
+const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+
+function count<E>(items: readonly E[], pred: (e: E) => boolean): number {
+  return items.reduce((n, e) => n + (pred(e) ? 1 : 0), 0);
+}
+
+/**
+ * The root a bass line is most likely in, as an absolute pitch at or below the middle of the
+ * line's register, or null when no step sounds. Roots are ranked by how many sounding notes
+ * their scale (SCALE_WEIGHTS) holds, then by being the first note (lines tend to start on their
+ * root), then by how strongly the notes weigh in that scale. Only played steps count if any sounds.
+ */
+function inferBassRoot(p: BassPattern): number | null {
+  const played = p.steps.slice(0, p.length).filter((s) => s.gate);
+  const notes = (played.length ? played : p.steps.filter((s) => s.gate)).map(stepPitch);
+  if (notes.length === 0) return null;
+  const first = pitchClass(notes[0]);
+  let root = first;
+  let best = -1;
+  for (let r = 0; r < 12; r++) {
+    const weights = notes.map((n) => SCALE_WEIGHTS[pitchClass(n - r)]);
+    // Weights sum to at most 14 * MAX_STEPS < 1000, so each criterion outranks the next.
+    const score = count(weights, (w) => w > 0) * 10000 + (r === first ? 1000 : 0) + weights.reduce((a, b) => a + b, 0);
+    if (score > best) {
+      best = score;
+      root = r;
+    }
+  }
+  const middle = notes.slice().sort((a, b) => a - b)[(notes.length - 1) >> 1];
+  return middle - pitchClass(middle - root);
+}
+
+/**
+ * New pitches in the key of the line (see inferBassRoot) on every step; gate, accent and slide
+ * stay exactly as they were. An empty pattern has no key and gets a random one instead.
+ */
+export function rerollBassNotes(p: BassPattern, rnd: Random): BassPattern {
+  const root = inferBassRoot(p);
+  if (root === null) return randomBassPattern(rnd, p.length);
+  return { length: p.length, steps: p.steps.map((s) => ({ ...s, ...pitchToStep(randomBassPitch(rnd, root)) })) };
+}
+
+/**
+ * New gates, accents and slides at about the line's current density. The sounding notes keep
+ * their order: the played melody is laid over the new gates from the start, repeating if there
+ * are more gates than notes. Rests keep their pitch. An empty pattern gets a random one instead.
+ */
+export function rerollBassRhythm(p: BassPattern, rnd: Random): BassPattern {
+  const melody = p.steps.slice(0, p.length).filter((s) => s.gate);
+  if (melody.length === 0) return randomBassPattern(rnd, p.length);
+  // randomGate adds about 0.05 on average (strong steps), so aim that much lower.
+  const density = clamp(melody.length / p.length - 0.05, 0.3, 0.85);
+  const accentRate = randomAccentRate(rnd);
+  const slideRate = randomSlideRate(rnd);
+  let next = 0;
+  const steps = p.steps.map((s, i): BassStep => {
+    const gate = randomGate(rnd, i, density);
+    const pitch = gate ? melody[next++ % melody.length] : s;
+    return { note: pitch.note, oct: pitch.oct, gate, ...randomFlags(rnd, i, gate, accentRate, slideRate) };
+  });
+  return { length: p.length, steps };
+}
+
+// --- mutate ----------------------------------------------------------------------------------
+
+/** One kind of change a mutation can make, at any of `steps`; picked by `weight`. */
+interface Edit {
+  weight: number;
+  steps: number[];
+  apply(step: number): void;
+}
+
+/** How many steps one mutation changes: two or three of 16, proportionally fewer when shorter. */
+function mutationSize(rnd: Random, length: number): number {
+  return Math.min(length, Math.max(1, Math.round((length * (2 + rnd())) / MAX_STEPS)));
+}
+
+/**
+ * Make `size` edits among the first `length` steps, each at a different step. Every round,
+ * `offer` gets the steps not edited yet and returns the possible edits; one is picked by weight
+ * and applied at one of its steps.
+ */
+function editSteps(rnd: Random, size: number, length: number, offer: (open: number[]) => Edit[]) {
+  const done = new Set<number>();
+  for (let k = 0; k < size; k++) {
+    const open: number[] = [];
+    for (let i = 0; i < length; i++) if (!done.has(i)) open.push(i);
+    const edits = offer(open).filter((e) => e.weight > 0 && e.steps.length > 0);
+    if (edits.length === 0) return;
+    const edit = pick(rnd, edits, edits.map((e) => e.weight));
+    const step = pick(rnd, edit.steps);
+    edit.apply(step);
+    done.add(step);
+  }
+}
+
+/**
+ * Two edits that switch something on at one of the `off` steps or off at one of the `on` steps,
+ * weighted so that repeated mutations pull its rate (`rate.on` of `rate.all`) towards `target`
+ * rather than drifting to all or nothing: on is likelier below the target, off above it.
+ */
+function toggleEdits(
+  weight: number,
+  target: number,
+  rate: { on: number; all: number },
+  on: number[],
+  off: number[],
+  set: (step: number, on: boolean) => void,
+): Edit[] {
+  const r = rate.all > 0 ? rate.on / rate.all : 0;
+  return [
+    { weight: weight * (1 - r) * target, steps: off, apply: (i) => set(i, true) },
+    { weight: weight * r * (1 - target), steps: on, apply: (i) => set(i, false) },
+  ];
+}
+
+/**
+ * A few bass edits: a note re-pitched within the line's key, a note added or removed, an accent
+ * or slide toggled, or a note moved an octave. The first note keeps its pitch class (it only
+ * moves by octaves) since it anchors the key, and the note on step 0 is never removed.
+ */
+function mutateBass(p: BassPattern, rnd: Random): BassPattern {
+  const root = inferBassRoot(p);
+  if (root === null) return randomBassPattern(rnd, p.length);
+  const out = clonePattern(p);
+  const steps = out.steps;
+  const len = p.length;
+  const inKey = (s: BassStep) => SCALE_WEIGHTS[pitchClass(stepPitch(s) - root)] > 0;
+  const repitch = (i: number) => {
+    for (let tries = 0; tries < 8; tries++) {
+      const next = pitchToStep(randomBassPitch(rnd, root));
+      if (stepPitch(next) !== stepPitch(steps[i])) {
+        steps[i] = { ...steps[i], ...next };
+        return;
+      }
+    }
+  };
+  const octave = (i: number) => {
+    const pitch = stepPitch(steps[i]);
+    const up = pitch + 12 <= 24 && (pitch < root + 12 || pitch - 12 < -12);
+    steps[i] = { ...steps[i], ...pitchToStep(pitch + (up ? 12 : -12)) };
+  };
+  editSteps(rnd, mutationSize(rnd, len), len, (open) => {
+    const gated = steps.slice(0, len).filter((s) => s.gate);
+    const first = steps.findIndex((s, i) => i < len && s.gate);
+    const notes = open.filter((i) => steps[i].gate);
+    const rests = open.filter((i) => !steps[i].gate);
+    const flag = (key: 'accent' | 'slide', weight: number, target: number) =>
+      toggleEdits(
+        weight,
+        target,
+        { on: count(gated, (s) => s[key]), all: gated.length },
+        notes.filter((i) => steps[i][key]),
+        notes.filter((i) => !steps[i][key]),
+        (i, on) => {
+          steps[i] = { ...steps[i], [key]: on };
+        },
+      );
+    const gate = toggleEdits(4, 0.65, { on: gated.length, all: len }, notes.filter((i) => i !== 0), rests, (i, on) => {
+      steps[i] = { ...steps[i], gate: on };
+      if (on && !inKey(steps[i])) repitch(i);
+    });
+    return [
+      { weight: 3, steps: notes.filter((i) => i !== first), apply: repitch },
+      ...gate,
+      ...flag('accent', 3, 0.3),
+      ...flag('slide', 3, 0.2),
+      { weight: 1, steps: notes, apply: octave },
+    ];
+  });
+  return out;
+}
+
+/**
+ * A few drum edits: a ghost snare, a closed hat added or dropped, a hat opened or closed, a rim
+ * shot, a syncopated kick, or a hit's accent flipped. Closed hats tend to stay sparse or busy,
+ * whichever the beat already is. Kicks on the beat and the backbeat (snare and clap on steps 4
+ * and 12) are never moved or removed.
+ */
+function mutateDrums(kit: DrumId, p: DrumPattern, rnd: Random): DrumPattern {
+  if (isPatternEmpty(p)) return randomDrumPattern(kit, rnd, p.length);
+  const out = clonePattern(p);
+  const rows = out.rows;
+  const len = p.length;
+  const played = Array.from({ length: len }, (_, i) => i);
+  const offbeats = played.filter((i) => i % 4 !== 0);
+  const kickPushes = [3, 7, 11, 14, 15].filter((i) => i < len);
+  const swapHat = (i: number) => {
+    const [from, to] = rows[VOICE.oh][i] ? [VOICE.oh, VOICE.ch] : [VOICE.ch, VOICE.oh];
+    rows[to][i] = rows[from][i];
+    rows[from][i] = 0;
+  };
+  editSteps(rnd, mutationSize(rnd, len), len, (open) => {
+    /** Add or remove hits of voice `v` among `at`, towards `target` of them sounding. */
+    const voice = (v: number, at: number[], weight: number, target: number, hit: (i: number) => DrumHit = () => 1) => {
+      const free = at.filter((i) => open.includes(i));
+      return toggleEdits(
+        weight,
+        target,
+        { on: count(at, (i) => rows[v][i] > 0), all: at.length },
+        free.filter((i) => rows[v][i] > 0),
+        free.filter((i) => rows[v][i] === 0),
+        (i, on) => {
+          rows[v][i] = on ? hit(i) : 0;
+        },
+      );
+    };
+    const hatSteps = played.filter((i) => rows[VOICE.oh][i] === 0);
+    const busyHats = count(hatSteps, (i) => rows[VOICE.ch][i] > 0) > hatSteps.length * 0.45;
+    const hits = rows.flatMap((r) => r.slice(0, len)).filter((h) => h > 0);
+    const flipAccent = (i: number, on: boolean) => {
+      const from = on ? 1 : 2;
+      const v = pick(rnd, rows.map((_, v) => v).filter((v) => rows[v][i] === from));
+      rows[v][i] = on ? 2 : 1;
+    };
+    return [
+      ...voice(VOICE.sd, offbeats, 3, 0.12),
+      ...voice(VOICE.ch, hatSteps, 3, busyHats ? 0.75 : 0.2, (i) => (i % 4 === 2 ? 2 : 1)),
+      { weight: 1.5, steps: open.filter((i) => i % 4 === 2 && (rows[VOICE.ch][i] || rows[VOICE.oh][i])), apply: swapHat },
+      ...voice(VOICE.rs, offbeats, 2, 0.08),
+      ...voice(VOICE.bd, kickPushes, 2, 0.2),
+      ...toggleEdits(
+        2,
+        0.25,
+        { on: count(hits, (h) => h === 2), all: hits.length },
+        open.filter((i) => rows.some((r) => r[i] === 2)),
+        open.filter((i) => rows.some((r) => r[i] === 1)),
+        flipAccent,
+      ),
+    ];
+  });
+  return out;
+}
+
+/** A couple of filter triggers switched on or off, tending towards the density of generated patterns. */
+function mutatePcf(p: PcfPattern, rnd: Random): PcfPattern {
+  if (isPatternEmpty(p)) return randomPcfPattern(rnd, p.length);
+  const out = clonePattern(p);
+  const steps = out.steps;
+  const len = p.length;
+  editSteps(rnd, mutationSize(rnd, len), len, (open) =>
+    toggleEdits(
+      1,
+      0.35,
+      { on: count(steps.slice(0, len), Boolean), all: len },
+      open.filter((i) => steps[i]),
+      open.filter((i) => !steps[i]),
+      (i, on) => {
+        steps[i] = on;
+      },
+    ),
+  );
+  return out;
+}
+
+/**
+ * Change a few played steps of the pattern (two or three of 16, fewer when shorter) and keep the
+ * rest, so a line evolves rather than being replaced. Repeated mutations wander around the
+ * pattern's character instead of filling or emptying it. An empty pattern has nothing to evolve
+ * and gets a random one instead.
+ */
+export function mutatePattern<T extends AnyPattern>(track: TrackId, p: T, rnd: Random): T {
+  if (isBassTrack(track)) return mutateBass(p as BassPattern, rnd) as T;
+  if (isDrumTrack(track)) return mutateDrums(track, p as DrumPattern, rnd) as T;
+  return mutatePcf(p as PcfPattern, rnd) as T;
 }

@@ -7,6 +7,7 @@ import { batch } from 'solid-js';
 import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
 import type { Actions, AppState, AppStore, PatternOp } from '../../app/types';
 import { createEmptySong, emptyPattern } from '../../model/factory';
+import { mutatePattern, rerollBassNotes, rerollBassRhythm } from '../../model/ops';
 import {
   DEVICE_IDS,
   MAX_SONG_BARS,
@@ -221,7 +222,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
 
   const patternOp = (t: TrackId, op: PatternOp) => {
     const isBass = t === 'bass1' || t === 'bass2';
-    if ((op === 'transposeUp' || op === 'transposeDown') && !isBass) return;
+    if ((op === 'transposeUp' || op === 'transposeDown' || op === 'newNotes' || op === 'newRhythm') && !isBass) return;
     editPattern(t, (p) => {
       if (op === 'clear') {
         const e = emptyPattern(t) as any;
@@ -246,6 +247,10 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
           }
           s.note = n;
         }
+      } else if (op === 'mutate') {
+        Object.assign(p, mutatePattern(t, p, Math.random));
+      } else if (op === 'newNotes' || op === 'newRhythm') {
+        Object.assign(p, (op === 'newNotes' ? rerollBassNotes : rerollBassRhythm)(p, Math.random));
       } else if (op === 'randomize') {
         if (isBass) {
           (p as BassPattern).steps = Array.from({ length: MAX_STEPS }, () => ({
