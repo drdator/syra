@@ -6,6 +6,7 @@ import type { Song } from '../model/types';
 import { SynthCore } from './core/SynthCore';
 import { makeFakeDsp } from './test/fakes';
 import { bass, drum, pcf, song } from './test/harness';
+import { db, peak, powerSpectrum, rms } from '../dsp/fx/testutil';
 import { encodeWav16, renderSongToFloat, renderSongToFloatAsync, renderWav } from './wav';
 
 /** A busy song: all tracks, slides, accents, effects on, automation, loop region. */
@@ -118,6 +119,43 @@ describe('WAV rendering', () => {
     for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]);
     expect(seen.length).toBeGreaterThan(2);
     expect(ticks).toBeGreaterThan(0);
+  });
+
+  it("each channel's distortion follows its own drive and tone", () => {
+    // The same line on both basses, bass1 hard left and bass2 hard right, both distorted.
+    const s = song(120);
+    const line = { 0: { accent: true }, 2: {}, 4: { note: 3 }, 6: { slide: true, note: 7 }, 8: {}, 10: { oct: 1 as const }, 12: {}, 14: { note: 5 } };
+    bass(s, 'bass1', 0, line);
+    bass(s, 'bass2', 0, line);
+    Object.assign(s.params, { 'bass1.pan': 0, 'bass2.pan': 1, 'bass1.dist': 1, 'bass2.dist': 1 });
+    const sr = 48000;
+    const N = 65536;
+    const render = (params: Partial<Song['params']>) => {
+      const out = renderSongToFloat({ ...s, params: { ...s.params, ...params } }, { mode: 'pattern', bars: 2, tailSeconds: 0, sampleRate: sr });
+      return [out.left, out.right];
+    };
+    /** Crest factor in dB: hard clipping flattens the peaks of the resonant 303 wave. */
+    const crest = (ch: Float32Array) => db(peak(ch) / rms(ch));
+    /** Share of the energy above 2 kHz, in dB. */
+    const fizz = (ch: Float32Array) => {
+      const p = powerSpectrum(ch, 0, N);
+      let hi = 0;
+      let all = 0;
+      for (let i = 1; i < N / 2; i++) {
+        all += p[i];
+        if ((i * sr) / N > 2000) hi += p[i];
+      }
+      return 10 * Math.log10(hi / all);
+    };
+    const [gentle, hard] = render({ 'bass1.distDrive': 0, 'bass2.distDrive': 1 });
+    const [dark, open] = render({ 'bass1.distDrive': 1, 'bass2.distDrive': 1, 'bass1.distTone': 0 });
+    console.log(
+      `crest: drive 0 ${crest(gentle).toFixed(1)} dB, drive 1 ${crest(hard).toFixed(1)} dB; ` +
+        `energy above 2 kHz at drive 1: tone 0.5 ${fizz(open).toFixed(1)} dB, tone 0 ${fizz(dark).toFixed(1)} dB`,
+    );
+    expect(crest(gentle) - crest(hard)).toBeGreaterThan(3);
+    expect(open).toEqual(hard); // bass2 is unaffected by bass1's settings
+    expect(fizz(open) - fizz(dark)).toBeGreaterThan(15);
   });
 
   it('pattern mode stops at the end of the bars, closing the bass gate', () => {

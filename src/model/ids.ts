@@ -101,8 +101,11 @@ export const KIT_VOICE_PARAMS = {
 export const BASS_SYNTH_PARAMS = ['wave', 'tune', 'cutoff', 'reso', 'envmod', 'decay', 'accent'] as const;
 export type BassSynthParam = (typeof BASS_SYNTH_PARAMS)[number];
 
-/** Mixer channel controls every device has. */
-export const CHANNEL_PARAMS = ['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute'] as const;
+/**
+ * Mixer channel controls every device has. `dist` switches the channel's own distortion in;
+ * distDrive / distShape / distTone set it.
+ */
+export const CHANNEL_PARAMS = ['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'distDrive', 'distShape', 'distTone', 'mute'] as const;
 export type ChannelParam = (typeof CHANNEL_PARAMS)[number];
 
 /**

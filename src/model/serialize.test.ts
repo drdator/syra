@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
+import { DEVICE_IDS, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { PARAM_IDS, defaultParams } from './params';
 import { createEmptySong } from './factory';
 import { SongFormatError, normalizeSong, songFromJson, songProblems, songToJson } from './serialize';
@@ -166,6 +166,31 @@ describe('JSON', () => {
     for (const k of reverbKeys) expect(s.params[k as keyof typeof s.params], k).toBe(defaults[k as keyof typeof defaults]);
     expect(s.params['bass1.reverbSend']).toBe(0); // old songs stay dry
     expect(s.params['bass1.cutoff']).toBe(createDemoSong().params['bass1.cutoff']);
+  });
+
+  it('opens songs saved with one shared distortion: every device inherits its settings and automation', () => {
+    const old = JSON.parse(songToJson(createDemoSong()));
+    for (const d of DEVICE_IDS) for (const k of ['distDrive', 'distShape', 'distTone']) delete old.params[`${d}.${k}`];
+    old.params['dist.amount'] = 0.35;
+    old.params['dist.shape'] = 0.7;
+    old.automation.push(
+      { t: 0, p: 'dist.amount', v: 0.35 },
+      { t: 32, p: 'dist.amount', v: 0.9 },
+      { t: 0, p: 'dist.shape', v: 0.7 },
+      { t: 8.5, p: 'dist.shape', v: 0.1 },
+    );
+    const s = songFromJson(JSON.stringify(old));
+    expect(songProblems(s)).toEqual([]);
+    expect(Object.keys(s.params)).not.toContain('dist.amount');
+    for (const d of DEVICE_IDS) {
+      const drive = `${d}.distDrive` as const;
+      const shape = `${d}.distShape` as const;
+      expect(s.params[drive]).toBe(0.35);
+      expect(s.params[shape]).toBe(0.7);
+      expect(s.params[`${d}.distTone`]).toBe(0.5);
+      expect(s.automation.filter((e) => e.p === drive)).toEqual([{ t: 0, p: drive, v: 0.35 }, { t: 32, p: drive, v: 0.9 }]);
+      expect(s.automation.filter((e) => e.p === shape)).toEqual([{ t: 0, p: shape, v: 0.7 }, { t: 8.5, p: shape, v: 0.1 }]);
+    }
   });
 
   it('every param and track is present after normalize', () => {

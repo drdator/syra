@@ -14,10 +14,10 @@
  * odd song; anything unreadable is rejected with a SongFormatError.
  */
 import { KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type DrumId, type TrackId } from './ids';
-import { PARAMS, isParamId } from './params';
+import { PARAMS } from './params';
 import { DEFAULT_SONG_BARS, DEFAULT_TEMPO } from './factory';
 import { SONG_VERSION, type BassPattern, type BassStep, type DrumPattern, type PcfPattern, type Song } from './types';
-import { SongFormatError, normalizeSong } from './serialize';
+import { SongFormatError, isStoredParamId, normalizeSong } from './serialize';
 import { isPatternEmpty } from './ops';
 
 export const SHARE_FORMAT = '1';
@@ -211,7 +211,7 @@ function fromCompact(c: unknown): unknown {
   const automation: unknown[] = [];
   if (isObj(c.au)) {
     for (const [p, list] of Object.entries(c.au)) {
-      if (!isParamId(p)) continue;
+      if (!isStoredParamId(p)) continue;
       automation.push({ t: 0, p, v: 0 }); // anchor; normalizeSong sets its value from params
       if (!Array.isArray(list)) continue;
       for (let k = 0; k + 1 < list.length; k += 2) automation.push({ t: list[k], p, v: list[k + 1] });

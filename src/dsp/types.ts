@@ -65,10 +65,13 @@ export interface DrumKitDsp {
   reset(): void;
 }
 
-/** Waveshaping distortion. One instance per device; all instances get the same params. */
+/** Waveshaping distortion. One instance per device, each with its own params. */
 export interface DistortionDsp {
-  /** 'amount' (drive) and 'shape' (character/tone of the clipping), normalized. */
-  setParam(name: 'amount' | 'shape', value: number): void;
+  /**
+   * 'amount' (drive), 'shape' (character of the clipping) and 'tone' (post-shaper tone control:
+   * 0.5 = flat, lower = darker, higher = brighter), normalized.
+   */
+  setParam(name: 'amount' | 'shape' | 'tone', value: number): void;
   /** Process mono in place. */
   process(buf: Float32Array, from: number, to: number): void;
   reset(): void;

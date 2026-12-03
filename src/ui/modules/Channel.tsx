@@ -37,7 +37,8 @@ export function Meter(props: { level: () => number; label: string; horizontal?: 
 
 /**
  * The mixer channel of a device, on the device's own panel next to its sound controls: meter,
- * level, pan, the two effect sends, and the distortion and mute switches.
+ * level, pan, the two effect sends, the channel's distortion (switch, drive, shape, tone) and
+ * the mute switch.
  */
 export function MixGroup(props: { device: DeviceId }) {
   const { state } = useStore();
@@ -49,10 +50,13 @@ export function MixGroup(props: { device: DeviceId }) {
       <Knob id={`${d}.pan`} size="sm" />
       <Knob id={`${d}.delaySend`} size="sm" label="Delay" />
       <Knob id={`${d}.reverbSend`} size="sm" label="Reverb" />
-      <div class="mix-switches">
-        <ParamToggle id={`${d}.dist`} title="Send this channel through the distortion" />
-        <ParamToggle id={`${d}.mute`} title="Mute this channel" />
+      <div class="mix-dist" classList={{ off: !(state.live[`${d}.dist`] >= 0.5) }} role="group" aria-label={`${TRACK_LABELS[d]} distortion`}>
+        <ParamToggle id={`${d}.dist`} title="Run this channel through its distortion" />
+        <Knob id={`${d}.distDrive`} size="sm" />
+        <Knob id={`${d}.distShape`} size="sm" />
+        <Knob id={`${d}.distTone`} size="sm" />
       </div>
+      <ParamToggle id={`${d}.mute`} title="Mute this channel" />
     </div>
   );
 }

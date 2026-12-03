@@ -888,7 +888,7 @@ export class SynthCore {
         this.distSlots[dev].want = v >= 0.5 ? dev : -1;
         break;
       case R_DIST:
-        for (let d = 0; d < DEVICE_COUNT; d++) this.dists[d].setParam(r.name[i] as 'amount' | 'shape', v);
+        this.dists[dev].setParam(r.name[i] as 'amount' | 'shape' | 'tone', v);
         break;
       case R_DELAY:
         this.delay.setParam(r.name[i] as 'feedback' | 'pan' | 'level', v);

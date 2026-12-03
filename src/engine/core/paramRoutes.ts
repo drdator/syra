@@ -18,7 +18,7 @@ export const R_CH_PAN = 5;
 export const R_CH_SEND = 6;
 export const R_CH_DIST = 7;
 export const R_CH_MUTE = 8;
-/** name = 'amount' | 'shape', sent to all four distortions */
+/** dev = device index 0..3, name = 'amount' | 'shape' | 'tone' of that device's distortion */
 export const R_DIST = 9;
 /** name = 'feedback' | 'pan' | 'level' */
 export const R_DELAY = 10;
@@ -63,13 +63,17 @@ export function buildParamRoutes(): ParamRoutes {
     name[i] = last;
     const devIdx = (DEVICE_IDS as readonly string[]).indexOf(head);
     if (devIdx >= 0 && parts.length === 2) {
-      // Channel params first: every device has level/pan/delaySend/reverbSend/dist/mute.
+      // Channel params first: every device has level/pan/delaySend/reverbSend/mute and its own
+      // distortion (dist switch, distDrive/distShape/distTone).
       switch (last) {
         case 'level': kind[i] = R_CH_LEVEL; dev[i] = devIdx; continue;
         case 'pan': kind[i] = R_CH_PAN; dev[i] = devIdx; continue;
         case 'delaySend': kind[i] = R_CH_SEND; dev[i] = devIdx; continue;
         case 'reverbSend': kind[i] = R_CH_RSEND; dev[i] = devIdx; continue;
         case 'dist': kind[i] = R_CH_DIST; dev[i] = devIdx; continue;
+        case 'distDrive': kind[i] = R_DIST; dev[i] = devIdx; name[i] = 'amount'; continue;
+        case 'distShape': kind[i] = R_DIST; dev[i] = devIdx; name[i] = 'shape'; continue;
+        case 'distTone': kind[i] = R_DIST; dev[i] = devIdx; name[i] = 'tone'; continue;
         case 'mute': kind[i] = R_CH_MUTE; dev[i] = devIdx; continue;
       }
     }
@@ -91,9 +95,6 @@ export function buildParamRoutes(): ParamRoutes {
       continue;
     }
     switch (head) {
-      case 'dist':
-        kind[i] = R_DIST;
-        break;
       case 'delay':
         if (last === 'steps' || last === 'triplet') {
           kind[i] = R_DELAY_TIME;

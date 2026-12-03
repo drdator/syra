@@ -1046,16 +1046,34 @@ span.audio-chip {
   box-shadow: 0 0 8px var(--rec);
 }
 
-.mix-switches {
+/* The channel's distortion: its switch leads its three knobs, which dim while it is off. */
+.mix-dist {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  align-self: center;
-  margin-left: 2px;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 0 2px 0 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
 }
 
-.mix-switches .tgl {
-  min-width: 58px;
+.mix-dist > .tgl,
+.ctl-group.mix > .tgl {
+  align-self: center;
+  margin-right: 2px;
+}
+
+.mix-dist .knob {
+  transition: opacity 0.15s;
+}
+
+.mix-dist.off .knob {
+  opacity: 0.5;
+}
+
+.mix-dist.off .knob:hover,
+.mix-dist.off .knob:focus-visible,
+.mix-dist.off .knob.dragging {
+  opacity: 1;
 }
 
 .pselect-box {

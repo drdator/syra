@@ -56,10 +56,6 @@ export function EffectsPanel() {
           <Knob id="reverb.damp" />
           <Knob id="reverb.level" />
         </Unit>
-        <Unit title="Distortion" class="unit-dist" note="Shared by every channel whose Dist switch is on.">
-          <Knob id="dist.amount" />
-          <Knob id="dist.shape" />
-        </Unit>
         <Unit title="Compressor" class="unit-comp" note="Squeezes one channel or the whole mix.">
           <ParamSelect id="comp.target" label="Input" optionLabels={COMP_LABELS} title="Which signal the compressor works on" />
           <Knob id="comp.ratio" />

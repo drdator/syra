@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptySong } from './factory';
+import { DEVICE_IDS } from './ids';
 import { SongFormatError, songProblems } from './serialize';
 import { decodeShare, encodeShare } from './share';
 import { createDemoSong } from './demo';
 import { randomSong, seeded } from './testing';
+
+/** A share string for an arbitrary compact payload. */
+async function encodeRaw(obj: unknown): Promise<string> {
+  const stream = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  return '1' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 
 describe('share codec', () => {
   it('round-trips empty, demo and random songs', async () => {
@@ -43,11 +51,6 @@ describe('share codec', () => {
   });
 
   it('turns hostile but decodable payloads into valid songs or SongFormatErrors', async () => {
-    const encodeRaw = async (obj: unknown) => {
-      const stream = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
-      const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-      return '1' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    };
     const payloads = [
       {},
       { t: 'fast', p: { 'bass1.cutoff': 'x', bogus: 3 }, b1: [[0, null, 999, -1, 'x'], 'junk', [99, 3]], da: [[0, 77, '9z2']] },
@@ -60,6 +63,16 @@ describe('share codec', () => {
     }
     for (const p of [null, [1, 2], 'str', 5]) {
       await expect(decodeShare(await encodeRaw(p))).rejects.toBeInstanceOf(SongFormatError);
+    }
+  });
+
+  it('opens links made when all devices shared one distortion setting', async () => {
+    const old = await decodeShare(await encodeRaw({ p: { 'dist.amount': 0.2 }, au: { 'dist.amount': [16, 0.9], 'dist.shape': [4, 0] } }));
+    expect(songProblems(old)).toEqual([]);
+    for (const d of DEVICE_IDS) {
+      expect(old.params[`${d}.distDrive`]).toBe(0.2);
+      expect(old.automation.filter((e) => e.p === `${d}.distDrive`).map((e) => [e.t, e.v])).toEqual([[0, 0.2], [16, 0.9]]);
+      expect(old.automation.filter((e) => e.p === `${d}.distShape`).map((e) => [e.t, e.v])).toEqual([[0, 0.5], [4, 0]]);
     }
   });
 });

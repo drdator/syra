@@ -3,9 +3,11 @@
  *
  * normalizeSong is the single gate every song from outside passes through (autosave, file
  * import, share links). It accepts anything JSON-shaped and returns a fully valid Song, or
- * throws SongFormatError when the input is not recognisably a song at all.
+ * throws SongFormatError when the input is not recognisably a song at all. It also migrates
+ * params that older songs store under retired ids (see SPLIT_PARAMS).
  */
 import {
+  DEVICE_IDS,
   KIT_VOICES,
   MAX_SONG_BARS,
   MAX_STEPS,
@@ -49,6 +51,29 @@ const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 /** Booleans also accept 1/0, a common shape of hand-written or foreign data. */
 const bool = (x: unknown): boolean => x === true || x === 1;
+
+/**
+ * Retired param ids and the per-device ids that took over their setting. Older songs (autosave,
+ * files, share links) still store them in params and automation; normalizeSong carries their
+ * value and automation over to every listed id.
+ */
+const SPLIT_PARAMS = new Map<string, readonly ParamId[]>([
+  ['dist.amount', DEVICE_IDS.map((d): ParamId => `${d}.distDrive`)],
+  ['dist.shape', DEVICE_IDS.map((d): ParamId => `${d}.distShape`)],
+]);
+const SPLIT_FROM = new Map<string, string>([...SPLIT_PARAMS].flatMap(([old, ids]) => ids.map((id) => [id, old] as const)));
+
+/** A param id that normalizeSong accepts: a current one, or a retired one it migrates. */
+export function isStoredParamId(id: string): boolean {
+  return isParamId(id) || SPLIT_PARAMS.has(id);
+}
+
+/** The stored value for a param: its own, else that of the retired id it was split from. */
+function storedParam(o: Obj, id: ParamId): number {
+  if (isNum(o[id])) return o[id];
+  const old = SPLIT_FROM.get(id);
+  return old !== undefined && isNum(o[old]) ? o[old] : NaN;
+}
 
 function int(x: unknown, min: number, max: number, def: number): number {
   if (!isNum(x)) return def;
@@ -135,7 +160,8 @@ function normArrangement(x: unknown): Arrangement {
 /**
  * Validate the automation list and enforce the invariant: canonical order (see automation.ts),
  * finite times inside the song, known params, clamped values, and exactly one t = 0 event per
- * automated param whose value equals params[p] (params win over a conflicting anchor).
+ * automated param whose value equals params[p] (params win over a conflicting anchor). An event
+ * for a retired id becomes one event per id in SPLIT_PARAMS.
  */
 function normAutomation(x: unknown, params: Record<ParamId, number>, songSteps: number): AutomationEvent[] {
   const list = arr(x);
@@ -143,11 +169,15 @@ function normAutomation(x: unknown, params: Record<ParamId, number>, songSteps: 
   const automated = new Set<ParamId>();
   for (let i = 0; i < list.length && kept.length < MAX_AUTOMATION_EVENTS; i++) {
     const o = list[i];
-    if (!isObj(o) || typeof o.p !== 'string' || !isParamId(o.p) || !isNum(o.t) || !isNum(o.v)) continue;
+    if (!isObj(o) || typeof o.p !== 'string' || !isNum(o.t) || !isNum(o.v)) continue;
+    const ids = isParamId(o.p) ? [o.p] : SPLIT_PARAMS.get(o.p);
+    if (!ids) continue;
     if (o.t < 0 || o.t >= songSteps) continue;
-    automated.add(o.p);
-    if (o.t === 0) continue; // anchors are rebuilt below
-    kept.push({ e: { t: o.t, p: o.p, v: clampParam(o.p, o.v) }, i });
+    for (const p of ids) {
+      automated.add(p);
+      if (o.t === 0) continue; // anchors are rebuilt below
+      kept.push({ e: { t: o.t, p, v: clampParam(p, o.v) }, i });
+    }
   }
   kept.sort((a, b) => a.e.t - b.e.t || paramIndex(a.e.p) - paramIndex(b.e.p) || a.i - b.i);
   const anchors = PARAM_IDS.filter((p) => automated.has(p)).map((p) => ({ t: 0, p, v: params[p] }));
@@ -170,7 +200,7 @@ export function normalizeSong(input: unknown): Song {
 
   const paramsIn = isObj(input.params) ? input.params : {};
   const params = {} as Record<ParamId, number>;
-  for (const id of PARAM_IDS) params[id] = clampParam(id, isNum(paramsIn[id]) ? paramsIn[id] : NaN);
+  for (const id of PARAM_IDS) params[id] = clampParam(id, storedParam(paramsIn, id));
 
   const pIn = isObj(input.patterns) ? input.patterns : {};
   const patterns = {

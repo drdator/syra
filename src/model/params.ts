@@ -36,7 +36,6 @@ export type DrumParamId =
   | VoiceParamIds<'drumB', typeof KIT_B_VOICE_PARAMS>;
 export type DelayParamId = 'delay.steps' | 'delay.triplet' | 'delay.feedback' | 'delay.pan' | 'delay.level';
 export type ReverbParamId = 'reverb.size' | 'reverb.decay' | 'reverb.damp' | 'reverb.level';
-export type DistParamId = 'dist.amount' | 'dist.shape';
 export type CompParamId = 'comp.target' | 'comp.ratio' | 'comp.threshold';
 export type PcfParamId = 'pcf.target' | 'pcf.mode' | 'pcf.freq' | 'pcf.q' | 'pcf.amount' | 'pcf.decay';
 export type MasterParamId = 'master.level';
@@ -47,7 +46,6 @@ export type ParamId =
   | DrumParamId
   | DelayParamId
   | ReverbParamId
-  | DistParamId
   | CompParamId
   | PcfParamId
   | MasterParamId;
@@ -91,6 +89,9 @@ const LABELS: Record<string, string> = {
   size: 'Size',
   damp: 'Damp',
   dist: 'Dist',
+  distDrive: 'Drive',
+  distShape: 'Shape',
+  distTone: 'Tone',
   mute: 'Mute',
   tone: 'Tone',
   snappy: 'Snappy',
@@ -99,7 +100,6 @@ const LABELS: Record<string, string> = {
   triplet: 'Triplet',
   feedback: 'Feedback',
   amount: 'Amount',
-  shape: 'Shape',
   target: 'Target',
   ratio: 'Ratio',
   threshold: 'Thresh',
@@ -161,6 +161,9 @@ function buildParams(): ParamSpec[] {
     knob(`${d}.delaySend`);
     knob(`${d}.reverbSend`);
     add(`${d}.dist`, 'switch', 0);
+    knob(`${d}.distDrive`, 0.5);
+    knob(`${d}.distShape`, 0.5);
+    knob(`${d}.distTone`, 0.5, { bipolar: true });
     add(`${d}.mute`, 'switch', 0);
   }
 
@@ -174,9 +177,6 @@ function buildParams(): ParamSpec[] {
   knob('reverb.decay', 0.4);
   knob('reverb.damp', 0.5);
   knob('reverb.level', 0.7);
-
-  knob('dist.amount', 0.5);
-  knob('dist.shape', 0.5);
 
   add('comp.target', 'select', 0, { options: COMP_TARGETS });
   knob('comp.ratio', 0.5);

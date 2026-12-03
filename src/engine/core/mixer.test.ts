@@ -150,14 +150,15 @@ describe('insert routing', () => {
     expect(settleOut(s, 1000).l).toBeCloseTo(M * 1, 5);
   });
 
-  it('dist.amount / dist.shape go to all four distortions', () => {
+  it("each device's drive / shape / tone go to its own distortion only", () => {
     const s = setup(song(120));
-    s.core.setParam('dist.shape', 0.3);
+    s.core.setParam('bass2.distDrive', 0.9);
+    s.core.setParam('bass2.distShape', 0.3);
+    s.core.setParam('drumB.distTone', 0.2);
     expect(s.rig.log.calls.filter((c) => c.call === 'setParam').map((c) => [c.unit, ...c.args])).toEqual([
-      ['dist0', 'shape', 0.3],
+      ['dist1', 'amount', 0.9],
       ['dist1', 'shape', 0.3],
-      ['dist2', 'shape', 0.3],
-      ['dist3', 'shape', 0.3],
+      ['dist3', 'tone', 0.2],
     ]);
   });
 

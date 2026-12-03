@@ -5,6 +5,7 @@ import {
   allFinite,
   bandlimitedSaw,
   chunked,
+  maxClick,
   db,
   mean,
   noise,
@@ -17,10 +18,11 @@ import {
 } from './testutil';
 import { Rng } from '../util';
 
-function make(sr: number, amount: number, shape: number): Distortion {
+function make(sr: number, amount: number, shape: number, tone = 0.5): Distortion {
   const d = new Distortion(sr);
   d.setParam('amount', amount);
   d.setParam('shape', shape);
+  d.setParam('tone', tone);
   d.reset(); // jump smoothed params to their targets
   return d;
 }
@@ -158,6 +160,70 @@ describe('Distortion', () => {
     for (const [k, v, lim] of rows) expect(v, k).toBeLessThan(lim);
   });
 
+  test('tone: darker below the centre, brighter above, the low end stays put', () => {
+    // A hard-driven 110 Hz saw; energy above 3 kHz ("fizz") and below 500 Hz (body), in dB
+    // relative to the flat centre setting.
+    const N = 16384;
+    const bands = (sr: number, tone: number) => {
+      const n = 2 * N;
+      const x = bandlimitedSaw(n, 110, sr, 0.8);
+      make(sr, 0.8, 0.5, tone).process(x, 0, n);
+      const p = powerSpectrum(x, n - N, N);
+      let lo = 0;
+      let hi = 0;
+      for (let i = 1; i < N / 2; i++) {
+        const f = (i * sr) / N;
+        if (f < 500) lo += p[i];
+        else if (f > 3000 && f < 16000) hi += p[i];
+      }
+      return { lo, hi };
+    };
+    const tones = [0, 0.25, 0.4, 0.5, 0.6, 0.75, 1];
+    for (const sr of RATES) {
+      const ref = bands(sr, 0.5);
+      const rel = tones.map((t) => {
+        const b = bands(sr, t);
+        return { hi: 10 * Math.log10(b.hi / ref.hi), lo: 10 * Math.log10(b.lo / ref.lo) };
+      });
+      console.log(`tone sr=${sr}: ` + tones.map((t, k) => `${t}: hi ${rel[k].hi.toFixed(1)} lo ${rel[k].lo.toFixed(2)} dB`).join(', '));
+      for (let k = 1; k < tones.length; k++) expect(rel[k].hi, `sr=${sr} tone=${tones[k]}`).toBeGreaterThan(rel[k - 1].hi);
+      expect(rel[0].hi).toBeLessThan(-20);
+      expect(rel[tones.length - 1].hi).toBeGreaterThan(4);
+      for (const r of rel) expect(Math.abs(r.lo)).toBeLessThan(1);
+    }
+  });
+
+  test('tone: the centre is exactly transparent, also after the knob has moved', () => {
+    const sr = 48000;
+    const n = 24000;
+    const src = noise(n, 0.7, 11);
+    const ref = src.slice();
+    make(sr, 0.7, 0.6).process(ref, 0, n);
+    const d = make(sr, 0.7, 0.6, 0.1);
+    const y = src.slice();
+    d.process(y, 0, 2000);
+    d.setParam('tone', 0.5);
+    d.process(y, 2000, n);
+    // the 10 ms glide back lands exactly on the centre; from then on the output is the flat one
+    for (let i = 12000; i < n; i++) expect(y[i]).toBe(ref[i]);
+  });
+
+  test('tone changes glide without clicks', () => {
+    const sr = 48000;
+    const n = sr;
+    const x = sine(n, 220, sr, 0.6);
+    const d = make(sr, 0.7, 0.5);
+    for (let i = 0; i < n; i += 128) {
+      if (i === 12800) d.setParam('tone', 0);
+      if (i === 25600) d.setParam('tone', 1);
+      d.process(x, i, i + 128);
+    }
+    const y = sine(n, 220, sr, 0.6);
+    make(sr, 0.7, 0.5, 1).process(y, 0, n);
+    // the jumps are no rougher than the steady, brightest setting itself
+    expect(maxClick(x, 12000)).toBeLessThan(1.5 * maxClick(y, 12000));
+  });
+
   test('no DC, even for the asymmetric shape', () => {
     const sr = 48000;
     const n = sr * 2;
@@ -210,10 +276,12 @@ describe('Distortion', () => {
     const ref = src.slice();
     const d0 = make(sr, 0.7, 0.3);
     d0.setParam('shape', 0.9); // smoothing in flight
+    d0.setParam('tone', 0.2);
     d0.process(ref, 0, n);
     for (const size of [1, 7, 64, 128]) {
       const d = make(sr, 0.7, 0.3);
       d.setParam('shape', 0.9);
+      d.setParam('tone', 0.2);
       const y = src.slice();
       d.process(y, 0, 0);
       let i = 0;
@@ -255,11 +323,14 @@ describe('Distortion', () => {
         for (let i = 0; i < 128; i++) buf[i] = rng.noise() * (b % 50 === 0 ? 50 : 0.9);
         if (b % 3 === 0) d.setParam('amount', rng.next() * 3 - 1);
         if (b % 5 === 0) d.setParam('shape', rng.next() * 3 - 1);
+        if (b % 7 === 0) d.setParam('tone', rng.next() * 3 - 1);
         if (b === 1000) d.setParam('amount', NaN);
+        if (b === 1001) d.setParam('tone', NaN);
         const from = rng.nextU32() % 64;
         d.process(buf, from, 128);
         expect(allFinite(buf)).toBe(true);
-        expect(peak(buf, from)).toBeLessThan(2);
+        // the bright tone lifts the edges of a clipped wave above the shaper's ceiling
+        expect(peak(buf, from)).toBeLessThan(3);
       }
     }
   });

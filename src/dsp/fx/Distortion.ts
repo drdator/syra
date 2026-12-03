@@ -3,7 +3,7 @@
  *
  * Signal path per input sample:
  *   x * drive -> 2x half-band up (47 taps) -> 2x up (19 taps) -> 2x up (15 taps) -> shaper at 8x
- *   -> 2x down (15) -> 2x down (19) -> 2x down (47) -> DC blocker (8 Hz) -> * makeup
+ *   -> 2x down (15) -> 2x down (19) -> 2x down (47) -> DC blocker (8 Hz) -> tone -> * makeup
  * The outer stage is steep (passband to 0.39 fs, ~80 dB stopband); the inner ones only have to
  * keep images/aliases out of the band that the outer stage keeps, so they can be short. 8x (not
  * 4x) because a 60x-driven clipper is close to a square wave: at 4x the folded-back harmonics sat
@@ -21,13 +21,24 @@
  *                 folds back down, so loud parts of the wave turn into a pair of spikes around a
  *                 sinking plateau: hollow, nasal, screaming at high drive.
  *         Between those points the two neighbouring curves are crossfaded, so the knob is continuous.
+ * tone:   2-pole high shelf after the shaper (TPT state-variable filter, Butterworth damping), a
+ *         tilt-style tone control. 0.5 = flat: the shelf gain is exactly 0 dB and the filter output
+ *         is its input, so the default sound is untouched. Below 0.5 the shelf cuts and its corner
+ *         moves down: at 0 the response falls at 12 dB/oct from 1 kHz to a -36 dB floor, which
+ *         acts like a low-pass and turns the fizz of a hard clip into a darker, fatter growl.
+ *         Above 0.5 it lifts everything above about 3 kHz, up to +6 dB at 1.
+ *         Corner (the shelf's pole frequency) and gain per knob value t:
+ *           t < 0.5: d = 1 - 2t, corner 1 kHz * 16^((1 - d)^2), gain -36 dB * d
+ *           t > 0.5: corner 4 kHz, gain +6 dB * (2t - 1)
+ *         The make-up gain ignores tone: cutting the top of a buzzy wave hardly changes its RMS.
  * Level:  make-up gain = (RMS of a 0.6-peak sine through the static curve, DC removed) normalised
  *         back to the input RMS, minus 3 dB * amount (heavier distortion sounds louder at equal
  *         RMS). It is precomputed on an amount x shape grid (shared by all instances) and
  *         interpolated bilinearly, then capped so that a 0.9-peak sine stays below 0.88.
  * Latency: 29.25 input samples (sum of the six half-band group delays, see DISTORTION_LATENCY;
  *         0.66 ms at 44.1 kHz), harmless for an insert effect.
- * Smoothing: drive, make-up and shape glide with a 10 ms one-pole per input sample.
+ * Smoothing: drive, make-up, shape and tone glide with a 10 ms one-pole per input sample; the
+ *         tone filter's coefficients are recomputed only while the tone value is moving.
  */
 import type { DistortionDsp } from '../types';
 import { clamp01, smoothCoef } from '../util';
@@ -38,6 +49,12 @@ const KB = 5; // middle stage: 19 taps, its transition band can be much wider
 const KC = 4; // inner stage: 15 taps, wider still
 const BETA = 8;
 const NEG_CLIP = 0.45;
+const TONE_DARK_HZ = 1000;
+const TONE_DARK_DB = -36;
+const TONE_BRIGHT_HZ = 4000;
+const TONE_BRIGHT_DB = 6;
+/** Below this distance from its target the smoothed tone snaps onto it (and stops recomputing). */
+const TONE_SNAP = 1e-5;
 
 /**
  * Group delay in input samples: each half-band stage pair (up + down) delays by 2K - 1 samples of
@@ -178,6 +195,7 @@ export function makeupFor(amount: number, shape: number): number {
 export class Distortion implements DistortionDsp {
   private amount = 0.5;
   private shape = 0.5;
+  private tone = 0.5;
   // targets and smoothed values
   private driveT = 1;
   private makeupT = 1;
@@ -189,6 +207,18 @@ export class Distortion implements DistortionDsp {
   private makeup = 1;
   private shapeS = 0.5;
   private readonly smooth: number;
+
+  // tone shelf: smoothed knob value, the value the coefficients were computed for, SVF state
+  private toneS = 0.5;
+  private toneC = -1;
+  private ta1 = 1;
+  private ta2 = 0;
+  private ta3 = 0;
+  private tm0 = 1;
+  private tm1 = 0;
+  private tm2 = 0;
+  private ic1 = 0;
+  private ic2 = 0;
 
   private readonly upA = new HalfbandUp(KA, BETA);
   private readonly upB = new HalfbandUp(KB, BETA);
@@ -211,14 +241,38 @@ export class Distortion implements DistortionDsp {
     this.fold = this.foldT;
     this.foldDiv = this.foldDivT;
     this.shapeS = this.shape;
+    this.toneS = this.tone;
+    this.toneCoefs(this.toneS);
   }
 
-  setParam(name: 'amount' | 'shape', value: number): void {
+  setParam(name: 'amount' | 'shape' | 'tone', value: number): void {
     if (!(value === value)) return; // NaN
     if (name === 'amount') this.amount = clamp01(value);
     else if (name === 'shape') this.shape = clamp01(value);
+    else if (name === 'tone') this.tone = clamp01(value);
     else return;
     this.updateTargets();
+  }
+
+  /**
+   * High-shelf coefficients (Simper's trapezoidal SVF) for a tone value. With A = 10^(dB/40):
+   * H(s) = (A^2 s^2 + A k s + 1) / (s^2 + k s + 1), s normalised to the corner, k = sqrt 2.
+   * Output = m0 * x + m1 * band + m2 * low; at 0 dB that is m0 = 1, m1 = m2 = 0, i.e. exactly x.
+   */
+  private toneCoefs(tone: number): void {
+    const d = 1 - 2 * tone;
+    const hz = d > 0 ? TONE_DARK_HZ * Math.pow(16, (1 - d) * (1 - d)) : TONE_BRIGHT_HZ;
+    const db = d > 0 ? TONE_DARK_DB * d : -TONE_BRIGHT_DB * d;
+    const A = Math.pow(10, db / 40);
+    const k = Math.SQRT2;
+    const g = Math.tan((Math.PI * Math.min(hz, 0.45 * this.sampleRate)) / this.sampleRate);
+    this.ta1 = 1 / (1 + g * (g + k));
+    this.ta2 = g * this.ta1;
+    this.ta3 = g * this.ta2;
+    this.tm0 = A * A;
+    this.tm1 = k * (1 - A) * A;
+    this.tm2 = 1 - A * A;
+    this.toneC = tone;
   }
 
   private updateTargets(): void {
@@ -243,6 +297,10 @@ export class Distortion implements DistortionDsp {
     const driveT = this.driveT;
     const makeupT = this.makeupT;
     const shapeT = this.shape;
+    const toneT = this.tone;
+    let toneS = this.toneS;
+    let ic1 = this.ic1;
+    let ic2 = this.ic2;
     for (let i = from; i < to; i++) {
       drive += k * (driveT - drive);
       makeup += k * (makeupT - makeup);
@@ -267,11 +325,27 @@ export class Distortion implements DistortionDsp {
       dcY = y - dcX + R * dcY;
       dcX = y;
       if (dcY < 1e-20 && dcY > -1e-20) dcY = 0;
-      buf[i] = dcY * makeup;
+      // tone shelf
+      if (toneS !== toneT) {
+        toneS += k * (toneT - toneS);
+        if (toneS - toneT < TONE_SNAP && toneT - toneS < TONE_SNAP) toneS = toneT;
+      }
+      if (toneS !== this.toneC) this.toneCoefs(toneS);
+      const v3 = dcY - ic2;
+      const v1 = this.ta1 * ic1 + this.ta2 * v3;
+      const v2 = ic2 + this.ta2 * ic1 + this.ta3 * v3;
+      ic1 = 2 * v1 - ic1;
+      ic2 = 2 * v2 - ic2;
+      if (ic1 < 1e-20 && ic1 > -1e-20) ic1 = 0;
+      if (ic2 < 1e-20 && ic2 > -1e-20) ic2 = 0;
+      buf[i] = (this.tm0 * dcY + this.tm1 * v1 + this.tm2 * v2) * makeup;
     }
     this.drive = drive;
     this.makeup = makeup;
     this.shapeS = s;
+    this.toneS = toneS;
+    this.ic1 = ic1;
+    this.ic2 = ic2;
     this.dcX = dcX;
     this.dcY = dcY;
   }
@@ -294,10 +368,14 @@ export class Distortion implements DistortionDsp {
     this.downB.reset();
     this.dcX = 0;
     this.dcY = 0;
+    this.ic1 = 0;
+    this.ic2 = 0;
     this.drive = this.driveT;
     this.makeup = this.makeupT;
     this.fold = this.foldT;
     this.foldDiv = this.foldDivT;
     this.shapeS = this.shape;
+    this.toneS = this.tone;
+    this.toneCoefs(this.toneS);
   }
 }

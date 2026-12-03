@@ -32,10 +32,18 @@ const PREFIX: Record<string, string> = {
   drumB: 'Drum B',
   delay: 'Delay',
   reverb: 'Reverb',
-  dist: 'Distortion',
   comp: 'Compressor',
   pcf: 'Filter',
   master: 'Master',
+};
+
+/** Channel controls whose panel label needs more context in a full name. */
+const CHANNEL_NAMES: Record<string, string> = {
+  delaySend: 'Delay send',
+  reverbSend: 'Reverb send',
+  distDrive: 'Distortion drive',
+  distShape: 'Distortion shape',
+  distTone: 'Distortion tone',
 };
 
 const VOICE_NAMES: Record<string, string> = {
@@ -49,7 +57,7 @@ export function paramName(id: ParamId): string {
   const spec = paramSpec(id);
   const out = [PREFIX[parts[0]] ?? parts[0]];
   if (parts.length === 3) out.push(VOICE_NAMES[parts[1]] ?? parts[1]);
-  out.push(id.endsWith('.delaySend') ? 'Delay send' : id.endsWith('.reverbSend') ? 'Reverb send' : spec.label);
+  out.push((parts.length === 2 && CHANNEL_NAMES[parts[1]]) || spec.label);
   return out.join(' ');
 }
 
