@@ -1,6 +1,6 @@
 import { For, Index, type JSX } from 'solid-js';
 import { MAX_STEPS } from '../../model/ids';
-import { COMP_TARGETS, PCF_TARGETS } from '../../model/params';
+import { COMP_TARGETS, DUCK_SOURCES, PCF_TARGETS } from '../../model/params';
 import { Knob } from '../controls/Knob';
 import { ParamSelect, ParamToggle } from '../controls/Switches';
 import { TRACK_HUES, usePlayStep, useStore } from '../ctx';
@@ -23,6 +23,7 @@ const COMP_LABELS = COMP_TARGETS.map((k) => TARGET_NAMES[k]);
 /** Marks printed under the output meter, in dB. */
 const METER_MARKS = [-36, -24, -12, -6, 0];
 const PCF_LABELS = PCF_TARGETS.map((k) => TARGET_NAMES[k]);
+const DUCK_LABELS = DUCK_SOURCES.map((k) => (k === 'beat' ? 'Every beat' : `${TARGET_NAMES[k]} kick`));
 
 function Unit(props: { title: string; class?: string; hue?: string; note?: string; children: JSX.Element }) {
   return (
@@ -66,6 +67,21 @@ export function EffectsPanel() {
           <ParamSelect id="comp.target" label="Input" optionLabels={COMP_LABELS} title="Which signal the compressor works on" />
           <Knob id="comp.ratio" />
           <Knob id="comp.threshold" />
+        </Unit>
+        <Unit
+          title="Ducker"
+          class="unit-duck"
+          note="Dips every channel as far as its Duck knob says, each time it is set off. Amount turns all the Duck knobs down together. Release: how long it takes to come back up. Shape: soft, it eases back at once; hard, it stays down and then snaps back."
+        >
+          <ParamSelect
+            id="duck.source"
+            label="Trigger"
+            optionLabels={DUCK_LABELS}
+            title="What sets the duck off: every beat, or each bass drum hit of a drum machine (heard or muted)"
+          />
+          <Knob id="duck.amount" />
+          <Knob id="duck.release" />
+          <Knob id="duck.shape" />
         </Unit>
         <Unit title="Master" class="unit-master" hue={TRACK_HUES.master}>
           <Knob id="master.level" size="lg" />

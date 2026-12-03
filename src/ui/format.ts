@@ -22,6 +22,26 @@ export function formatParam(id: ParamId, value: number): string {
     // curve as the synth (slideTauFor in dsp/bass/BassVoice.ts); format.test.ts holds them together.
     return `${Math.round(3 * 30 * Math.pow(6, 2 * clamp(value, 0, 1) - 1))} ms`;
   }
+  if (id.endsWith('.duck')) {
+    // Shown as how far the channel dips on the beat. Same curve as the engine (duckDepthFor in
+    // engine/core/Ducker.ts: the gain on the beat is (1 - knob)^2); format.test.ts holds them together.
+    const v = clamp(value, 0, 1);
+    if (v <= 0) return 'Off';
+    const db = -40 * Math.log10(1 - v);
+    return db > 59.5 ? '−∞ dB' : `−${Math.max(1, Math.round(db))} dB`;
+  }
+  if (id === 'duck.release') {
+    // Shown as a part of the beat. Same curve as the engine (duckReleaseBeatsFor in
+    // engine/core/Ducker.ts: 0.1, 0.7 and 2 beats at the ends and the centre); format.test.ts holds them together.
+    const v = clamp(value, 0, 1);
+    const b = v < 0.5 ? 0.7 * Math.pow(0.1 / 0.7, 1 - 2 * v) : 0.7 * Math.pow(2 / 0.7, 2 * v - 1);
+    return b < 0.995 ? `${b.toFixed(2)} beat` : `${b.toFixed(1)} beats`;
+  }
+  if (id === 'duck.shape') {
+    // Soft (eases back from the moment it is down) .. Smooth .. Hard (stays down, then snaps back).
+    const c = Math.round((value - 0.5) * 200);
+    return c === 0 ? 'Smooth' : c < 0 ? `Soft ${-c}` : `Hard ${c}`;
+  }
   if (spec.bipolar) {
     const c = Math.round((value - 0.5) * 100);
     if (id.endsWith('.pan')) return c === 0 ? 'Center' : c < 0 ? `L ${-c}` : `R ${c}`;
@@ -40,6 +60,7 @@ const PREFIX: Record<string, string> = {
   reverb: 'Reverb',
   dist: 'Distortion',
   comp: 'Compressor',
+  duck: 'Ducker',
   pcf: 'Filter',
   master: 'Master',
 };

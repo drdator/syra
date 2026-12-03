@@ -14,7 +14,7 @@ import type { ParamId } from './params';
  *      Also has the chord track (its params, patterns and arrangement row); a song without
  *      them, of either version, opens with the defaults and empty chord patterns.
  */
-export const SONG_VERSION = 2;
+export const SONG_VERSION = 3;
 
 export interface BassStep {
   /** Semitones above C, 0..12 (12 is the C an octave up). */

@@ -114,7 +114,7 @@ export function nightShift(): Song {
       'chord.ratio': 1, 'chord.fm': 0.4, 'chord.decay': 0.45, 'chord.release': 0.5, 'chord.detune': 0.35,
       'chord.level': 0.6, 'chord.pan': 0.6, 'chord.delaySend': 0.3, 'chord.reverbSend': 0.5,
       'delay.steps': 2, 'delay.feedback': 0.42, 'delay.pan': 0.62, 'delay.level': 0.6,
-      'bass1.reverbSend': 0.25, 'bass2.reverbSend': 0.5, 'drumA.reverbSend': 0.38, 'drumB.reverbSend': 0.5,
+      'bass1.reverbSend': 0.25, 'bass2.reverbSend': 0.5, 'drumA.reverbSend': 0.24, 'drumB.reverbSend': 0.3,
       'reverb.size': 0.6, 'reverb.decay': 0.45, 'reverb.damp': 0.55, 'reverb.level': 0.7,
       'dist.amount': 0.35, 'dist.shape': 0.45,
       'comp.target': 1, 'comp.ratio': 0.35, 'comp.threshold': 0.55,
@@ -135,19 +135,19 @@ export function nightShift(): Song {
     selected: { bass1: 1, bass2: 1, drumA: 3, drumB: 1, pcf: 1, chord: 1 },
     automation: [
       // Build: the filter opens slowly over 16 bars.
-      ...ramp(CUT, 0, bar(16), 0.3, 0.62, 4),
+      ...ramp(CUT, 0, bar(16), 0.3, 0.62),
       // Peak: a slow wobble around the open position (two-bar sine).
       ...wobble(CUT, bar(16), bar(24), 0.62, 0.06, 32, 4),
       // Breakdown: closes, then re-opens with the resonance climbing.
       set(CUT, bar(24), 0.34),
-      ...ramp(CUT, bar(24), bar(28) - 2, 0.34, 0.72, 2),
+      ...ramp(CUT, bar(24), bar(28) - 2, 0.34, 0.72),
       set(CUT, bar(28), 0.56),
-      ...ramp(CUT, bar(28), bar(32) - 4, 0.56, 0.5, 8),
+      ...ramp(CUT, bar(28), bar(32) - 4, 0.56, 0.5),
       // Env mod rises through the build, eases back at the return.
-      ...ramp(ENV, bar(8), bar(16), 0.45, 0.72, 8),
+      ...ramp(ENV, bar(8), bar(16), 0.45, 0.72),
       set(ENV, bar(28), 0.6),
       // Resonance climbs in the breakdown, drops back at the return.
-      ...ramp(RESO, bar(24), bar(28) - 4, 0.72, 0.92, 4),
+      ...ramp(RESO, bar(24), bar(28) - 4, 0.72, 0.92),
       set(RESO, bar(28), 0.74),
     ],
   });

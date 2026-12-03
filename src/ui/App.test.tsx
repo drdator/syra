@@ -47,7 +47,7 @@ afterEach(() => {
 
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params', () => {
-    expect(PARAMS.length).toBe(129);
+    expect(PARAMS.length).toBe(138);
     const counts = new Map<string, number>();
     for (const el of $$('[data-param]')) {
       const id = el.dataset.param!;
@@ -384,6 +384,53 @@ describe('knob', () => {
     expect(spies.setParam).toHaveBeenLastCalledWith('bass1.cutoff', 0);
   });
 
+  it('every channel strip has a Duck knob that shows how far it dips', () => {
+    const knobs = $$('[data-param$=".duck"]');
+    expect(knobs.map((k) => k.dataset.param)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord'].map((d) => `${d}.duck`));
+    for (const k of knobs) {
+      expect(k.closest('.ctl-group.mix'), k.dataset.param).not.toBeNull();
+      expect(k.getAttribute('aria-valuetext')).toBe('Off');
+      expect(k.textContent).toContain('Duck');
+    }
+    const knob = $('[data-param="chord.duck"]');
+    expect(knob.getAttribute('aria-label')).toBe('Chords Duck');
+    key(knob, 'ArrowUp');
+    expect(spies.setParam).toHaveBeenLastCalledWith('chord.duck', 0.01);
+    store.actions.setParam('chord.duck', 0.5);
+    expect(knob.getAttribute('aria-valuetext')).toBe('−12 dB');
+    expect(knob.getAttribute('title')).toContain('Chords Duck: −12 dB');
+  });
+
+  it('the Ducker unit picks what sets the duck off', () => {
+    const select = $<HTMLSelectElement>('[data-param="duck.source"]');
+    expect(select.closest('.unit')!.getAttribute('aria-label')).toBe('Ducker');
+    expect(select.getAttribute('aria-label')).toBe('Ducker Trigger');
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['Every beat', 'Drum A kick', 'Drum B kick']);
+    expect(select.value).toBe('0');
+    select.value = '2';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(spies.setParam).toHaveBeenLastCalledWith('duck.source', 2);
+    expect(select.value).toBe('2');
+    const unit = select.closest('.unit')!;
+    const amount = unit.querySelector<HTMLElement>('[data-param="duck.amount"]')!;
+    expect(amount.getAttribute('aria-label')).toBe('Ducker Amount');
+    expect(amount.getAttribute('aria-valuetext')).toBe('100');
+    key(amount, 'ArrowDown');
+    expect(spies.setParam).toHaveBeenLastCalledWith('duck.amount', 0.99);
+    const release = unit.querySelector<HTMLElement>('[data-param="duck.release"]')!;
+    const shape = unit.querySelector<HTMLElement>('[data-param="duck.shape"]')!;
+    expect(release.getAttribute('aria-label')).toBe('Ducker Release');
+    expect(release.getAttribute('aria-valuetext')).toBe('0.70 beat');
+    expect(shape.getAttribute('aria-label')).toBe('Ducker Shape');
+    expect(shape.getAttribute('aria-valuetext')).toBe('Smooth');
+    key(release, 'End');
+    expect(spies.setParam).toHaveBeenLastCalledWith('duck.release', 1);
+    expect(release.getAttribute('aria-valuetext')).toBe('2.0 beats');
+    key(shape, 'Home');
+    expect(spies.setParam).toHaveBeenLastCalledWith('duck.shape', 0);
+    expect(shape.getAttribute('aria-valuetext')).toBe('Soft 100');
+  });
+
   it('drag is bracketed by begin/endGesture', () => {
     const knob = $('[data-param="drumA.bd.decay"]');
     pointer('pointerdown', knob, { clientY: 200 });
@@ -435,6 +482,55 @@ describe('knob', () => {
     shiftClick($('[data-param="bass2.dist"]')); // other switches do not queue
     expect(spies.queueParam).not.toHaveBeenCalled();
     expect(spies.setParam).toHaveBeenLastCalledWith('bass2.dist', 1);
+  });
+
+  it('Option-click on Solo or Mute works all instruments at once, as in Logic Pro', () => {
+    const altClick = (el: Element, shiftKey = false) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true, shiftKey }));
+    const lit = (name: string) => $$(`[data-param$=".${name}"]`).filter((e) => e.getAttribute('aria-checked') === 'true').map((e) => e.dataset.param);
+    $('[data-param="bass1.solo"]').click();
+    $('[data-param="chord.solo"]').click();
+    spies.setParam.mockClear();
+
+    // On one that is off: only this one.
+    altClick($('[data-param="drumA.solo"]'));
+    expect(spies.exclusiveSwitch).toHaveBeenLastCalledWith('drumA.solo', false);
+    expect(lit('solo')).toEqual(['drumA.solo']);
+    // On one that is lit: all off.
+    altClick($('[data-param="drumA.solo"]'));
+    expect(lit('solo')).toEqual([]);
+
+    // Mute likewise, and the solos are not its business.
+    $('[data-param="bass2.solo"]').click();
+    $('[data-param="bass1.mute"]').click();
+    altClick($('[data-param="drumB.mute"]'));
+    expect(spies.exclusiveSwitch).toHaveBeenLastCalledWith('drumB.mute', false);
+    expect(lit('mute')).toEqual(['drumB.mute']);
+    expect(lit('solo')).toEqual(['bass2.solo']);
+    altClick($('[data-param="drumB.mute"]'));
+    expect(lit('mute')).toEqual([]);
+
+    // With Shift as well, the changes wait for the end of the pattern.
+    store.setState('transport', 'playing', true);
+    altClick($('[data-param="chord.solo"]'), true);
+    expect(spies.exclusiveSwitch).toHaveBeenLastCalledWith('chord.solo', true);
+    expect($('[data-param="chord.solo"]').classList.contains('queued')).toBe(true);
+    expect($('[data-param="bass2.solo"]').classList.contains('queued')).toBe(true);
+    expect(lit('solo')).toEqual(['bass2.solo']); // not switched yet
+
+    // The tooltip says so, and automation is not cleared by it.
+    expect($('[data-param="chord.solo"]').title).toContain('Option-click (Alt) for this one only');
+    expect(spies.clearAutomation).not.toHaveBeenCalled();
+  });
+
+  it('Alt-click on the other switches still clears their automation and does not switch them', () => {
+    const dist = $('[data-param="bass2.dist"]');
+    store.setState('automated', 'bass2.dist', true);
+    spies.setParam.mockClear();
+    dist.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
+    expect(spies.clearAutomation).toHaveBeenCalledWith('bass2.dist');
+    expect(spies.exclusiveSwitch).not.toHaveBeenCalled();
+    expect(spies.setParam).not.toHaveBeenCalled();
+    expect(dist.title).not.toContain('Option-click');
   });
 
   it('switches and selects set their params', () => {
@@ -522,5 +618,143 @@ describe('playhead and rendering granularity', () => {
     expect(mutated.size, JSON.stringify(kinds)).toBeLessThanOrEqual(59);
     const total = root.querySelectorAll('*').length;
     expect(total).toBeGreaterThan(1500);
+  });
+});
+
+describe('automation lane', () => {
+  /** Give the lane a size (jsdom lays nothing out): 1 px per step, 100 px high. */
+  function sized() {
+    const area = $('[data-lane-area]');
+    const steps = store.state.song.arrangement.length * 16;
+    area.getBoundingClientRect = () => ({ left: 0, top: 0, width: steps, height: 100, right: steps, bottom: 100, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    return area;
+  }
+  const pick = (id: string) => {
+    const s = $<HTMLSelectElement>('[data-lane-param]');
+    s.value = id;
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const points = () => $$('[data-lane-area] .lane-pt').map((b) => b.getAttribute('aria-label'));
+  const press = (el: Element, x: number, y: number, init: PointerEventInit = {}) => pointer('pointerdown', el, { clientX: x, clientY: y, ...init });
+  const move = (el: Element, x: number, y: number, init: PointerEventInit = {}) => pointer('pointermove', el, { clientX: x, clientY: y, ...init });
+  const lift = (el: Element, x: number, y: number) => pointer('pointerup', el, { clientX: x, clientY: y });
+  /** Duck Amount, at 100 by default: its line runs along the top of the lane. */
+  const amount = () => {
+    pick('duck.amount');
+    return sized();
+  };
+
+  it('lists every param and shows the one picked, with its start value when it has no automation', () => {
+    const s = $<HTMLSelectElement>('[data-lane-param]');
+    for (const id of PARAM_IDS) expect(s.querySelector(`option[value="${id}"]`), id).not.toBeNull();
+    pick('duck.amount');
+    expect($('[data-lane-area]').getAttribute('aria-label')).toBe('Automation of Ducker Amount');
+    expect(points()).toEqual(['Start value: 100']);
+    expect($('[data-lane-area]').classList.contains('empty')).toBe(true);
+  });
+
+  it('follows the knob, switch or menu last touched', () => {
+    pointer('pointerdown', $('[data-param="bass2.reso"]'), { clientX: 5, clientY: 5 });
+    pointer('pointerup', $('[data-param="bass2.reso"]'), { clientX: 5, clientY: 5 });
+    expect($<HTMLSelectElement>('[data-lane-param]').value).toBe('bass2.reso');
+    $('[data-param="drumA.mute"]').click();
+    expect($<HTMLSelectElement>('[data-lane-param]').value).toBe('drumA.mute');
+    const sel = $<HTMLSelectElement>('[data-param="duck.source"]');
+    sel.value = '1';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    expect($<HTMLSelectElement>('[data-lane-param]').value).toBe('duck.source');
+  });
+
+  it('a click on the line adds a point there and drags it, as one undo step; a knob glides to it', () => {
+    const area = amount();
+    press(area, 32.4, 0);
+    expect(points()).toEqual(['Start value: 100', 'bar 3, step 1: 100']);
+    move(area, 33, 75);
+    lift(area, 33, 75);
+    expect(points()).toEqual(['Start value: 100', 'bar 3, step 2: 25']);
+    expect(spies.beginGesture).toHaveBeenCalledTimes(1);
+    expect(spies.endGesture).toHaveBeenCalledTimes(1);
+    expect(store.state.song.automation.filter((e) => e.p === 'duck.amount').map((e) => [e.t, e.v])).toEqual([[0, 1], [33, 0.25]]);
+    // The line is a ramp: the middle of it is on the way down.
+    const line = $('[data-lane-area] .lane-line').getAttribute('d')!;
+    expect(line).toMatch(/^M 0 0\.00 L 33 75\.00/);
+  });
+
+  it('a click away from the line adds nothing; a drag there selects the points in the box', () => {
+    const area = amount();
+    press(area, 32, 0);
+    move(area, 32, 50);
+    lift(area, 32, 50);
+    press(area, 64, 50); // the line holds at 50 after that point
+    move(area, 64, 90);
+    lift(area, 64, 90);
+    expect(points()).toHaveLength(3);
+    press(area, 50, 20); // nowhere near the line
+    lift(area, 50, 20);
+    expect(points()).toHaveLength(3);
+    // Box over both points (not the start), from a spot away from the line.
+    press(area, 20, 42); // the line is at 31 here
+    move(area, 70, 99);
+    lift(area, 70, 99);
+    expect($$('.lane-pt.selected').map((b) => b.dataset.lanePoint)).toEqual(['1', '2']);
+    expect($('.lane-sel').textContent).toBe('2 selected');
+    // Delete takes them both, in one go.
+    key(area, 'Delete');
+    expect(points()).toEqual(['Start value: 100']);
+    expect(store.state.automated['duck.amount']).toBeUndefined();
+  });
+
+  it('dragging a selected point moves the whole selection; Shift-click adds to it', () => {
+    const area = amount();
+    for (const x of [32, 48]) {
+      press(area, x, 2);
+      lift(area, x, 2);
+    }
+    expect(points()).toEqual(['Start value: 100', 'bar 3, step 1: 100', 'bar 4, step 1: 100']);
+    const pt = (i: number) => $(`[data-lane-point="${i}"]`);
+    press(pt(1), 32, 0);
+    lift(pt(1), 32, 0);
+    press(pt(2), 48, 0, { shiftKey: true });
+    expect($$('.lane-pt.selected')).toHaveLength(2);
+    press(pt(2), 48, 0);
+    move(pt(2), 52, 40);
+    lift(pt(2), 52, 40);
+    expect(points()).toEqual(['Start value: 100', 'bar 3, step 5: 60', 'bar 4, step 5: 60']);
+    // Arrow keys move the selection too; Escape clears it.
+    key(area, 'ArrowDown');
+    expect(points().slice(1)).toEqual(['bar 3, step 5: 59', 'bar 4, step 5: 59']);
+    key(area, 'Escape');
+    expect($$('.lane-pt.selected')).toHaveLength(0);
+    // A double-click deletes a point.
+    pt(1).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(points()).toEqual(['Start value: 100', 'bar 4, step 5: 59']);
+  });
+
+  it('Option-drag draws; a knob keeps the points its drawn line needs and jumps back to the old curve', () => {
+    const area = amount();
+    press(area, 64, 80, { altKey: true });
+    move(area, 67, 20, { altKey: true });
+    lift(area, 67, 20);
+    expect(points()).toEqual(['Start value: 100', 'bar 5, step 1: 100', 'bar 5, step 1: 20', 'bar 5, step 4: 80', 'bar 5, step 4: 100']);
+  });
+
+  it('the first point moves only up and down', () => {
+    const area = amount();
+    press(area, 32, 2);
+    lift(area, 32, 2);
+    const first = $('[data-lane-point="0"]');
+    press(first, 0, 0);
+    move(first, 20, 50);
+    lift(first, 20, 50);
+    expect(points()[0]).toBe('Start value: 50');
+    expect(store.state.song.params['duck.amount']).toBe(0.5);
+  });
+
+  it('"Show in automation lane" in a knob\'s menu shows that knob', () => {
+    const knob = $('[data-param="bass2.reso"]');
+    knob.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    (document.querySelector('[data-menu="show-lane"]') as HTMLElement).click();
+    expect($<HTMLSelectElement>('[data-lane-param]').value).toBe('bass2.reso');
+    expect($('[data-lane-area]').getAttribute('aria-label')).toBe('Automation of Bass 2 Reso');
   });
 });

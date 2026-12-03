@@ -10,6 +10,8 @@ import {
   type TrackId,
 } from '../../model/ids';
 import { Stepper } from '../controls/Stepper';
+import { AutomationLane } from './AutomationLane';
+import { laneReveal } from '../laneFocus';
 import { TRACK_HUES, TRACK_LABELS, useStore } from '../ctx';
 import { gridKeyNav } from './gridNav';
 import { createPainter } from './paint';
@@ -30,6 +32,18 @@ export function Arrangement() {
   // Collapsed by default in pattern mode; follows mode switches, user may override.
   const [open, setOpen] = createSignal(songMode());
   createEffect(on(songMode, (m) => setOpen(m), { defer: true }));
+  // Asked to show a control's automation (from a knob's menu): open, and bring the lane into view.
+  let laneEl: HTMLDivElement | undefined;
+  createEffect(
+    on(
+      laneReveal,
+      () => {
+        setOpen(true);
+        queueMicrotask(() => laneEl?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }));
+      },
+      { defer: true },
+    ),
+  );
 
   const [sel, setSel] = createSignal<Cell | null>(null);
   const isSel = createSelector<string | null, string>(() => {
@@ -315,6 +329,9 @@ export function Arrangement() {
                   </div>
                 )}
               </For>
+              <div ref={laneEl} class="lane" role="group" aria-label="Automation lane">
+                <AutomationLane />
+              </div>
               <div
                 class="arr-playhead"
                 classList={{ live: songMode() && state.transport.playing }}

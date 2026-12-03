@@ -2,6 +2,7 @@ import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 import type { ParamId } from '../../model/params';
 import { useStore } from '../ctx';
 import { paramName } from '../format';
+import { showInLane } from '../laneFocus';
 
 interface MenuState {
   id: ParamId;
@@ -49,7 +50,7 @@ export function ParamMenu() {
           aria-label={paramName(m().id)}
           style={{
             left: `${Math.min(m().x, window.innerWidth - 200)}px`,
-            top: `${Math.min(m().y, window.innerHeight - 110)}px`,
+            top: `${Math.min(m().y, window.innerHeight - 140)}px`,
           }}
         >
           <div class="ctx-title">{paramName(m().id)}</div>
@@ -71,6 +72,16 @@ export function ParamMenu() {
             }}
           >
             Clear automation
+          </button>
+          <button
+            role="menuitem"
+            data-menu="show-lane"
+            onClick={() => {
+              showInLane(m().id);
+              close();
+            }}
+          >
+            Show in automation lane
           </button>
         </div>
       )}

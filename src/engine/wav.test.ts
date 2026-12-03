@@ -269,3 +269,63 @@ describe('performance', () => {
     expect(perBlockUs).toBeLessThan(budgetUs / 4);
   });
 });
+
+describe('integration: the beat duck through the real engine', () => {
+  const BEAT = 24000; // 120 bpm at 48 kHz
+
+  /** Two bars of one held chord, kept well under the limiter so that what is compared is the duck alone. */
+  function pad(edit: (s: Song) => void = () => {}): Float32Array {
+    const s = song(120);
+    const held: Record<number, { note: number; chord: number; tie: boolean }> = {};
+    for (let i = 0; i < 16; i++) held[i] = { note: 9, chord: 3, tie: true };
+    chord(s, 0, held);
+    s.params['master.level'] = 0.35;
+    edit(s);
+    return renderSongToFloat(s, { mode: 'pattern', bars: 2, tailSeconds: 0, sampleRate: 48000 }).left;
+  }
+  const rms = (x: Float32Array, from: number, to: number) => Math.sqrt(x.subarray(from, to).reduce((a, v) => a + v * v, 0) / (to - from));
+
+  it('a held chord with Duck up pumps on every beat; with Duck at zero it does not', () => {
+    const plain = pad();
+    const ducked = pad((s) => (s.params['chord.duck'] = 0.75));
+    expect(ducked.every((x) => Number.isFinite(x))).toBe(true);
+    expect(rms(plain, 4 * BEAT, 8 * BEAT)).toBeGreaterThan(0.01);
+    /** The ducked chord's level relative to the same stretch of the plain one, `from`..`to` beats into each beat of bar two. */
+    const left = (from: number, to: number) =>
+      [4, 5, 6, 7].map((b) => rms(ducked, (b + from) * BEAT, (b + to) * BEAT) / rms(plain, (b + from) * BEAT, (b + to) * BEAT));
+    // -24 dB on the beat, half-way back a little after the sixteenth, almost free on the off-beat.
+    for (const r of left(0.02, 0.08)) {
+      expect(r).toBeGreaterThan(0.06);
+      expect(r).toBeLessThan(0.09);
+    }
+    for (const r of left(0.3, 0.4)) {
+      expect(r).toBeGreaterThan(0.35);
+      expect(r).toBeLessThan(0.7);
+    }
+    for (const r of left(0.5, 0.55)) expect(r).toBeGreaterThan(0.8);
+    // The last sixteenth of every beat is untouched, and so is everything when the knob is at zero.
+    for (const b of [4, 5, 6, 7]) {
+      for (let i = b * BEAT + 0.75 * BEAT; i < (b + 1) * BEAT; i += 97) expect(ducked[i]).toBeCloseTo(plain[i], 6);
+    }
+    expect(Array.from(pad((s) => (s.params['chord.duck'] = 0)))).toEqual(Array.from(plain));
+  });
+
+  it('ducks only the channel whose knob is up: the kick under the pad plays on', () => {
+    const kick = (s: Song) => drum(s, 'drumA', 0, 0, [0, 4, 8, 12]);
+    const alone = pad((s) => {
+      kick(s);
+      s.params['chord.mute'] = 1;
+    });
+    const both = pad((s) => {
+      kick(s);
+      s.params['chord.duck'] = 1;
+    });
+    // While the pad is ducked to silence, what is left is the kick alone. (From 8 ms after the beat:
+    // the 5 ms the duck takes to come down, and the limiter's look-ahead on the way out.)
+    for (const b of [4, 5, 6, 7]) {
+      for (let i = b * BEAT + 400; i < b * BEAT + 640; i += 7) expect(both[i]).toBeCloseTo(alone[i], 3);
+    }
+    // And the pad is back between the kicks.
+    expect(rms(both, 4.8 * BEAT, 4.95 * BEAT)).toBeGreaterThan(rms(alone, 4.8 * BEAT, 4.95 * BEAT) * 1.5);
+  });
+});

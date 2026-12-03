@@ -45,6 +45,7 @@ export type DistParamId = 'dist.amount' | 'dist.shape';
 export type CompParamId = 'comp.target' | 'comp.ratio' | 'comp.threshold';
 export type PcfParamId = 'pcf.target' | 'pcf.mode' | 'pcf.freq' | 'pcf.q' | 'pcf.amount' | 'pcf.decay';
 export type MasterParamId = 'master.level';
+export type DuckParamId = 'duck.source' | 'duck.amount' | 'duck.release' | 'duck.shape';
 
 export type ParamId =
   | BassParamId
@@ -56,6 +57,7 @@ export type ParamId =
   | DistParamId
   | CompParamId
   | PcfParamId
+  | DuckParamId
   | MasterParamId;
 
 export type ParamKind = 'knob' | 'switch' | 'select';
@@ -78,6 +80,11 @@ export const COMP_TARGETS = ['off', 'master', ...DEVICE_IDS] as const;
 /** `pcf.target` options. Index 0 = off, 1.. = DEVICE_IDS order. */
 export const PCF_TARGETS = ['off', ...DEVICE_IDS] as const;
 export const PCF_MODES = ['lp', 'bp'] as const;
+/**
+ * `duck.source` options: what sets off the duck of every channel that has its Duck knob up.
+ * 'beat' = every quarter note of the transport; a drum machine = every hit of its bass drum.
+ */
+export const DUCK_SOURCES = ['beat', 'drumA', 'drumB'] as const;
 export const BASS_WAVES = ['saw', 'square'] as const;
 /** `chord.ratio` options: CHORD_RATIOS as text. */
 export const CHORD_RATIO_OPTIONS = CHORD_RATIOS.map(String);
@@ -102,6 +109,7 @@ const LABELS: Record<string, string> = {
   dist: 'Dist',
   mute: 'Mute',
   solo: 'Solo',
+  duck: 'Duck',
   tone: 'Tone',
   snappy: 'Snappy',
   attack: 'Attack',
@@ -111,6 +119,7 @@ const LABELS: Record<string, string> = {
   amount: 'Amount',
   shape: 'Shape',
   target: 'Target',
+  source: 'Trigger',
   ratio: 'Ratio',
   threshold: 'Thresh',
   mode: 'Mode',
@@ -134,6 +143,7 @@ const KNOB_DEFAULTS: Record<string, number> = {
   pan: 0.5,
   delaySend: 0,
   reverbSend: 0,
+  duck: 0,
   tone: 0.5,
   snappy: 0.5,
   attack: 0.5,
@@ -192,6 +202,9 @@ function buildParams(): ParamSpec[] {
     add(`${d}.dist`, 'switch', 0);
     add(`${d}.mute`, 'switch', 0);
     add(`${d}.solo`, 'switch', 0);
+    // How far the channel dips on every beat (a fake side chain). 0 = not at all, so songs from
+    // before the knob existed sound the same.
+    knob(`${d}.duck`);
   }
 
   add('delay.steps', 'select', 2, { options: DELAY_STEP_OPTIONS });
@@ -218,6 +231,16 @@ function buildParams(): ParamSpec[] {
   knob('pcf.q', 0.5);
   knob('pcf.amount', 0.6);
   knob('pcf.decay', 0.4);
+
+  // The beat first: it is what a song from before the choice existed was made with.
+  add('duck.source', 'select', 0, { options: DUCK_SOURCES });
+  // How much of every channel's Duck knob is used: all of it by default, so nothing changes until
+  // it is turned down; at 0 nothing ducks.
+  knob('duck.amount', 1);
+  // How long the duck takes to come back up, as a part of the beat (centre: 0.7 of a beat), and the
+  // curve it comes back along (centre: a smoothstep). The centres are how it worked before the knobs.
+  knob('duck.release', 0.5);
+  knob('duck.shape', 0.5, { bipolar: true });
 
   knob('master.level', 0.75);
 

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHANNEL_PARAMS,
+  DEVICE_IDS,
+  DRUM_IDS,
+  DUCK_SOURCES,
   KIT_A_VOICES,
   KIT_B_VOICES,
   MAX_STEPS,
@@ -31,12 +35,46 @@ describe('param registry', () => {
     for (const id of [
       'bass1.cutoff', 'bass2.wave', 'drumA.bd.decay', 'drumA.cb.level', 'drumB.bd.attack',
       'drumB.rd.tune', 'drumA.accent', 'bass1.level', 'drumB.mute', 'bass2.solo', 'delay.steps', 'dist.shape',
-      'comp.target', 'pcf.mode', 'master.level',
+      'comp.target', 'pcf.mode', 'master.level', 'bass1.duck', 'drumB.duck', 'chord.duck',
     ]) {
       expect(isParamId(id), id).toBe(true);
     }
     expect(isParamId('drumA.cr.level')).toBe(false);
     expect(isParamId('drumB.cb.level')).toBe(false);
+  });
+
+  it('gives every device the whole channel strip, with the beat duck off', () => {
+    expect(CHANNEL_PARAMS).toEqual(['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute', 'solo', 'duck']);
+    for (const d of DEVICE_IDS) {
+      for (const name of CHANNEL_PARAMS) expect(isParamId(`${d}.${name}`), `${d}.${name}`).toBe(true);
+      const duck = PARAMS[paramIndex(`${d}.duck`)];
+      expect(duck).toMatchObject({ kind: 'knob', def: 0, label: 'Duck' });
+      expect(defaultParams()[`${d}.duck`]).toBe(0);
+    }
+    expect(isParamId('pcf.duck')).toBe(false);
+    expect(isParamId('master.duck')).toBe(false);
+    expect(clampParam('bass1.duck', 1.5)).toBe(1);
+    expect(clampParam('bass1.duck', NaN)).toBe(0);
+  });
+
+  it('lets the duck be set off by the beat or by the bass drum of either drum machine', () => {
+    expect(DUCK_SOURCES).toEqual(['beat', 'drumA', 'drumB']);
+    // After the beat come the drum machines in their own order: the engine counts on it.
+    expect(DUCK_SOURCES.slice(1)).toEqual([...DRUM_IDS]);
+    expect(KIT_A_VOICES[0]).toBe('bd');
+    expect(KIT_B_VOICES[0]).toBe('bd');
+    const spec = PARAMS[paramIndex('duck.source')];
+    expect(spec).toMatchObject({ kind: 'select', def: 0, label: 'Trigger' });
+    expect(spec.options).toEqual(DUCK_SOURCES);
+    expect(defaultParams()['duck.source']).toBe(0);
+    expect(clampParam('duck.source', 1.4)).toBe(1);
+    expect(clampParam('duck.source', 7)).toBe(2);
+    expect(clampParam('duck.source', -1)).toBe(0);
+    // Its release and shape: knobs whose centres are how it worked before they existed.
+    expect(PARAMS[paramIndex('duck.release')]).toMatchObject({ kind: 'knob', def: 0.5, label: 'Release' });
+    // And Amount, which scales every channel's Duck knob: all of it by default.
+    expect(PARAMS[paramIndex('duck.amount')]).toMatchObject({ kind: 'knob', def: 1, label: 'Amount' });
+    expect(PARAMS[paramIndex('duck.shape')]).toMatchObject({ kind: 'knob', def: 0.5, label: 'Shape', bipolar: true });
   });
 
   it('clamps and rounds', () => {

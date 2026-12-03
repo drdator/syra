@@ -6,7 +6,8 @@
  */
 import { CHORD_COUNT, DEFAULT_CHORD } from '../../model/chords';
 import { CHORD_BASE_NOTE, KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type TrackId } from '../../model/ids';
-import { PARAMS, PARAM_COUNT, isParamId, paramIndex } from '../../model/params';
+import { expandRamps } from '../../model/automation';
+import { PARAMS, PARAM_COUNT, PARAM_IDS, isParamId, paramIndex } from '../../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent } from '../../model/types';
 import { BASS_BASE_NOTE } from '../../model/ids';
 
@@ -172,7 +173,8 @@ export class SongState {
 
   /**
    * Replace the automation list. Events with unknown params or non-finite times/values are
-   * dropped; values are clamped; the list is (stably) sorted by t in case the caller did not.
+   * dropped; values are clamped; the list is (stably) sorted by t in case the caller did not;
+   * knobs' ramps are cut into held values (expandRamps).
    * Allocates: call from message handling, never from process().
    */
   setAutomation(events: AutomationEvent[] | unknown): void {
@@ -190,6 +192,11 @@ export class SongState {
       clean.push({ t, p, v: clampParamIndex(p, v) });
     }
     clean.sort((a, b) => a.t - b.t);
+    // Knobs glide from point to point: played as values RAMP_RESOLUTION steps apart (the
+    // synth's own smoothing irons out the stairs).
+    const expanded = expandRamps(clean.map((e) => ({ t: e.t, p: PARAM_IDS[e.p], v: e.v })));
+    clean.length = 0;
+    for (const e of expanded) clean.push({ t: e.t, p: paramIndex(e.p), v: e.v });
     const n = clean.length;
     this.autoCount = n;
     this.autoT = new Float64Array(n);

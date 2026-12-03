@@ -112,7 +112,7 @@ describe('the chord track among the others', () => {
   it('has the channel strip of a device and seven knobs of its own', () => {
     const ids = PARAMS.map((p) => p.id as string).filter((id) => id.startsWith('chord.'));
     expect(ids.sort()).toEqual(
-      ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'level', 'pan', 'mute', 'solo', 'dist', 'delaySend', 'reverbSend'].map((n) => `chord.${n}`).sort(),
+      ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'level', 'pan', 'mute', 'solo', 'dist', 'delaySend', 'reverbSend', 'duck'].map((n) => `chord.${n}`).sort(),
     );
     for (const id of ids) {
       const bass = PARAMS.find((p) => p.id === id.replace('chord.', 'bass1.'));

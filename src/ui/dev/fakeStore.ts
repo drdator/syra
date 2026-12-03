@@ -337,6 +337,21 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       if (!state.transport.playing) actions.setParam(id, v);
       else setState('queued', id, v === state.live[id] ? undefined : v);
     },
+    exclusiveSwitch: (id, queue = false) => {
+      const [device, name] = id.split('.');
+      if (!(DEVICE_IDS as readonly string[]).includes(device) || (name !== 'mute' && name !== 'solo')) return;
+      const waiting = queue && state.transport.playing;
+      const turnOn = Math.round(waiting ? (state.queued[id] ?? state.live[id]) : state.live[id]) !== 1;
+      snapshot();
+      gestureDepth++; // one undo step for all of them
+      for (const d of DEVICE_IDS) {
+        const p = `${d}.${name}` as ParamId;
+        const v = turnOn && p === id ? 1 : 0;
+        if (waiting) actions.queueParam(p, v);
+        else if (state.live[p] !== v || state.queued[p] !== undefined) actions.setParam(p, v);
+      }
+      gestureDepth--;
+    },
     resetParam: (id) => actions.setParam(id, paramSpec(id).def),
     beginGesture: () => {
       gestureDepth++;
@@ -344,6 +359,24 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     },
     endGesture: () => {
       gestureDepth = Math.max(0, gestureDepth - 1);
+    },
+    setAutomationCurve: (id, points) => {
+      if (gestureDepth === 0) snapshot();
+      const end = state.song.arrangement.length * STEPS_PER_BAR;
+      const mine = points
+        .filter((pt) => Number.isFinite(pt.t) && pt.t >= 0 && pt.t < end)
+        .map((pt) => ({ t: pt.t, p: id, v: clampParam(id, pt.v) }));
+      batch(() => {
+        const zero = mine.filter((e) => e.t === 0).pop();
+        if (mine.length > 0 && !zero) mine.unshift({ t: 0, p: id, v: state.song.params[id] });
+        if (zero) {
+          setState('song', 'params', id, zero.v);
+          setState('live', id, zero.v);
+        }
+        const rest = state.song.automation.filter((e) => e.p !== id);
+        setState('song', 'automation', [...rest, ...mine].sort((a, b) => a.t - b.t));
+        setState('automated', id, mine.length > 0 ? true : undefined!);
+      });
     },
     clearAutomation: (id) => {
       snapshot();

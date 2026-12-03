@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { STEPS_PER_BAR, TRACK_IDS } from './ids';
 import { normalizeSong, songProblems } from './serialize';
 import { DEMO_SONGS, createDemoSong } from './demo';
-import { bar, bassLine, buildDemo, drumBeat, heldChord, pcfTriggers, ramp, set, wobble, type DemoSpec } from './demos/build';
+import { bar, bassLine, buildDemo, demoAutomation, drumBeat, heldChord, pcfTriggers, ramp, set, wobble, type DemoSpec } from './demos/build';
+import type { ParamId } from './params';
 import { isPatternEmpty } from './ops';
 import { valueAt } from './automation';
 import { PARAMS } from './params';
@@ -78,7 +79,7 @@ describe('demo songs', () => {
       it('moves its knobs over time, and has the inserts and sends in use', () => {
         const automated = new Set(song.automation.map((e) => e.p));
         expect(automated.size).toBeGreaterThanOrEqual(3);
-        expect(song.automation.length).toBeGreaterThan(30);
+        expect(song.automation.length).toBeGreaterThan(15);
         expect(song.params['pcf.target']).toBeGreaterThan(0);
         expect(song.params['comp.target']).toBeGreaterThan(0);
         const sends = (name: string) => ['bass1', 'bass2', 'drumA', 'drumB', 'chord'].reduce((a, dev) => a + song.params[`${dev}.${name}` as keyof typeof song.params], 0);
@@ -129,11 +130,14 @@ describe('writing a demo', () => {
     expect(s.selected.chord).toBe(1);
     expect(s.patterns.bass1[0].steps[8]).toEqual({ note: 7, oct: 0, gate: true, accent: true, slide: true });
     expect(isPatternEmpty(s.patterns.bass1[1])).toBe(true);
-    // Automation is put in order and anchored at the start with each knob's own value.
+    // Automation is put in order and anchored at the start with each knob's own value; a set
+    // is a jump, so it gets the value it arrives with at the same time.
     expect(s.automation).toEqual([
       { t: 0, p: 'bass1.cutoff', v: 0.5 },
       { t: 0, p: 'bass1.reso', v: s.params['bass1.reso'] },
+      { t: 4, p: 'bass1.reso', v: s.params['bass1.reso'] },
       { t: 4, p: 'bass1.reso', v: 0.2 },
+      { t: 16, p: 'bass1.cutoff', v: 0.5 },
       { t: 16, p: 'bass1.cutoff', v: 0.8 },
     ]);
   });
@@ -167,13 +171,32 @@ describe('writing a demo', () => {
     expect(most.steps[15].gate).toBe(false);
   });
 
-  it('ramp, wobble and set write automation events', () => {
+  it('ramp, wobble and set write automation points', () => {
     expect(bar(3)).toBe(48);
-    expect(set('bass1.cutoff', 5, 0.12345)).toEqual({ t: 5, p: 'bass1.cutoff', v: 0.123 });
-    expect(ramp('bass1.cutoff', 0, 16, 0, 1, 4).map((e) => [e.t, e.v])).toEqual([[4, 0.25], [8, 0.5], [12, 0.75], [16, 1]]);
+    expect(set('bass1.cutoff', 5, 0.12345)).toEqual({ t: 5, p: 'bass1.cutoff', v: 0.123, jump: true });
+    expect(ramp('bass1.cutoff', 0, 16, 0, 1).map((e) => [e.t, e.v, !!e.jump])).toEqual([[0, 0, true], [16, 1, false]]);
     const w = wobble('bass1.cutoff', 0, 16, 0.5, 0.1, 16, 4);
-    expect(w.map((e) => e.t)).toEqual([4, 8, 12]);
-    expect(w.map((e) => e.v)).toEqual([0.6, 0.5, 0.4]);
+    expect(w.map((e) => e.t)).toEqual([0, 4, 8, 12, 16]);
+    expect(w.map((e) => e.v)).toEqual([0.5, 0.6, 0.5, 0.4, 0.5]);
+  });
+
+  it('demoAutomation: jumps get the value they arrive with, ramps glide, straight lines lose their middle', () => {
+    const params = { 'bass1.cutoff': 0.2, 'bass1.wave': 0 } as Record<ParamId, number>;
+    const out = demoAutomation(
+      [
+        ...ramp('bass1.cutoff', 32, 64, 0.4, 0.8), // jump to 0.4 at 32, then glide
+        set('bass1.cutoff', 16, 0.3), // jump at 16 (given out of order)
+        { t: 48, p: 'bass1.cutoff', v: 0.6 }, // on the line: left out
+        set('bass1.cutoff', 80, 0.8), // already there: nothing
+        set('bass1.wave', 8, 1), // a switch just changes
+      ],
+      params,
+    );
+    const pts = (p: ParamId) => out.filter((e) => e.p === p).map((e) => [e.t, e.v]);
+    expect(pts('bass1.cutoff')).toEqual([[0, 0.2], [16, 0.2], [16, 0.3], [32, 0.3], [32, 0.4], [64, 0.8]]);
+    expect(pts('bass1.wave')).toEqual([[0, 0], [8, 1]]);
+    // set at t = 0 sets where the song starts.
+    expect(demoAutomation([set('bass1.cutoff', 0, 0.5), set('bass1.cutoff', 4, 0.1)], params).map((e) => [e.t, e.v])).toEqual([[0, 0.5], [4, 0.5], [4, 0.1]]);
   });
 });
 

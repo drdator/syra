@@ -2,6 +2,7 @@ import { For, Show } from 'solid-js';
 import { paramSpec, type ParamId } from '../../model/params';
 import { useStore } from '../ctx';
 import { formatParam, paramName } from '../format';
+import { followParam } from '../laneFocus';
 import { openParamMenu } from './paramMenu';
 
 /**
@@ -13,8 +14,20 @@ import { openParamMenu } from './paramMenu';
  *
  * With `queue`, a Shift-click while playing does not switch at once: the change waits until the
  * instrument's pattern ends, and the lamp blinks until then. A second Shift-click takes it back.
+ *
+ * With `exclusive` (Mute and Solo), an Option-click (Alt) works the same switch of every instrument
+ * at once, as in Logic Pro: on a switch that is off it turns this one on and all the others off; on
+ * one that is on it turns them all off. With Shift as well, those changes wait like a Shift-click.
+ * On the other switches an Alt-click clears recorded automation, as it does on a knob.
  */
-export function ParamToggle(props: { id: ParamId; label?: string; names?: [string, string]; title?: string; queue?: boolean }) {
+export function ParamToggle(props: {
+  id: ParamId;
+  label?: string;
+  names?: [string, string];
+  title?: string;
+  queue?: boolean;
+  exclusive?: boolean;
+}) {
   const { state, actions } = useStore();
   const spec = paramSpec(props.id);
   const value = () => Math.round(state.live[props.id] ?? spec.def);
@@ -37,9 +50,15 @@ export function ParamToggle(props: { id: ParamId; label?: string; names?: [strin
       title={
         `${props.title ?? paramName(props.id)} (${isChoice ? names()[value()] : formatParam(props.id, value()).toLowerCase()}` +
         `${queued() !== undefined ? `, turns ${formatParam(props.id, queued()!).toLowerCase()} when the pattern ends` : ''})` +
-        `${props.queue ? '\nShift-click to switch when the pattern ends' : ''}`
+        `${props.queue ? '\nShift-click to switch when the pattern ends' : ''}` +
+        `${props.exclusive ? `\nOption-click (Alt) for this one only; on a lit one, to turn them all off` : ''}`
       }
       onClick={(e) => {
+        followParam(props.id);
+        if (e.altKey && props.exclusive) {
+          actions.exclusiveSwitch(props.id, e.shiftKey && !!props.queue);
+          return;
+        }
         if (e.altKey) {
           if (state.automated[props.id]) actions.clearAutomation(props.id);
           return;
@@ -99,7 +118,10 @@ export function ParamSelect(props: { id: ParamId; label?: string; optionLabels?:
           data-param={props.id}
           aria-label={paramName(props.id)}
           value={String(value())}
-          onChange={(e) => actions.setParam(props.id, Number(e.currentTarget.value))}
+          onChange={(e) => {
+            followParam(props.id);
+            actions.setParam(props.id, Number(e.currentTarget.value));
+          }}
           onContextMenu={(e) => openParamMenu(props.id, e)}
         >
           <For each={spec.options}>

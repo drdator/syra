@@ -1,7 +1,7 @@
 /**
  * Share-link codec: a whole song in a URL fragment.
  *
- * Format "2": '2' + base64url(deflate-raw(JSON(compact))). The compact form (see `Compact`)
+ * Format "3": '3' + base64url(deflate-raw(JSON(compact))). The compact form (see `Compact`)
  * stores only what differs from an empty song:
  *   - params at their default value are omitted;
  *   - empty patterns are omitted; bass and chord steps are packed into one integer each, drum
@@ -13,8 +13,9 @@
  * Decoding always goes through normalizeSong, so a hostile link can at worst produce a valid,
  * odd song; anything unreadable is rejected with a SongFormatError.
  *
- * Format "1" is the same container holding a version 1 song (see SONG_VERSION); such links still
- * open, and normalizeSong brings their values up to date.
+ * Formats "1" and "2" are the same container holding a version 1 or 2 song (see SONG_VERSION);
+ * such links still open, and normalizeSong brings them up to date (their automation held its
+ * values; it now glides, so it is converted).
  *
  * Links made before the chord track existed list five tracks where there are now six: a track a
  * link does not mention gets what an empty song has.
@@ -36,7 +37,7 @@ import {
 import { SongFormatError, normalizeSong } from './serialize';
 import { isPatternEmpty } from './ops';
 
-export const SHARE_FORMAT = '2';
+export const SHARE_FORMAT = '3';
 /** Refuse links whose decompressed payload is larger than this (zip-bomb guard). */
 const MAX_INFLATED_BYTES = 4 * 1024 * 1024;
 /** Refuse absurdly long links before doing any work. */
@@ -334,7 +335,7 @@ export async function decodeShare(text: string): Promise<Song> {
   let s = text.trim().replace(/^#/, '').replace(/^s=/, '');
   if (!s) throw new SongFormatError('Share link is empty.');
   if (s.length > MAX_ENCODED_CHARS) throw new SongFormatError('Share link is too large.');
-  const version = s[0] === SHARE_FORMAT ? SONG_VERSION : s[0] === '1' ? 1 : 0;
+  const version = s[0] === SHARE_FORMAT ? SONG_VERSION : s[0] === '2' ? 2 : s[0] === '1' ? 1 : 0;
   if (!version) {
     throw new SongFormatError('Share link uses an unknown format (made with a newer version?).');
   }

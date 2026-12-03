@@ -6,6 +6,7 @@
 import { CHORD_TYPES } from '../chords';
 import { createEmptySong, emptyBassPattern, emptyChordPattern, emptyDrumPattern, emptyPcfPattern } from '../factory';
 import { KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, STEPS_PER_BAR, TRACK_IDS, type DrumId, type TrackId } from '../ids';
+import { isRamped, simplifyPoints } from '../automation';
 import type { ParamId } from '../params';
 import { normalizeSong } from '../serialize';
 import type { AutomationEvent, BassPattern, BassStep, ChordPattern, ChordStep, DrumHit, DrumPattern, PcfPattern, Song } from '../types';
@@ -99,20 +100,53 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 /** The step a bar starts on. */
 export const bar = (b: number) => b * STEPS_PER_BAR;
 
-/** `p` jumps to `v` at step `t`. */
-export const set = (p: ParamId, t: number, v: number): AutomationEvent => ({ t, p, v: r3(v) });
+/** A demo's automation point; `jump` = the value changes at once there (see buildDemo). */
+export type DemoEvent = AutomationEvent & { jump?: true };
 
-/** Linear ramp of `p` from `v0` at t0 to `v1` at t1, an event every `every` steps (t0 excluded). */
-export function ramp(p: ParamId, t0: number, t1: number, v0: number, v1: number, every = 4): AutomationEvent[] {
-  const out: AutomationEvent[] = [];
-  for (let t = t0 + every; t <= t1; t += every) out.push({ t, p, v: r3(v0 + ((v1 - v0) * (t - t0)) / (t1 - t0)) });
+/** `p` jumps to `v` at step `t`, and holds it until its next point. */
+export const set = (p: ParamId, t: number, v: number): DemoEvent => ({ t, p, v: r3(v), jump: true });
+
+/** `p` jumps to `v0` at t0 and glides in a straight line to `v1` at t1. */
+export function ramp(p: ParamId, t0: number, t1: number, v0: number, v1: number): DemoEvent[] {
+  return [set(p, t0, v0), { t: t1, p, v: r3(v1) }];
+}
+
+/**
+ * `p` swinging around `centre` by `depth` with a period of `period` steps, from t0 up to t1: from
+ * `centre` at t0, through a point every `every` steps, back to `centre` at t1.
+ */
+export function wobble(p: ParamId, t0: number, t1: number, centre: number, depth: number, period: number, every = 2): DemoEvent[] {
+  const out: DemoEvent[] = [set(p, t0, centre)];
+  for (let t = t0 + every; t < t1; t += every) out.push({ t, p, v: r3(centre + depth * Math.sin((2 * Math.PI * (t - t0)) / period)) });
+  out.push({ t: t1, p, v: r3(centre) });
   return out;
 }
 
-/** `p` swinging around `centre` by `depth` with a period of `period` steps, from t0 up to t1. */
-export function wobble(p: ParamId, t0: number, t1: number, centre: number, depth: number, period: number, every = 2): AutomationEvent[] {
+/**
+ * Song automation from demo points: a knob glides from point to point, so a jump gets a point
+ * just before it, at the same time, with the value it arrives with. Points on a straight line
+ * are left out.
+ */
+export function demoAutomation(points: readonly DemoEvent[], params: Record<ParamId, number>): AutomationEvent[] {
+  const sorted = points.map((e, i) => ({ e, i })).sort((a, b) => a.e.t - b.e.t || a.i - b.i).map((x) => x.e);
+  const byParam = new Map<ParamId, AutomationEvent[]>();
+  for (const e of sorted) {
+    let l = byParam.get(e.p);
+    if (!l) byParam.set(e.p, (l = [{ t: 0, p: e.p, v: params[e.p] }]));
+    const prev = l[l.length - 1];
+    if (e.t === 0) {
+      l[0] = { t: 0, p: e.p, v: e.v };
+      continue;
+    }
+    if (e.jump && isRamped(e.p)) {
+      // The value it arrives with: where the curve so far is at e.t (it holds after its last point).
+      if (prev.v === e.v) continue;
+      if (prev.t !== e.t) l.push({ t: e.t, p: e.p, v: prev.v });
+    }
+    l.push({ t: e.t, p: e.p, v: e.v });
+  }
   const out: AutomationEvent[] = [];
-  for (let t = t0 + every; t < t1; t += every) out.push({ t, p, v: r3(centre + depth * Math.sin((2 * Math.PI * (t - t0)) / period)) });
+  for (const l of byParam.values()) out.push(...simplifyPoints(l, 1e-6));
   return out;
 }
 
@@ -137,8 +171,8 @@ export interface DemoSpec {
   arrangement: Record<TrackId, string>;
   /** What pattern mode plays (pattern numbers as above): the song's full groove. */
   selected: Record<TrackId, number>;
-  /** Automation events in any order; times in steps (see `bar`). */
-  automation?: AutomationEvent[];
+  /** Automation points in any order; times in steps (see `bar`). */
+  automation?: DemoEvent[];
 }
 
 export function buildDemo(spec: DemoSpec): Song {
@@ -176,7 +210,7 @@ export function buildDemo(spec: DemoSpec): Song {
 
   const end = bar(length);
   for (const e of spec.automation ?? []) if (!(e.t >= 0 && e.t < end)) throw new Error(`${spec.name}: automation of ${e.p} at step ${e.t} is outside the song`);
-  song.automation = (spec.automation ?? []).slice();
+  song.automation = demoAutomation(spec.automation ?? [], song.params);
   // Canonical ordering, the t = 0 anchors, and a final validity guarantee.
   return normalizeSong(song);
 }

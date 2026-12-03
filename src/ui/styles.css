@@ -866,7 +866,7 @@ span.audio-chip {
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px 16px;
+  gap: 12px 8px;
   padding: 4px 14px 12px;
 }
 
@@ -874,11 +874,17 @@ span.audio-chip {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 10px 3px;
+  gap: 10px 2px;
 }
 
 .ctl-group.mix .meter {
   margin-right: 4px;
+}
+
+/* Five knobs and three switches: kept narrow enough for a bass panel to hold its sound controls
+   and its mixer on one line in a 1440 px window. */
+.ctl-group.mix .knob-sm {
+  width: 36px;
 }
 
 .ctl-rule {
@@ -1093,7 +1099,7 @@ span.audio-chip {
 }
 
 .mix-switches .tgl {
-  min-width: 58px;
+  min-width: 56px;
   height: 20px;
 }
 
@@ -1785,7 +1791,8 @@ span.audio-chip {
   margin-left: 4px;
 }
 
-.unit-comp {
+.unit-comp,
+.unit-duck {
   flex-grow: 0;
 }
 
@@ -2098,6 +2105,208 @@ span.audio-chip {
   background: var(--ink);
   opacity: 0.35;
   pointer-events: none;
+}
+
+/* --- automation lane --- */
+
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+/* Stays at the left edge while the bars scroll. */
+.lane-head {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(100%, 92vw);
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+/* In the label column, like the "Bar" label above the tracks: the menu starts where the bars do. */
+.lane-title {
+  margin-right: -10px;
+  color: var(--ink-3);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.lane-pick {
+  position: relative;
+  display: block;
+}
+
+/* The same arrow as the other menus, clear of the right edge. */
+.lane-pick::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  right: 9px;
+  width: 6px;
+  height: 4px;
+  background: var(--ink-3);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+
+.lane-pick select {
+  width: 200px;
+  height: 24px;
+  padding: 0 24px 0 9px;
+  appearance: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--well);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lane-now {
+  min-width: 52px;
+  color: var(--cool);
+  font-variant-numeric: tabular-nums;
+}
+
+.lane-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lane-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.lane-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 96px;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.lane-area {
+  position: relative;
+  flex: none;
+  width: calc(var(--bars) * var(--bar-w));
+  height: 96px;
+  border-radius: 3px;
+  background-color: var(--cell-alt);
+  background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px var(--bar-w));
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.lane-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.lane-line {
+  fill: none;
+  stroke: var(--cool);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.lane-fill {
+  fill: var(--cool);
+  opacity: 0.12;
+}
+
+.lane-area.empty .lane-line {
+  stroke-dasharray: 3 4;
+  opacity: 0.6;
+}
+
+.lane-area.empty .lane-fill {
+  opacity: 0.05;
+}
+
+.lane-pt {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  padding: 0;
+  border: 1.5px solid var(--cool);
+  border-radius: 50%;
+  background: var(--well);
+  cursor: grab;
+}
+
+.lane-pt.anchor {
+  margin-left: 0;
+  border-radius: 2px;
+}
+
+.lane-pt:hover,
+.lane-pt:focus-visible {
+  background: var(--cool);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+.lane-pt.ghost {
+  opacity: 0.6;
+}
+
+.lane-pt.selected {
+  border-color: var(--ink);
+  background: var(--cool);
+}
+
+.lane-area:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* The selection box while dragging over empty space. */
+.lane-box {
+  position: absolute;
+  z-index: 2;
+  border: 1px solid var(--cool);
+  background: rgba(138, 180, 240, 0.12);
+  pointer-events: none;
+}
+
+.lane-sel {
+  color: var(--cool);
+}
+
+/* Many points (a recorded sweep): small, so the line shows through. */
+.lane-area.dense .lane-pt {
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-width: 1px;
+}
+
+.lane-area.dense .lane-pt.anchor {
+  margin-left: 0;
 }
 
 .arr-playhead.live {

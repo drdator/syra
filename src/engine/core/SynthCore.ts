@@ -19,7 +19,9 @@
  *
  * Signal flow per device (bass1, bass2, drumA, drumB, chord), each mono in its own scratch buffer:
  *   device -> Distortion (own instance, if <dev>.dist) -> PatternFilter (if pcf.target)
- *   -> Compressor mono (if comp.target) -> fader (level, mute, solo) -> equal-power pan -> master
+ *   -> Compressor mono (if comp.target) -> duck (if <dev>.duck, times duck.amount; set off by duck.source: the beat
+ *   or a kit's bass drum) -> fader (level, mute, solo)
+ *   -> equal-power pan -> master
  *   and two post-fader mono sends -> Delay and -> Reverb (each adds stereo wet to master).
  * Master: Compressor stereo (if comp.target = master) -> master level -> Limiter -> out.
  * Solo: while any device is soloed, the faders of the others close (so their sends do too).
@@ -45,6 +47,8 @@ import {
   BASS_IDS,
   DEVICE_IDS,
   DRUM_IDS,
+  KIT_A_VOICES,
+  KIT_B_VOICES,
   MAX_STEPS,
   MAX_TEMPO,
   MIN_TEMPO,
@@ -56,6 +60,7 @@ import {
 } from '../../model/ids';
 import { PARAMS, PARAM_COUNT, PARAM_IDS, isParamId, paramIndex, type ParamId } from '../../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song } from '../../model/types';
+import { Ducker, duckDepthFor } from './Ducker';
 import { InsertSlot } from './InsertSlot';
 import { PositionQueue } from './PositionQueue';
 import {
@@ -64,6 +69,8 @@ import {
   R_CH_LEVEL,
   R_CH_MUTE,
   R_CH_PAN,
+  R_CH_DUCK,
+  R_DUCK,
   R_CH_RSEND,
   R_CH_SEND,
   R_CH_SOLO,
@@ -117,6 +124,10 @@ const CHORD_AUDITION_STEPS = 2;
 /** Automation time tolerance in steps. */
 const T_EPS = 1e-9;
 /** Gain smoothing time constant. */
+/** Where the bass drum sits among the voices of each kit: its hits can set off the duck. */
+const BD_VOICE = [(KIT_A_VOICES as readonly string[]).indexOf('bd'), (KIT_B_VOICES as readonly string[]).indexOf('bd')];
+/** duck.source = 0; 1 and 2 are the kits. */
+const DUCK_ON_BEAT = 0;
 const GAIN_SMOOTH_SECONDS = 0.003;
 /**
  * A queued param change is applied this long before the step it waits for: five time constants,
@@ -217,6 +228,17 @@ export class SynthCore {
   private readonly sTgt = new Float64Array(DEVICE_COUNT);
   private readonly rsCur = new Float64Array(DEVICE_COUNT);
   private readonly rsTgt = new Float64Array(DEVICE_COUNT);
+  /** Duck depth per device (duckDepthFor of its knob), smoothed like the gains. */
+  /** Each channel's Duck knob, and the ducker's Amount that scales all of them. */
+  private readonly dkKnob = new Float64Array(DEVICE_COUNT);
+  private duckAmount = 1;
+  private readonly dkCur = new Float64Array(DEVICE_COUNT);
+  private readonly dkTgt = new Float64Array(DEVICE_COUNT);
+  /** The duck envelope every ducked channel follows, and its values for the range being rendered. */
+  private readonly ducker: Ducker;
+  /** What sets the envelope off: DUCK_ON_BEAT, or 1 + the index of the kit whose bass drum does. */
+  private duckSource = DUCK_ON_BEAT;
+  private readonly duckBuf = new Float32Array(BLOCK);
   private mCur = 0;
   private mTgt = 0;
   private readonly smooth: number;
@@ -250,6 +272,7 @@ export class SynthCore {
     this.clock = new StepClock(sampleRate, this.tempo);
     this.devBuf = DEVICE_IDS.map(() => new Float32Array(BLOCK));
     this.smooth = smoothCoef(GAIN_SMOOTH_SECONDS, sampleRate);
+    this.ducker = new Ducker(sampleRate);
     this.queueLead = Math.max(1, Math.round(QUEUE_LEAD_SECONDS * sampleRate));
     const ramp = Math.max(1, Math.round(INSERT_RAMP_SECONDS * sampleRate));
     this.distSlots = DEVICE_IDS.map(() => new InsertSlot(ramp));
@@ -404,6 +427,8 @@ export class SynthCore {
     if (k !== 0 && k !== 1) return;
     if (!Number.isInteger(voiceIndex) || voiceIndex < 0 || voiceIndex >= KIT_VOICE_COUNT[k]) return;
     this.kits[k].trigger(voiceIndex, accent === true);
+    // A bass drum played by hand ducks like one from the pattern.
+    if (voiceIndex === BD_VOICE[k] && this.duckSource === k + 1) this.ducker.trigger(4 * this.clock.stepSamples);
   }
 
   /** Play a note about one step long on a bass voice, independent of the transport. */
@@ -433,6 +458,7 @@ export class SynthCore {
       this.prCur[d] = this.prTgt[d];
       this.sCur[d] = this.sTgt[d];
       this.rsCur[d] = this.rsTgt[d];
+      this.dkCur[d] = this.dkTgt[d];
       if (this.distSlots[d].settle()) this.dists[d].reset();
     }
     this.mCur = this.mTgt;
@@ -575,6 +601,10 @@ export class SynthCore {
     this.mixR.fill(0, a, b);
     this.sendBuf.fill(0, a, b);
     this.revBuf.fill(0, a, b);
+    // The beat envelope moves on whether or not a channel listens to it.
+    let ducking = false;
+    for (let d = 0; d < DEVICE_COUNT; d++) if (this.dkCur[d] !== 0 || this.dkTgt[d] !== 0) ducking = true;
+    const ducked = ducking ? this.ducker.render(this.duckBuf, a, b) : (this.ducker.skip(b - a), false);
     for (let d = 0; d < DEVICE_COUNT; d++) {
       const buf = this.devBuf[d];
       if (d < 2) this.basses[d].process(buf, a, b);
@@ -583,6 +613,7 @@ export class SynthCore {
       this.insertMono(this.dists[d], this.distSlots[d], buf, a, b);
       if (this.pcfSlot.cur === d) this.insertMono(this.pcf, this.pcfSlot, buf, a, b);
       if (this.compSlot.cur === d) this.insertMono(this.comp, this.compSlot, buf, a, b);
+      if (this.dkCur[d] !== 0 || this.dkTgt[d] !== 0) this.duck(d, buf, a, b, ducked);
       this.mixChannel(d, buf, a, b);
     }
     this.delay.process(this.sendBuf, this.mixL, this.mixR, a, b);
@@ -683,6 +714,28 @@ export class SynthCore {
       } else if (pos > 0) pos--;
     }
     slot.pos = pos;
+  }
+
+  /**
+   * The beat duck of one device, in place: gain 1 - depth * envelope. It comes before the fader, so
+   * the sends duck with the channel while the tails of the effects ring on. `moving` = the
+   * envelope is not all zeros in this range.
+   */
+  private duck(d: number, buf: Float32Array, a: number, b: number, moving: boolean): void {
+    const env = this.duckBuf;
+    let k = this.dkCur[d];
+    const t = this.dkTgt[d];
+    if (k === t) {
+      if (moving) for (let j = a; j < b; j++) buf[j] *= 1 - k * env[j];
+      return;
+    }
+    const c = this.smooth;
+    for (let j = a; j < b; j++) {
+      k += (t - k) * c;
+      if (t - k < 1e-6 && k - t < 1e-6) k = t;
+      buf[j] *= 1 - k * env[j];
+    }
+    this.dkCur[d] = k;
   }
 
   /** Fader, pan and sends of one device into the master, delay-send and reverb-send buses. */
@@ -862,7 +915,12 @@ export class SynthCore {
         const h = hits[base + v * MAX_STEPS];
         if (h !== 0) this.kits[k].trigger(v, h === 2);
       }
+      // The duck, when it follows this kit's bass drum: on every hit of it, soft or accented,
+      // and whether or not the kit is heard (a muted kit still pumps the others).
+      if (this.duckSource === k + 1 && hits[base + BD_VOICE[k] * MAX_STEPS] !== 0) this.ducker.trigger(4 * this.clock.stepSamples);
     }
+    // The duck, when it follows the beat: every fourth step, whatever the patterns' lengths.
+    if (this.duckSource === DUCK_ON_BEAT && (s & 3) === 0) this.ducker.trigger(4 * this.clock.stepSamples);
     // Pattern filter envelope (fires whether or not the filter is in the signal path).
     const pp = this.active[T_PCF];
     if (pp >= 0 && song.pcfSteps[pp * MAX_STEPS + this.patternStep(T_PCF, pp, s, posInBar)] !== 0) this.pcf.trigger();
@@ -1083,6 +1141,20 @@ export class SynthCore {
         break;
       case R_CH_RSEND:
         this.rsTgt[dev] = v * v;
+        break;
+      case R_CH_DUCK:
+        this.dkKnob[dev] = v;
+        this.dkTgt[dev] = duckDepthFor(v * this.duckAmount);
+        break;
+      case R_DUCK:
+        if (r.name[i] === 'source') this.duckSource = v;
+        else if (r.name[i] === 'amount') {
+          // Turns every channel's Duck knob down by the same part (smoothed like the knobs).
+          this.duckAmount = v;
+          for (let d = 0; d < DEVICE_COUNT; d++) this.dkTgt[d] = duckDepthFor(this.dkKnob[d] * v);
+        }
+        else if (r.name[i] === 'release') this.ducker.setRelease(v);
+        else this.ducker.setShape(v);
         break;
       case R_CH_DIST:
         this.distSlots[dev].want = v >= 0.5 ? dev : -1;
