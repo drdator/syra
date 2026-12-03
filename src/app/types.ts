@@ -99,6 +99,17 @@ export interface Actions {
    * waiting change back, and so does setParam.
    */
   queueParam(id: ParamId, value: number): void;
+  /**
+   * A Mute or Solo switch (`<device>.mute`, `<device>.solo`) worked the way an Option-click works
+   * it in Logic Pro, across all instruments at once:
+   *  - the switch is off: turn it on, and the same switch off on every other instrument
+   *    (solo or mute this one only);
+   *  - the switch is on: turn that switch off on all instruments (clear every solo, or every mute).
+   * The whole thing is one undo step. With `queue` each change waits for the end of its own
+   * instrument's pattern, like queueParam, and the switch counts as on if it is heading there.
+   * Any other id is ignored.
+   */
+  exclusiveSwitch(id: ParamId, queue?: boolean): void;
   /** Back to the registry default. */
   resetParam(id: ParamId): void;
   /**
@@ -110,6 +121,15 @@ export interface Actions {
   endGesture(id: ParamId): void;
   /** Remove recorded automation for one param, or for all params when omitted. */
   clearAutomation(id?: ParamId): void;
+  /**
+   * Replace the automation of one param with these points (as the automation lane edits it).
+   * Times are in steps from the start of the song (points outside the song are dropped, and for
+   * equal times the last one wins); values are clamped like setParam. The point at t = 0 is the
+   * value the song starts with (song.params); without one, the song's start value is kept. No
+   * points at all removes the param's automation. Calls between beginGesture and endGesture of
+   * the same param are one undo step; others to the same param in quick succession merge too.
+   */
+  setAutomationCurve(id: ParamId, points: readonly { t: number; v: number }[]): void;
 
   // --- patterns -------------------------------------------------------------------------------
   /** Choose the pattern a track plays and edits. */

@@ -288,6 +288,7 @@ describe('chord params', () => {
     const sg = song(120);
     sg.automation = [
       { t: 0, p: 'chord.fm', v: 0.2 },
+      { t: 2.5, p: 'chord.fm', v: 0.2 }, // a jump: held until 2.5, then 0.8
       { t: 2.5, p: 'chord.fm', v: 0.8 },
     ];
     const s = setup(sg);
@@ -296,6 +297,7 @@ describe('chord params', () => {
     render(s, 4 * S, 128);
     expect(s.rig.log.find('chord', 'setParam').map((c) => [c.frame, ...c.args])).toEqual([
       [0, 'fm', 0.2],
+      [2.5 * S, 'fm', 0.2],
       [2.5 * S, 'fm', 0.8],
     ]);
   });

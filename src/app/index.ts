@@ -52,10 +52,15 @@ import {
   ensureAnchor,
   eventsBetween,
   insertEvent,
+  isRamped,
+  paramPoints,
   removeParam,
   removeRange,
+  replaceParamEvents,
   setAnchorValue,
+  simplifyPoints,
   truncateEvents,
+  valueAt,
 } from '../model/automation';
 import {
   clearPattern,
@@ -258,11 +263,15 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     return Math.round((lastPos.step + frac) * 1000) / 1000;
   }
 
-  /** Display: every automated param shows its value at song time t. */
+  /**
+   * Display: every automated param shows its value at song time t (on a ramp, the point on it),
+   * except a knob held while recording, which shows the hand.
+   */
   function chaseLive(t: number) {
     const values = chaseAt(rawEvents(), t);
+    const holding = recordingActive();
     batch(() => {
-      for (const [p, v] of values) setState('live', p, v);
+      for (const [p, v] of values) if (!(holding && gestures.has(p)) && state.live[p] !== v) setState('live', p, v);
     });
   }
 
@@ -286,7 +295,16 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     cancel(automationTimer);
     automationTimer = null;
     flushPendingRecords();
-    engine.setAutomation(clone(state.song.automation));
+    let events = clone(state.song.automation);
+    // A knob held while recording follows the hand: the old curve ahead of it would pull it back
+    // (until the next push) along its ramps.
+    if (recordingActive()) {
+      for (const [p, g] of gestures) {
+        const from = g.prevT;
+        if (from !== null) events = events.filter((e) => e.p !== p || e.t <= from);
+      }
+    }
+    engine.setAutomation(events);
   }
   function scheduleAutomationPush() {
     if (automationTimer === null) automationTimer = later(pushAutomationNow, AUTOMATION_PUSH_MS);
@@ -311,7 +329,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   /** Per param: last recorded value/time and a thinned-out value waiting to be written. */
   const recLast = new Map<ParamId, { v: number; wall: number; pending: AutomationEvent | null }>();
   /** Open gestures; while recording, startT/prevT track the region being overwritten. */
-  const gestures = new Map<ParamId, { startT: number | null; prevT: number | null }>();
+  const gestures = new Map<ParamId, { startT: number | null; prevT: number | null; base: AutomationEvent[] | null }>();
 
   function ensurePass() {
     if (!pass) pass = { touched: new Map() };
@@ -332,14 +350,30 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     if (changed) setAutomation(events);
   }
 
+  /** How far (in knob range) thinning a recording may move its curve. */
+  const RECORD_SIMPLIFY = 0.004;
+
   function endPass() {
     if (!pass && recLast.size === 0) return;
     const hadWrites = recLast.size > 0;
+    if (hadWrites) {
+      // A knob recorded a value every few milliseconds: keep the points its curve needs.
+      flushPendingRecords();
+      let events = rawEvents();
+      for (const p of recLast.keys()) {
+        if (!isRamped(p)) continue;
+        const before = paramPoints(events, p);
+        const after = simplifyPoints(before, RECORD_SIMPLIFY);
+        if (after.length < before.length) events = replaceParamEvents(events, p, after);
+      }
+      setAutomation(events);
+    }
     if (hadWrites || automationTimer !== null) pushAutomationNow();
     recLast.clear();
     for (const g of gestures.values()) {
       g.startT = null;
       g.prevT = null;
+      g.base = null;
     }
     pass = null;
     closeGroup('record');
@@ -355,8 +389,13 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     // The anchor carries the pre-recording value (song.params is not changed while recording).
     let events = ensureAnchor(rawEvents(), id, state.song.params[id]);
 
-    // Inside a gesture, wipe the old curve over the stretch this pass has covered so far.
+    // A knob glides between points: where the hand takes over, the curve jumps from where it was.
     const g = gestures.get(id);
+    const takeover = isRamped(id) && (!g || g.prevT === null);
+    const wasAt = valueAt(events, id, t, state.song.params[id]);
+    if (takeover && g) g.base = events;
+
+    // Inside a gesture, wipe the old curve over the stretch this pass has covered so far.
     if (g) {
       if (g.startT === null) g.startT = t;
       let from: number;
@@ -370,7 +409,11 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     // Thinning: no event for an unchanged value, at most one per RECORD_MIN_INTERVAL_MS.
     const now = Date.now();
     const rec = recLast.get(id);
-    if (rec && rec.pending === null && rec.v === v) {
+    if (takeover) {
+      if (wasAt !== v) events = insertEvent(events, { t, p: id, v: wasAt });
+      events = insertEvent(events, { t, p: id, v });
+      recLast.set(id, { v, wall: now, pending: null });
+    } else if (rec && rec.pending === null && rec.v === v) {
       // unchanged: nothing to write
     } else if (rec && now - rec.wall < RECORD_MIN_INTERVAL_MS) {
       rec.pending = { t, p: id, v };
@@ -448,14 +491,9 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       // Automation display: chase on start/jump, otherwise apply the events just reached.
       const jumped = !wasPlaying || needChase || pos.step !== prevStep + 1;
       needChase = false;
-      if (jumped) chaseLive(pos.step);
-      else {
-        for (const e of eventsBetween(rawEvents(), prevStep, pos.step)) {
-          // While the user holds a recording gesture, the knob shows the hand, not the old curve.
-          if (recordingActive() && gestures.has(e.p)) continue;
-          setState('live', e.p, e.v);
-        }
-      }
+      void prevStep;
+      // Every step, so knobs follow their ramps (not only the points).
+      chaseLive(pos.step);
 
       if (jumped || pos.step % STEPS_PER_BAR === 0) {
         if (recordingActive()) {
@@ -599,7 +637,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     }
     const changed = v !== state.song.params[id] || v !== state.live[id];
     if (v !== state.song.params[id]) {
-      checkpoint(gestures.has(id) ? `gesture:${id}` : `param:${id}`, gestures.has(id));
+      if (paramBatch !== null) checkpoint(paramBatch);
+      else checkpoint(gestures.has(id) ? `gesture:${id}` : `param:${id}`, gestures.has(id));
       setState('song', 'params', id, v);
       if (state.automated[id]) {
         setAutomation(setAnchorValue(rawEvents(), id, v));
@@ -608,6 +647,38 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     }
     if (changed) setState('live', id, v);
     if (tell === 'always' || (changed && tell === 'changed')) engine.setParam(id, v);
+  }
+
+  /** While set, every param change belongs to this one undo step (see exclusiveSwitch). */
+  let paramBatch: string | null = null;
+
+  function exclusiveSwitch(id: ParamId, queue = false) {
+    if (!isParamId(id)) return;
+    const dot = id.indexOf('.');
+    const device = id.slice(0, dot);
+    const name = id.slice(dot + 1);
+    if (!(DEVICE_IDS as readonly string[]).includes(device) || (name !== 'mute' && name !== 'solo')) return;
+    const waiting = queue === true && state.transport.playing;
+    // Where the clicked switch is, or is heading when the changes are to wait.
+    const now = waiting ? (state.queued[id] ?? state.live[id]) : state.live[id];
+    const turnOn = Math.round(now) !== 1;
+    const key = `switches:${++editCounter}`;
+    paramBatch = key;
+    try {
+      batch(() => {
+        for (const d of DEVICE_IDS) {
+          const p = `${d}.${name}` as ParamId;
+          const v = turnOn && p === id ? 1 : 0;
+          if (waiting) queueParam(p, v);
+          // A switch that is in place already is left alone (while recording, setParam would
+          // write it into the automation), unless a change waits on it that has to be taken back.
+          else if (state.live[p] !== v || state.queued[p] !== undefined) setParam(p, v);
+        }
+      });
+    } finally {
+      paramBatch = null;
+      closeGroup(key);
+    }
   }
 
   function queueParam(id: ParamId, value: number) {
@@ -631,12 +702,28 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
 
   function beginGesture(id: ParamId) {
     if (!isParamId(id)) return;
-    gestures.set(id, { startT: recordingActive() ? songTimeNow() : null, prevT: null });
+    gestures.set(id, { startT: recordingActive() ? songTimeNow() : null, prevT: null, base: null });
   }
 
   function endGesture(id: ParamId) {
     const g = gestures.get(id);
     gestures.delete(id);
+    if (g && g.prevT !== null && g.base && isRamped(id) && recordingActive()) {
+      // Let go: from here the old curve goes on, so jump back to it (if it has more to say).
+      flushPendingRecords();
+      const end = g.prevT;
+      const later = g.base.some((e) => e.p === id && e.t > end);
+      if (later) {
+        const hand = state.live[id];
+        const old = valueAt(g.base, id, end, state.song.params[id]);
+        let events = removeRange(rawEvents(), id, end - 1e-9, end);
+        events = insertEvent(events, { t: end, p: id, v: hand });
+        if (old !== hand) events = insertEvent(events, { t: end, p: id, v: old });
+        setAutomation(events);
+        setState('live', id, old);
+        engine.setParam(id, old);
+      }
+    }
     closeGroup(`gesture:${id}`);
     if (g && g.startT !== null) pushAutomationNow(); // recorded during this gesture
   }
@@ -661,6 +748,46 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       }
     });
     engine.setAutomation(clone(state.song.automation));
+  }
+
+  function setAutomationCurve(id: ParamId, points: readonly { t: number; v: number }[]) {
+    if (!isParamId(id) || !Array.isArray(points)) return;
+    const end = state.song.arrangement.length * STEPS_PER_BAR;
+    const clean: { t: number; v: number }[] = [];
+    for (const pt of points) {
+      if (!pt || typeof pt.t !== 'number' || !Number.isFinite(pt.t) || !Number.isFinite(pt.v)) continue;
+      const t = Math.round(pt.t * 1000) / 1000;
+      if (t < 0 || t >= end) continue;
+      clean.push({ t, v: clampParam(id, pt.v) });
+    }
+    const events = rawEvents();
+    let start = state.song.params[id];
+    let next: AutomationEvent[];
+    if (clean.length === 0) next = removeParam(events, id);
+    else {
+      let last0: number | undefined;
+      for (const pt of clean) if (pt.t === 0) last0 = pt.v;
+      if (last0 !== undefined) start = last0;
+      else clean.unshift({ t: 0, v: start });
+      next = replaceParamEvents(events, id, clean);
+    }
+    const before = paramPoints(events, id);
+    const after = paramPoints(next, id);
+    if (before.length === after.length && before.every((e, i) => e.t === after[i].t && e.v === after[i].v)) return;
+
+    checkpoint(gestures.has(id) ? `gesture:${id}` : `lane:${id}`, gestures.has(id));
+    recLast.delete(id);
+    batch(() => {
+      setAutomation(next);
+      if (start !== state.song.params[id]) setState('song', 'params', id, start);
+      // What the control is at now: where the playing song is, or where the song starts.
+      const now = state.transport.playing && state.transport.mode === 'song' ? valueAt(next, id, state.transport.step, start) : start;
+      if (state.live[id] !== now) {
+        setState('live', id, now);
+        engine.setParam(id, now);
+      }
+    });
+    scheduleAutomationPush();
   }
 
   // --- patterns ----------------------------------------------------------------------------------
@@ -1061,6 +1188,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     setShuffle,
     setParam,
     queueParam,
+    exclusiveSwitch,
     resetParam: (id) => {
       if (!isParamId(id)) return;
       closeGroup(`param:${id}`); // a reset is its own undo step
@@ -1069,6 +1197,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     beginGesture,
     endGesture,
     clearAutomation,
+    setAutomationCurve,
     selectPattern,
     setBassStep,
     setChordStep,

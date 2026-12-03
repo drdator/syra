@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { RAMP_RESOLUTION } from '../../model/automation';
 import { emptyDrumPattern } from '../../model/factory';
+import type { AutomationEvent } from '../../model/types';
 import { bass, drum, frames, pcf, render, setup, song } from '../test/harness';
 
 const S = 6000; // 120 bpm at 48 kHz
@@ -273,22 +275,44 @@ describe('song mode', () => {
   });
 });
 
+/**
+ * Automation whose knobs hold each value until the next (as jumps: a point with the old value
+ * at the same time), so these tests see when events land, not ramps.
+ */
+function held(events: AutomationEvent[]): AutomationEvent[] {
+  const out: AutomationEvent[] = [];
+  const last = new Map<string, number>();
+  for (const e of events) {
+    const prev = last.get(e.p);
+    if (prev !== undefined && prev !== e.v) out.push({ t: e.t, p: e.p, v: prev });
+    out.push(e);
+    last.set(e.p, e.v);
+  }
+  return out;
+}
+
+/** setParam calls as [frame, value], leaving out ones that repeat the value before them. */
+function changes(calls: { frame: number; args: unknown[] }[]): [number, unknown][] {
+  const out: [number, unknown][] = [];
+  for (const c of calls) if (out.length === 0 || out[out.length - 1][1] !== c.args[1]) out.push([c.frame, c.args[1]]);
+  return out;
+}
+
 describe('automation (song mode)', () => {
   function autoSong() {
     const sg = song(120);
     sg.arrangement.length = 4;
-    sg.automation = [
+    sg.automation = held([
       { t: 0, p: 'bass1.cutoff', v: 0.1 },
       { t: 0, p: 'delay.feedback', v: 0.2 },
       { t: 4, p: 'bass1.cutoff', v: 0.5 },
       { t: 6.5, p: 'bass1.cutoff', v: 0.9 },
       { t: 20, p: 'bass1.cutoff', v: 0.3 },
       { t: 33.25, p: 'delay.feedback', v: 0.6 },
-    ];
+    ]);
     return sg;
   }
-  const cutoff = (s: ReturnType<typeof setup>) =>
-    s.rig.log.find('bass1', 'setParam').filter((c) => c.args[0] === 'cutoff').map((c) => [c.frame, c.args[1]]);
+  const cutoff = (s: ReturnType<typeof setup>) => changes(s.rig.log.find('bass1', 'setParam').filter((c) => c.args[0] === 'cutoff'));
 
   it('applies events at their time (fractional t inside a step)', () => {
     const s = setup(autoSong());
@@ -301,7 +325,7 @@ describe('automation (song mode)', () => {
       [6.5 * S, 0.9],
       [20 * S, 0.3],
     ]);
-    expect(s.rig.log.find('delay', 'setParam').map((c) => [c.frame, c.args[1]])).toEqual([
+    expect(changes(s.rig.log.find('delay', 'setParam'))).toEqual([
       [0, 0.2],
       [33.25 * S, 0.6],
     ]);
@@ -327,7 +351,7 @@ describe('automation (song mode)', () => {
       [0, 0.9],
       [4 * S, 0.3],
     ]);
-    expect(s.rig.log.find('delay', 'setParam').map((c) => [c.frame, c.args[1]])).toEqual([[0, 0.2]]);
+    expect(changes(s.rig.log.find('delay', 'setParam'))).toEqual([[0, 0.2]]);
   });
 
   it('chases on every loop jump', () => {
@@ -337,7 +361,7 @@ describe('automation (song mode)', () => {
     s.core.setMode('song');
     s.core.play(0);
     render(s, 16 * S * 5 + 10, 128);
-    const fb = s.rig.log.find('delay', 'setParam').map((c) => [c.frame / S, c.args[1]]);
+    const fb = changes(s.rig.log.find('delay', 'setParam')).map(([f, v]) => [f / S, v]);
     // bar 2 sets feedback 0.6 at 33.25; the jump at 48 back to bar 1 (t=16) chases it to 0.2.
     expect(fb).toEqual([
       [0, 0.2],
@@ -365,9 +389,11 @@ describe('automation (song mode)', () => {
     render(s, 2 * S, 128);
     s.core.setParam('bass1.cutoff', 0.77);
     render(s, 3 * S, 128);
+    // The jump at step 4 arrives with the curve's value, then leaves with the new one.
     expect(cutoff(s)).toEqual([
       [0, 0.1],
       [2 * S, 0.77],
+      [4 * S, 0.1],
       [4 * S, 0.5],
     ]);
   });
@@ -377,15 +403,77 @@ describe('automation (song mode)', () => {
     s.core.setMode('song');
     s.core.play(0);
     render(s, 5 * S + 7, 128);
-    const sg = autoSong();
-    sg.automation[3] = { t: 7, p: 'bass1.cutoff', v: 0.4 };
-    s.core.setAutomation(sg.automation);
+    s.core.setAutomation(
+      held([
+        { t: 0, p: 'bass1.cutoff', v: 0.1 },
+        { t: 0, p: 'delay.feedback', v: 0.2 },
+        { t: 4, p: 'bass1.cutoff', v: 0.5 },
+        { t: 7, p: 'bass1.cutoff', v: 0.4 },
+        { t: 20, p: 'bass1.cutoff', v: 0.3 },
+        { t: 33.25, p: 'delay.feedback', v: 0.6 },
+      ]),
+    );
     render(s, 3 * S, 128);
     expect(cutoff(s)).toEqual([
       [0, 0.1],
       [4 * S, 0.5],
       [7 * S, 0.4],
     ]);
+  });
+});
+
+describe('automation ramps (song mode)', () => {
+  function rampSong() {
+    const sg = song(120);
+    sg.arrangement.length = 4;
+    sg.automation = [
+      { t: 0, p: 'bass1.cutoff', v: 0.1 },
+      { t: 0, p: 'bass1.wave', v: 0 },
+      { t: 4, p: 'bass1.cutoff', v: 0.5 },
+      { t: 4, p: 'bass1.wave', v: 1 },
+      { t: 8, p: 'bass1.cutoff', v: 0.5 },
+      { t: 8, p: 'bass1.cutoff', v: 0.2 },
+    ];
+    return sg;
+  }
+  const calls = (s: ReturnType<typeof setup>, name: string) =>
+    s.rig.log.find('bass1', 'setParam').filter((c) => c.args[0] === name).map((c) => [c.frame / S, c.args[1] as number]);
+
+  it('a knob glides from point to point in steps of RAMP_RESOLUTION; a switch and a jump change at once', () => {
+    const s = setup(rampSong());
+    s.core.setMode('song');
+    s.core.play(0);
+    render(s, 12 * S, 128);
+    const c = calls(s, 'cutoff');
+    const n = 4 / RAMP_RESOLUTION;
+    expect(c.slice(0, n + 1).map(([t]) => t)).toEqual(Array.from({ length: n + 1 }, (_, k) => k * RAMP_RESOLUTION));
+    for (const [t, v] of c.slice(0, n + 1)) expect(v).toBeCloseTo(0.1 + (0.4 * t) / 4, 12);
+    expect(c.slice(n + 1)).toEqual([[8, 0.5], [8, 0.2]]);
+    expect(calls(s, 'wave')).toEqual([[0, 0], [4, 1]]);
+  });
+
+  it('starting in the middle of a ramp chases to the point on it', () => {
+    const sg = rampSong();
+    sg.automation = [
+      { t: 0, p: 'bass1.cutoff', v: 0 },
+      { t: 32, p: 'bass1.cutoff', v: 1 },
+    ];
+    const s = setup(sg);
+    s.core.setMode('song');
+    s.core.play(1); // song time 16: half way
+    render(s, S / 2, 128);
+    expect(calls(s, 'cutoff')[0]).toEqual([0, 0.5]);
+  });
+
+  it('does not depend on how the calls are cut up', () => {
+    const run = (chunk: number) => {
+      const s = setup(rampSong());
+      s.core.setMode('song');
+      s.core.play(0);
+      return render(s, 10 * S, chunk).L;
+    };
+    const whole = run(128);
+    for (const chunk of [1, 77, 500]) expect(run(chunk)).toEqual(whole);
   });
 });
 

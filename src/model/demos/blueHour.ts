@@ -99,9 +99,9 @@ export function blueHour(): Song {
       'bass2.accent': 0.75, 'bass2.level': 0.6, 'bass2.pan': 0.36, 'bass2.delaySend': 0.4, 'bass2.reverbSend': 0.35,
       'drumB.level': 0.84, 'drumB.bd.level': 0.95, 'drumB.bd.tune': 0.4, 'drumB.bd.attack': 0.4, 'drumB.bd.decay': 0.6,
       'drumB.cp.level': 0.7, 'drumB.oh.level': 0.5, 'drumB.oh.decay': 0.4, 'drumB.rd.level': 0.32, 'drumB.cr.level': 0.5,
-      'drumB.sd.level': 0.55, 'drumB.reverbSend': 0.18,
+      'drumB.sd.level': 0.55, 'drumB.reverbSend': 0.12,
       'drumA.level': 0.75, 'drumA.pan': 0.58, 'drumA.ch.level': 0.75, 'drumA.rs.level': 0.6, 'drumA.ht.level': 0.55,
-      'drumA.mt.level': 0.55, 'drumA.ht.tune': 0.6, 'drumA.mt.tune': 0.65, 'drumA.reverbSend': 0.3, 'drumA.delaySend': 0.1,
+      'drumA.mt.level': 0.55, 'drumA.ht.tune': 0.6, 'drumA.mt.tune': 0.65, 'drumA.reverbSend': 0.18, 'drumA.delaySend': 0.1,
       'chord.ratio': 1, 'chord.fm': 0.42, 'chord.decay': 0.36, 'chord.attack': 0.05, 'chord.release': 0.55,
       'chord.detune': 0.3, 'chord.accent': 0.6, 'chord.level': 0.84, 'chord.delaySend': 0.38, 'chord.reverbSend': 0.5,
       'pcf.target': 5, 'pcf.mode': 0, 'pcf.freq': 0.7, 'pcf.q': 0.4, 'pcf.amount': 0.55, 'pcf.decay': 0.4,
@@ -125,13 +125,13 @@ export function blueHour(): Song {
     automation: [
       // The song starts with the filter on the chords nearly shut; it opens over twelve bars...
       set(FREQ, 0.25, 0.22),
-      ...ramp(FREQ, bar(0), bar(12), 0.22, 0.6, 4),
-      ...ramp(FREQ, bar(12), bar(20), 0.6, 0.7, 8),
+      ...ramp(FREQ, bar(0), bar(12), 0.22, 0.6),
+      ...ramp(FREQ, bar(12), bar(20), 0.6, 0.7),
       // ...shuts for the breakdown and opens again into the drop...
       set(FREQ, bar(20), 0.3),
-      ...ramp(FREQ, bar(20), bar(24), 0.3, 0.74, 2),
+      ...ramp(FREQ, bar(20), bar(24), 0.3, 0.74),
       // ...and closes through the outro.
-      ...ramp(FREQ, bar(32), bar(36) - 2, 0.74, 0.25, 2),
+      ...ramp(FREQ, bar(32), bar(36) - 2, 0.74, 0.25),
       // Breakdown: the chords become pads: slow attack, long tail, a tone that stays bright, deeper
       // in the reverb, and turned down, since a held chord is much louder than a stab.
       set('chord.attack', bar(20), 0.66),
@@ -140,7 +140,7 @@ export function blueHour(): Song {
       set('chord.fm', bar(20), 0.5),
       set('chord.level', bar(20), 0.62),
       set('chord.reverbSend', bar(20), 0.7),
-      ...ramp('delay.feedback', bar(20), bar(24) - 4, 0.5, 0.66, 4),
+      ...ramp('delay.feedback', bar(20), bar(24) - 4, 0.5, 0.66),
       set('chord.attack', bar(24), 0.05),
       set('chord.release', bar(24), 0.55),
       set('chord.decay', bar(24), 0.36),
@@ -150,7 +150,7 @@ export function blueHour(): Song {
       set('delay.feedback', bar(24), 0.5),
       // The licks get brighter each time round.
       set('bass2.cutoff', 1, 0.42),
-      ...ramp('bass2.cutoff', bar(12), bar(24), 0.42, 0.6, 8),
+      ...ramp('bass2.cutoff', bar(12), bar(24), 0.42, 0.6),
     ],
   });
 }

@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
 import { paramMax, paramSpec, type ParamId } from '../../model/params';
 import { useStore } from '../ctx';
 import { clamp, formatParam, paramName } from '../format';
+import { followParam } from '../laneFocus';
 import { openParamMenu } from './paramMenu';
 
 export type KnobSize = 'sm' | 'md' | 'lg';
@@ -53,6 +54,7 @@ export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
       return;
     }
     e.preventDefault();
+    followParam(props.id); // the automation lane shows the knob in hand
     const el = e.currentTarget as HTMLElement;
     el.focus({ preventScroll: true });
     try {
@@ -84,6 +86,7 @@ export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
   };
 
   const onWheel = (e: WheelEvent) => {
+    followParam(props.id);
     // Only a focused knob takes the wheel. The rack is taller than the screen and full of knobs:
     // if hovering were enough, scrolling the page would silently change whatever is under the
     // pointer.

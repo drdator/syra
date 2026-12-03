@@ -116,7 +116,20 @@ describe('chunking invariance', () => {
     s.params['bass2.pan'] = 0.2;
     s.params['pcf.target'] = 2;
     s.params['comp.target'] = 1;
+    s.params['bass1.duck'] = 0.6;
+    s.params['drumB.duck'] = 1;
+    s.params['duck.source'] = 1;
+    s.params['duck.shape'] = 0.8;
     s.automation = [
+      { t: 0, p: 'duck.amount', v: 1 },
+      { t: 9.2, p: 'duck.amount', v: 0.35 },
+      { t: 0, p: 'duck.release', v: 0.5 },
+      { t: 7.3, p: 'duck.release', v: 0.9 },
+      { t: 0, p: 'duck.source', v: 1 },
+      { t: 11.5, p: 'duck.source', v: 0 },
+      { t: 0, p: 'chord.duck', v: 0 },
+      { t: 6.2, p: 'chord.duck', v: 0.8 },
+      { t: 19, p: 'chord.duck', v: 0.3 },
       { t: 0, p: 'drumB.level', v: 0.75 },
       { t: 5.3, p: 'drumB.level', v: 0.2 },
       { t: 0, p: 'pcf.target', v: 2 },
@@ -145,6 +158,11 @@ describe('chunking invariance', () => {
     // Mid-render edits at a frame every chunking reaches exactly.
     s.core.setTempo(97);
     s.core.setParam('drumA.dist', 1);
+    s.core.setParam('drumA.duck', 0.45);
+    s.core.setParam('bass1.duck', 0);
+    s.core.setParam('duck.source', 2);
+    s.core.setParam('duck.shape', 0.1);
+    s.core.triggerDrum('drumB', 0, true);
     s.core.setParam('comp.target', 4);
     s.core.setShuffle(0.8);
     s.core.queueParam('bass1.mute', 1);

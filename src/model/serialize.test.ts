@@ -30,7 +30,7 @@ describe('normalizeSong', () => {
   });
 
   it('throws SongFormatError only for non-songs', () => {
-    for (const bad of [null, undefined, 1, 'x', [], [1], true, { version: 3 }, { version: 0 }, { name: 'x' }, { version: '1' }]) {
+    for (const bad of [null, undefined, 1, 'x', [], [1], true, { version: 4 }, { version: 0 }, { name: 'x' }, { version: '1' }]) {
       expect(() => normalizeSong(bad)).toThrow(SongFormatError);
     }
   });
@@ -88,10 +88,13 @@ describe('normalizeSong', () => {
     expect(s.arrangement.tracks.drumA).toEqual([0, 0, 0, 0]);
     expect(s.arrangement.tracks.pcf).toEqual([0, 0, 0, 0]);
     expect(s.arrangement.loop).toEqual({ enabled: true, start: 3, end: 4 });
+    // A version 1 song: its held values become jumps, except one a step or less after the last
+    // point, which glides (it was a knob being turned).
     expect(s.automation).toEqual([
       { t: 0, p: 'bass1.cutoff', v: 1 },
       { t: 0, p: 'bass1.reso', v: s.params['bass1.reso'] },
       { t: 1, p: 'bass1.cutoff', v: 0.2 },
+      { t: 5, p: 'bass1.cutoff', v: 0.2 },
       { t: 5, p: 'bass1.cutoff', v: 1 },
     ]);
     expect(Object.keys(s).sort()).toEqual(Object.keys(createEmptySong()).sort());
@@ -194,16 +197,19 @@ describe('JSON', () => {
     ];
     const s = songFromJson(JSON.stringify(old));
     expect(songProblems(s)).toEqual([]);
-    expect(s.version).toBe(2);
+    expect(s.version).toBe(3);
     expect(decaySecondsFor(s.params['bass1.decay'])).toBeCloseTo(v1Seconds(0.38), 9);
     expect(decaySecondsFor(s.params['bass2.decay'])).toBeCloseTo(0.2, 9);
     expect(s.params['drumA.bd.decay']).toBe(0.38);
+    // Held values, now jumps: each time has the value it arrives with, then the new one.
     const auto = s.automation.filter((e) => e.p === 'bass2.decay');
-    expect(auto.map((e) => e.t)).toEqual([0, 4, 8]);
+    expect(auto.map((e) => e.t)).toEqual([0, 4, 4, 8, 8]);
     expect(decaySecondsFor(auto[0].v)).toBeCloseTo(0.2, 9);
-    expect(decaySecondsFor(auto[1].v)).toBeCloseTo(2, 9);
-    expect(decaySecondsFor(auto[2].v)).toBeCloseTo(v1Seconds(0.25), 9);
-    expect(s.automation.find((e) => e.p === 'drumA.bd.decay' && e.t === 8)!.v).toBe(0.25);
+    expect(auto[1].v).toBe(auto[0].v);
+    expect(decaySecondsFor(auto[2].v)).toBeCloseTo(2, 9);
+    expect(auto[3].v).toBe(auto[2].v);
+    expect(decaySecondsFor(auto[4].v)).toBeCloseTo(v1Seconds(0.25), 9);
+    expect(s.automation.filter((e) => e.p === 'drumA.bd.decay' && e.t === 8).at(-1)!.v).toBe(0.25);
 
     // A version 1 song without the value had the old default, and the new default is the same time.
     delete old.params['bass1.decay'];
@@ -225,9 +231,85 @@ describe('JSON', () => {
     for (const k of soloKeys) expect(s.params[k as keyof typeof s.params], k).toBe(0);
   });
 
+  it('opens songs saved before the Duck knobs existed with nothing ducked, and keeps a duck that was saved', () => {
+    const old = JSON.parse(songToJson(createDemoSong()));
+    const duckKeys = Object.keys(old.params).filter((k) => k.endsWith('.duck'));
+    expect(duckKeys).toHaveLength(5);
+    for (const k of duckKeys) delete old.params[k];
+    const s = songFromJson(JSON.stringify(old));
+    expect(songProblems(s)).toEqual([]);
+    for (const k of duckKeys) expect(s.params[k as keyof typeof s.params], k).toBe(0);
+    expect(s).toEqual(createDemoSong());
+
+    // The same goes for what sets the duck off: without it, the beat.
+    const noSource = JSON.parse(songToJson(createDemoSong()));
+    delete noSource.params['duck.source'];
+    delete noSource.params['duck.release'];
+    delete noSource.params['duck.shape'];
+    delete noSource.params['duck.amount'];
+    const opened = songFromJson(JSON.stringify(noSource));
+    expect([opened.params['duck.source'], opened.params['duck.release'], opened.params['duck.shape'], opened.params['duck.amount']]).toEqual([0, 0.5, 0.5, 1]);
+
+    const ducked = createDemoSong();
+    ducked.params['bass1.duck'] = 0.6;
+    ducked.params['chord.duck'] = 1;
+    ducked.params['duck.source'] = 2;
+    ducked.params['duck.release'] = 0.2;
+    ducked.params['duck.shape'] = 0.9;
+    ducked.automation.push({ t: 0, p: 'drumB.duck', v: 0 }, { t: 32, p: 'drumB.duck', v: 0.4 });
+    const again = songFromJson(songToJson(normalizeSong(ducked)));
+    expect(songProblems(again)).toEqual([]);
+    expect(again.params['bass1.duck']).toBe(0.6);
+    expect(again.params['chord.duck']).toBe(1);
+    expect(again.params['duck.source']).toBe(2);
+    expect(again.params['duck.release']).toBe(0.2);
+    expect(again.params['duck.shape']).toBe(0.9);
+    expect(again.automation.filter((e) => e.p === 'drumB.duck')).toEqual([
+      { t: 0, p: 'drumB.duck', v: 0 },
+      { t: 32, p: 'drumB.duck', v: 0.4 },
+    ]);
+  });
+
   it('every param and track is present after normalize', () => {
     const s = songFromJson('{"version":1}');
     expect(Object.keys(s.params)).toHaveLength(PARAM_IDS.length);
     for (const t of TRACK_IDS) expect(s.arrangement.tracks[t]).toHaveLength(s.arrangement.length);
+  });
+});
+
+describe('version 2 songs: automation that held its values', () => {
+  it('opens as jumps that sound the same; switches are left as they were', () => {
+    const old = JSON.parse(songToJson(createEmptySong()));
+    old.version = 2;
+    old.params['bass1.cutoff'] = 0.3;
+    old.automation = [
+      { t: 0, p: 'bass1.cutoff', v: 0.3 },
+      { t: 0, p: 'bass1.wave', v: 0 },
+      { t: 16, p: 'bass1.cutoff', v: 0.9 },
+      { t: 16, p: 'bass1.wave', v: 1 },
+      { t: 40, p: 'bass1.cutoff', v: 0.5 },
+    ];
+    const s = songFromJson(JSON.stringify(old));
+    expect(s.version).toBe(3);
+    expect(songProblems(s)).toEqual([]);
+    const pts = (p: string) => s.automation.filter((e) => e.p === p).map((e) => [e.t, e.v]);
+    expect(pts('bass1.cutoff')).toEqual([[0, 0.3], [16, 0.3], [16, 0.9], [40, 0.9], [40, 0.5]]);
+    expect(pts('bass1.wave')).toEqual([[0, 0], [16, 1]]);
+    // Saved again, it is a version 3 song that opens unchanged.
+    expect(songFromJson(songToJson(s))).toEqual(s);
+  });
+
+  it('keeps at most two points of a param at the same time', () => {
+    const s = normalizeSong({
+      version: 3,
+      automation: [
+        { t: 4, p: 'bass1.cutoff', v: 0.1 },
+        { t: 4, p: 'bass1.cutoff', v: 0.2 },
+        { t: 4, p: 'bass1.cutoff', v: 0.3 },
+        { t: 4, p: 'bass1.reso', v: 0.3 },
+      ],
+    });
+    expect(s.automation.filter((e) => e.p === 'bass1.cutoff' && e.t === 4).map((e) => e.v)).toEqual([0.1, 0.3]);
+    expect(songProblems(s)).toEqual([]);
   });
 });

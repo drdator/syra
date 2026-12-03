@@ -19,6 +19,7 @@ import {
   type DrumId,
   type TrackId,
 } from './ids';
+import { stepsToRamps } from './automation';
 import { PARAM_IDS, clampParam, isParamId, paramIndex, type ParamId } from './params';
 import {
   SONG_VERSION,
@@ -184,13 +185,25 @@ function normAutomation(x: unknown, params: Record<ParamId, number>, songSteps: 
   }
   kept.sort((a, b) => a.e.t - b.e.t || paramIndex(a.e.p) - paramIndex(b.e.p) || a.i - b.i);
   const anchors = PARAM_IDS.filter((p) => automated.has(p)).map((p) => ({ t: 0, p, v: params[p] }));
-  return [...anchors, ...kept.map((k) => k.e)];
+  // A param has at most two events at the same time (a jump): the first and the last.
+  const events = kept.map((k) => k.e);
+  const out = events.filter((e, k) => {
+    const same = (j: number) => j >= 0 && j < events.length && events[j].t === e.t && events[j].p === e.p;
+    let before = false;
+    let after = false;
+    for (let j = k - 1; j >= 0 && events[j].t === e.t; j--) if (same(j)) before = true;
+    for (let j = k + 1; j < events.length && events[j].t === e.t; j++) if (same(j)) after = true;
+    return !(before && after);
+  });
+  return [...anchors, ...out];
 }
 
 export function normalizeSong(input: unknown): Song {
   if (!isObj(input)) throw new SongFormatError('Not a song: expected an object.');
   const v1 = input.version === 1;
-  if (input.version !== SONG_VERSION && !v1) {
+  // Before version 3 every control held its automation values; knobs now glide (see automation.ts).
+  const heldAutomation = input.version === 1 || input.version === 2;
+  if (input.version !== SONG_VERSION && !heldAutomation) {
     throw new SongFormatError(
       input.version === undefined
         ? 'Not a song: missing version.'
@@ -225,7 +238,8 @@ export function normalizeSong(input: unknown): Song {
   for (const t of TRACK_IDS) selected[t] = int(selIn[t], 0, PATTERN_COUNT - 1, 0);
 
   const arrangement = normArrangement(input.arrangement);
-  const automation = normAutomation(input.automation, params, arrangement.length * STEPS_PER_BAR, v1);
+  let automation = normAutomation(input.automation, params, arrangement.length * STEPS_PER_BAR, v1);
+  if (heldAutomation) automation = stepsToRamps(automation);
 
   return { version: SONG_VERSION, name, tempo, shuffle, params, patterns, selected, arrangement, automation };
 }

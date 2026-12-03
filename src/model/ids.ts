@@ -115,7 +115,7 @@ export const CHORD_SYNTH_PARAMS = ['ratio', 'fm', 'decay', 'attack', 'release', 
 export type ChordSynthParam = (typeof CHORD_SYNTH_PARAMS)[number];
 
 /** Mixer channel controls every device has. */
-export const CHANNEL_PARAMS = ['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute', 'solo'] as const;
+export const CHANNEL_PARAMS = ['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute', 'solo', 'duck'] as const;
 export type ChannelParam = (typeof CHANNEL_PARAMS)[number];
 
 /**

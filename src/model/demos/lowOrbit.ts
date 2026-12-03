@@ -98,9 +98,9 @@ export function lowOrbit(): Song {
     params: {
       'drumA.level': 0.8, 'drumA.bd.level': 0.95, 'drumA.bd.tone': 0.4, 'drumA.bd.decay': 0.6, 'drumA.sd.level': 0.85,
       'drumA.sd.snappy': 0.6, 'drumA.cp.level': 0.7, 'drumA.ch.level': 0.85, 'drumA.oh.level': 0.7, 'drumA.oh.decay': 0.4,
-      'drumA.cb.level': 0.5, 'drumA.lt.level': 0.7, 'drumA.mt.level': 0.7, 'drumA.ht.level': 0.7, 'drumA.reverbSend': 0.2,
+      'drumA.cb.level': 0.5, 'drumA.lt.level': 0.7, 'drumA.mt.level': 0.7, 'drumA.ht.level': 0.7, 'drumA.reverbSend': 0.14,
       'drumB.level': 0.75, 'drumB.pan': 0.42, 'drumB.rs.level': 0.75, 'drumB.sd.level': 0.7, 'drumB.sd.tune': 0.55,
-      'drumB.cr.level': 0.5, 'drumB.reverbSend': 0.35, 'drumB.delaySend': 0.15,
+      'drumB.cr.level': 0.5, 'drumB.reverbSend': 0.2, 'drumB.delaySend': 0.15,
       'bass1.wave': 1, 'bass1.cutoff': 0.4, 'bass1.reso': 0.4, 'bass1.envmod': 0.45, 'bass1.decay': 0.35,
       'bass1.accent': 0.6, 'bass1.level': 0.74, 'bass1.dist': 1,
       'bass2.wave': 0, 'bass2.tune': 1, 'bass2.cutoff': 0.56, 'bass2.reso': 0.55, 'bass2.envmod': 0.4, 'bass2.decay': 0.6,
@@ -133,20 +133,20 @@ export function lowOrbit(): Song {
       set(FREQ, 1, 0.25),
       set('bass1.cutoff', 1, 0.26),
       // The chopped pad gets brighter from its entry to the lead's.
-      ...ramp(FREQ, bar(8), bar(16), 0.25, 0.34, 8),
+      ...ramp(FREQ, bar(8), bar(16), 0.25, 0.34),
       // Breakdown: the filter opens and lets the pad through whole; then back to the chop.
-      ...ramp(FREQ, bar(20), bar(22), 0.34, 0.8, 2),
+      ...ramp(FREQ, bar(20), bar(22), 0.34, 0.8),
       set(FREQ, bar(24), 0.34),
       set('chord.reverbSend', bar(20), 0.7),
       set('chord.reverbSend', bar(24), 0.5),
       // The bass opens up over the track, and steps back at the end.
-      ...ramp('bass1.cutoff', bar(4), bar(16), 0.26, 0.4, 8),
-      ...ramp('bass1.cutoff', bar(32), bar(36) - 4, 0.4, 0.26, 4),
+      ...ramp('bass1.cutoff', bar(4), bar(16), 0.26, 0.4),
+      ...ramp('bass1.cutoff', bar(32), bar(36) - 4, 0.4, 0.26),
       // The lead: brighter the second time round.
       set('bass2.cutoff', bar(24), 0.64),
       set('bass2.cutoff', bar(32), 0.56),
       // The echoes ring longer in the breakdown.
-      ...ramp('delay.feedback', bar(20), bar(24) - 4, 0.5, 0.66, 4),
+      ...ramp('delay.feedback', bar(20), bar(24) - 4, 0.5, 0.66),
       set('delay.feedback', bar(24), 0.5),
     ],
   });

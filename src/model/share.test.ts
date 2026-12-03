@@ -11,10 +11,25 @@ describe('share codec', () => {
     const songs = [createEmptySong(), createDemoSong(), ...Array.from({ length: 15 }, () => randomSong(rnd))];
     for (const s of songs) {
       const text = await encodeShare(s);
-      expect(text).toMatch(/^2[A-Za-z0-9_-]+$/);
+      expect(text).toMatch(/^3[A-Za-z0-9_-]+$/);
       expect(await decodeShare(text)).toEqual(s);
       expect(await decodeShare(`#s=${text}`)).toEqual(s);
     }
+  });
+
+  it('carries the Duck knobs, and costs nothing while they are off', async () => {
+    const plain = createDemoSong();
+    const s = createDemoSong();
+    s.params['bass1.duck'] = 0.55;
+    s.params['chord.duck'] = 0.8;
+    s.params['duck.source'] = 1;
+    const link = await encodeShare(s);
+    expect(await decodeShare(link)).toEqual(s);
+    // Off is the default, and defaults are not written: a link from before the knob reads the same.
+    const before = await encodeShare(plain);
+    expect((await decodeShare(before)).params['bass1.duck']).toBe(0);
+    expect((await decodeShare(before)).params['duck.source']).toBe(0);
+    expect(link.length - before.length).toBeLessThan(80);
   });
 
   it('keeps pitches of rests and odd lengths of empty patterns', async () => {
@@ -55,10 +70,26 @@ describe('share codec', () => {
     expect(song.params['bass1.decay']).toBeCloseTo(0.6, 12);
     expect(song.params['bass2.decay']).toBe(0.7);
     expect(song.params['bass1.cutoff']).toBe(0.9);
+    // Its automation held its values: a jump now.
     expect(song.automation).toEqual([
       { t: 0, p: 'bass1.decay', v: song.params['bass1.decay'] },
+      { t: 8, p: 'bass1.decay', v: song.params['bass1.decay'] },
       { t: 8, p: 'bass1.decay', v: 1 },
     ]);
+  });
+
+  it('still opens format 2 links; their held automation becomes jumps', async () => {
+    const s = createEmptySong();
+    s.params['bass1.cutoff'] = 0.2;
+    s.automation = [
+      { t: 0, p: 'bass1.cutoff', v: 0.2 },
+      { t: 8, p: 'bass1.cutoff', v: 0.7 },
+    ];
+    const three = await encodeShare(s);
+    const song = await decodeShare('2' + three.slice(1));
+    expect(song.automation.map((e) => [e.t, e.v])).toEqual([[0, 0.2], [8, 0.2], [8, 0.7]]);
+    // And a jump survives a format 3 link as it is.
+    expect(await decodeShare(await encodeShare(song))).toEqual(song);
   });
 
   it('turns hostile but decodable payloads into valid songs or SongFormatErrors', async () => {

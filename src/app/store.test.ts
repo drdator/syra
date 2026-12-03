@@ -479,6 +479,153 @@ describe('queued params (changes that wait for the end of the pattern)', () => {
     ]);
   });
 
+  describe('exclusiveSwitch (Option-click on Solo or Mute)', () => {
+    const switches = (s: Ctx['s'], name: 'solo' | 'mute') => DEVICES.map((d) => s.live[`${d}.${name}`]);
+    const DEVICES = ['bass1', 'bass2', 'drumA', 'drumB', 'chord'] as const;
+
+    it('on a switch that is off: this one on, the others off', () => {
+      const { a, s, engine } = setup({ song: testSong() });
+      a.setParam('bass1.solo', 1);
+      a.setParam('drumB.solo', 1);
+      engine.reset();
+      a.exclusiveSwitch('drumA.solo');
+      expect(switches(s, 'solo')).toEqual([0, 0, 1, 0, 0]);
+      expect(DEVICES.map((d) => s.song.params[`${d}.solo`])).toEqual([0, 0, 1, 0, 0]);
+      // The engine hears of the three that changed, and of nothing else.
+      expect(engine.calls.map((c) => c.args).sort()).toEqual([['bass1.solo', 0], ['drumA.solo', 1], ['drumB.solo', 0]].sort());
+      expect(switches(s, 'mute')).toEqual([0, 0, 0, 0, 0]);
+    });
+
+    it('on a switch that is on: all of them off', () => {
+      const { a, s, engine } = setup({ song: testSong() });
+      for (const d of ['bass1', 'drumA', 'chord'] as const) a.setParam(`${d}.solo`, 1);
+      engine.reset();
+      a.exclusiveSwitch('drumA.solo');
+      expect(switches(s, 'solo')).toEqual([0, 0, 0, 0, 0]);
+      expect(engine.calls).toHaveLength(3);
+      // The only one that is on: it goes off, and that is all.
+      a.setParam('bass2.solo', 1);
+      engine.reset();
+      a.exclusiveSwitch('bass2.solo');
+      expect(switches(s, 'solo')).toEqual([0, 0, 0, 0, 0]);
+      expect(engine.calls).toEqual([{ name: 'setParam', args: ['bass2.solo', 0] }]);
+    });
+
+    it('works the same on Mute, and leaves the other kind of switch alone', () => {
+      const { a, s } = setup({ song: testSong() });
+      a.setParam('bass1.solo', 1);
+      a.setParam('bass2.mute', 1);
+      a.setParam('chord.mute', 1);
+      a.exclusiveSwitch('drumB.mute');
+      expect(switches(s, 'mute')).toEqual([0, 0, 0, 1, 0]);
+      expect(switches(s, 'solo')).toEqual([1, 0, 0, 0, 0]);
+      a.exclusiveSwitch('drumB.mute');
+      expect(switches(s, 'mute')).toEqual([0, 0, 0, 0, 0]);
+      expect(switches(s, 'solo')).toEqual([1, 0, 0, 0, 0]);
+    });
+
+    it('is one undo step, however many switches it moved', () => {
+      const { a, s } = setup({ song: testSong() });
+      a.setParam('bass1.solo', 1);
+      a.setParam('drumB.solo', 1);
+      a.setParam('chord.solo', 1);
+      a.exclusiveSwitch('bass2.solo'); // four switches
+      expect(switches(s, 'solo')).toEqual([0, 1, 0, 0, 0]);
+      a.undo();
+      expect(switches(s, 'solo')).toEqual([1, 0, 0, 1, 1]);
+      a.redo();
+      expect(switches(s, 'solo')).toEqual([0, 1, 0, 0, 0]);
+      // Two in a row are two steps.
+      a.exclusiveSwitch('drumA.solo');
+      a.exclusiveSwitch('chord.solo');
+      expect(switches(s, 'solo')).toEqual([0, 0, 0, 0, 1]);
+      a.undo();
+      expect(switches(s, 'solo')).toEqual([0, 0, 1, 0, 0]);
+      a.undo();
+      expect(switches(s, 'solo')).toEqual([0, 1, 0, 0, 0]);
+      // And a knob turned straight after is a step of its own.
+      a.exclusiveSwitch('bass1.mute');
+      a.setParam('bass1.cutoff', 0.9);
+      a.undo();
+      expect(s.live['bass1.mute']).toBe(1);
+      expect(s.live['bass1.cutoff']).not.toBe(0.9);
+    });
+
+    it('takes back changes that were waiting', async () => {
+      const { a, s, engine } = await playing();
+      a.queueParam('bass1.solo', 1);
+      a.queueParam('chord.solo', 1);
+      expect(Object.keys(s.queued).sort()).toEqual(['bass1.solo', 'chord.solo']);
+      a.exclusiveSwitch('drumA.solo');
+      expect(s.queued['bass1.solo']).toBeUndefined();
+      expect(s.queued['chord.solo']).toBeUndefined();
+      expect(switches(s, 'solo')).toEqual([0, 0, 1, 0, 0]);
+      // The engine was told to drop the two that waited, and to solo the drums.
+      expect(engine.calls.filter((c) => c.name === 'setParam').map((c) => c.args).sort()).toEqual(
+        [['bass1.solo', 0], ['chord.solo', 0], ['drumA.solo', 1]].sort(),
+      );
+    });
+
+    it('with queue, while playing, every change waits for its own pattern', async () => {
+      const { a, s, engine } = await playing();
+      a.setParam('bass1.solo', 1);
+      engine.reset();
+      a.exclusiveSwitch('drumA.solo', true);
+      expect(switches(s, 'solo')).toEqual([1, 0, 0, 0, 0]); // nothing has switched yet
+      expect(s.queued['drumA.solo']).toBe(1);
+      expect(s.queued['bass1.solo']).toBe(0);
+      expect(Object.keys(s.queued)).toHaveLength(2);
+      expect(engine.calls.map((c) => [c.name, ...c.args]).sort()).toEqual(
+        [['queueParam', 'bass1.solo', 0], ['queueParam', 'drumA.solo', 1]].sort(),
+      );
+      engine.emitQueuedParam('drumA.solo', 1);
+      engine.emitQueuedParam('bass1.solo', 0);
+      expect(switches(s, 'solo')).toEqual([0, 0, 1, 0, 0]);
+      expect(s.queued).toEqual({});
+      // Again on the same one, which is on now: all off, waiting.
+      a.exclusiveSwitch('drumA.solo', true);
+      expect(s.queued).toEqual({ 'drumA.solo': 0 });
+      // And once more while that waits: it is heading off, so this heads it back on.
+      a.exclusiveSwitch('drumA.solo', true);
+      expect(s.queued['drumA.solo']).toBeUndefined();
+      expect(switches(s, 'solo')).toEqual([0, 0, 1, 0, 0]);
+    });
+
+    it('with queue while stopped it switches at once', () => {
+      const { a, s } = setup({ song: testSong() });
+      a.setParam('chord.mute', 1);
+      a.exclusiveSwitch('bass1.mute', true);
+      expect(switches(s, 'mute')).toEqual([1, 0, 0, 0, 0]);
+      expect(s.queued).toEqual({});
+    });
+
+    it('ignores anything that is not a Mute or a Solo switch', () => {
+      const { a, s, engine } = setup({ song: testSong() });
+      a.setParam('bass1.dist', 1);
+      engine.reset();
+      for (const id of ['bass2.dist', 'bass1.cutoff', 'bass1.level', 'pcf.target', 'delay.triplet', 'drumA.bd.level', 'nope.solo', 'pcf.solo', ''] as never[]) {
+        a.exclusiveSwitch(id);
+      }
+      expect(engine.calls).toEqual([]);
+      expect(s.live['bass1.dist']).toBe(1);
+      expect(s.live['bass2.dist']).toBe(0);
+    });
+
+    it('while recording, every switch it moves is recorded', async () => {
+      const ctx = setup({ song: testSong() });
+      ctx.a.setParam('bass1.solo', 1);
+      await playSong(ctx, { recording: true });
+      ctx.engine.emitPosition(8, { mode: 'song' });
+      ctx.a.exclusiveSwitch('drumA.solo');
+      expect(ctx.s.automated['drumA.solo']).toBe(true);
+      expect(ctx.s.automated['bass1.solo']).toBe(true);
+      // The ones that were in place already are not written into the automation.
+      for (const d of ['bass2', 'drumB', 'chord'] as const) expect(ctx.s.automated[`${d}.solo`], d).toBeFalsy();
+      expect(ctx.s.live['drumA.solo']).toBe(1);
+      expect(ctx.s.live['bass1.solo']).toBe(0);
+    });
+  });
+
   it('stopping makes the waiting changes; loading a song forgets them', async () => {
     const { a, s, engine } = await playing();
     a.queueParam('bass1.mute', 1);
@@ -566,6 +713,127 @@ describe('pattern selection', () => {
   });
 });
 
+describe('setAutomationCurve (the automation lane)', () => {
+  const curve = (s: Ctx['s'], p = 'bass1.cutoff') => s.song.automation.filter((e) => e.p === p).map((e) => [e.t, e.v]);
+
+  it('replaces one control\'s automation and leaves the others alone', () => {
+    const song = testSong();
+    song.params['bass1.cutoff'] = 0.2;
+    song.params['bass1.reso'] = 0.5;
+    song.automation = [
+      { t: 0, p: 'bass1.cutoff', v: 0.2 },
+      { t: 0, p: 'bass1.reso', v: 0.5 },
+      { t: 8, p: 'bass1.cutoff', v: 0.9 },
+      { t: 12, p: 'bass1.reso', v: 0.1 },
+    ];
+    const { a, s, engine } = setup({ song });
+    engine.reset();
+    a.setAutomationCurve('bass1.cutoff', [
+      { t: 0, v: 0.2 },
+      { t: 32, v: 0.4 },
+      { t: 16, v: 0.7 },
+    ]);
+    expect(curve(s)).toEqual([[0, 0.2], [16, 0.7], [32, 0.4]]);
+    expect(curve(s, 'bass1.reso')).toEqual([[0, 0.5], [12, 0.1]]);
+    // In canonical order, so it survives saving and share links unchanged.
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    const pushed = engine.callsOf('setAutomation').at(-1)![0] as AutomationEvent[];
+    expect(pushed.filter((e) => e.p === 'bass1.cutoff').map((e) => e.t)).toEqual([0, 16, 32]);
+  });
+
+  it('adds a start point from the song when none is given, and a point at 0 sets where the song starts', () => {
+    const { a, s, engine } = setup({ song: testSong() });
+    const before = s.song.params['bass1.cutoff'];
+    a.setAutomationCurve('bass1.cutoff', [{ t: 20, v: 0.9 }]);
+    expect(curve(s)).toEqual([[0, before], [20, 0.9]]);
+    expect(s.automated['bass1.cutoff']).toBe(true);
+    engine.reset();
+    a.setAutomationCurve('bass1.cutoff', [{ t: 0, v: 0.1 }, { t: 20, v: 0.9 }]);
+    expect(s.song.params['bass1.cutoff']).toBe(0.1);
+    expect(s.live['bass1.cutoff']).toBe(0.1); // stopped: the control shows where the song starts
+    expect(engine.callsOf('setParam')).toEqual([['bass1.cutoff', 0.1]]);
+  });
+
+  it('cleans up what it is given: clamps values, rounds times, drops points outside the song', () => {
+    const { a, s } = setup({ song: testSong() });
+    const end = s.song.arrangement.length * 16;
+    a.setAutomationCurve('bass1.cutoff', [
+      { t: 0, v: 3 },
+      { t: 4.00004, v: -1 },
+      { t: 4.5, v: 0.5 },
+      { t: 4.5, v: 0.6 }, // same time: the last one wins
+      { t: -2, v: 0.3 },
+      { t: end, v: 0.3 },
+      { t: NaN, v: 0.3 },
+      { t: 9, v: NaN },
+    ]);
+    // Two points at the same time are a jump: both stay.
+    expect(curve(s)).toEqual([[0, 1], [4, 0], [4.5, 0.5], [4.5, 0.6]]);
+    a.setAutomationCurve('bass1.wave', [{ t: 0, v: 0 }, { t: 3, v: 0.7 }]);
+    expect(curve(s, 'bass1.wave')).toEqual([[0, 0], [3, 1]]);
+  });
+
+  it('no points removes the automation; the control goes back to the song\'s value', () => {
+    const song = testSong();
+    song.params['bass1.cutoff'] = 0.3;
+    song.automation = [{ t: 0, p: 'bass1.cutoff', v: 0.3 }, { t: 8, p: 'bass1.cutoff', v: 0.9 }];
+    const { a, s } = setup({ song });
+    a.setAutomationCurve('bass1.cutoff', []);
+    expect(curve(s)).toEqual([]);
+    expect(s.automated['bass1.cutoff']).toBeUndefined();
+    expect(s.live['bass1.cutoff']).toBe(0.3);
+  });
+
+  it('while the song plays, the control and the engine jump to the new curve at the play position', async () => {
+    const ctx = setup({ song: testSong() });
+    await playSong(ctx);
+    advance(ctx, 1, 10);
+    ctx.engine.reset();
+    ctx.a.setAutomationCurve('bass1.cutoff', [{ t: 0, v: 0.2 }, { t: 4, v: 0.6 }, { t: 30, v: 0.9 }]);
+    const onRamp = 0.6 + (0.3 * 6) / 26; // step 10, on the ramp from step 4 to 30
+    expect(ctx.s.live['bass1.cutoff']).toBeCloseTo(onRamp, 12);
+    expect(ctx.engine.callsOf('setParam')).toEqual([['bass1.cutoff', ctx.s.live['bass1.cutoff']]]);
+    advance(ctx, 11, 30);
+    expect(ctx.s.live['bass1.cutoff']).toBe(0.9);
+  });
+
+  it('a drag in the lane is one undo step; separate edits are separate steps', () => {
+    const { a, s } = setup({ song: testSong() });
+    const start = s.song.params['bass1.cutoff'];
+    a.beginGesture('bass1.cutoff');
+    for (let i = 1; i <= 5; i++) a.setAutomationCurve('bass1.cutoff', [{ t: 8, v: i / 10 }]);
+    a.endGesture('bass1.cutoff');
+    expect(curve(s)).toEqual([[0, start], [8, 0.5]]);
+    vi.advanceTimersByTime(2000);
+    a.setAutomationCurve('bass1.cutoff', [{ t: 0, v: start }, { t: 8, v: 0.5 }, { t: 24, v: 0.9 }]);
+    a.undo();
+    expect(curve(s)).toEqual([[0, start], [8, 0.5]]);
+    a.undo();
+    expect(curve(s)).toEqual([]);
+    expect(s.automated['bass1.cutoff']).toBeUndefined();
+    a.redo();
+    expect(curve(s)).toEqual([[0, start], [8, 0.5]]);
+  });
+
+  it('the same curve again changes nothing and makes no undo step', () => {
+    const { a, s } = setup({ song: testSong() });
+    a.setAutomationCurve('bass1.cutoff', [{ t: 8, v: 0.5 }]);
+    vi.advanceTimersByTime(2000);
+    a.setAutomationCurve('bass1.cutoff', [{ t: 8, v: 0.5 }]);
+    a.undo();
+    expect(curve(s)).toEqual([]);
+  });
+
+  it('ignores ids that are not params', () => {
+    const { a, s } = setup({ song: testSong() });
+    const before = JSON.stringify(unwrap(s.song));
+    a.setAutomationCurve('bass9.cutoff' as never, [{ t: 4, v: 1 }]);
+    a.setAutomationCurve('bass1.cutoff', null as never);
+    expect(JSON.stringify(unwrap(s.song))).toBe(before);
+  });
+});
+
 describe('live and automation playback', () => {
   function automatedSong(): Song {
     const song = testSong();
@@ -578,14 +846,16 @@ describe('live and automation playback', () => {
     return song;
   }
 
-  it('applies reached events to live during song playback, then restores on stop', async () => {
+  it('follows the automation during song playback, along its ramps, then restores on stop', async () => {
     const ctx = setup({ song: automatedSong() });
     await playSong(ctx);
     expect(ctx.s.live['bass1.cutoff']).toBe(0.2);
-    advance(ctx, 1, 8);
+    advance(ctx, 1, 4);
+    expect(ctx.s.live['bass1.cutoff']).toBeCloseTo(0.35, 12); // half way from 0.2 to 0.5
+    advance(ctx, 5, 8);
     expect(ctx.s.live['bass1.cutoff']).toBe(0.5);
     advance(ctx, 9, 20);
-    expect(ctx.s.live['bass1.cutoff']).toBe(0.5);
+    expect(ctx.s.live['bass1.cutoff']).toBeCloseTo(0.5 + (0.3 * 12) / 12.5, 12);
     advance(ctx, 21, 21);
     expect(ctx.s.live['bass1.cutoff']).toBe(0.8);
     expect(ctx.s.song.params['bass1.cutoff']).toBe(0.2);
@@ -598,13 +868,13 @@ describe('live and automation playback', () => {
   it('chases on play from a bar and on loop jumps', async () => {
     const ctx = setup({ song: automatedSong() });
     await playSong(ctx, { fromBar: 1 });
-    expect(ctx.s.live['bass1.cutoff']).toBe(0.5);
+    expect(ctx.s.live['bass1.cutoff']).toBeCloseTo(0.5 + (0.3 * 8) / 12.5, 12); // step 16, on the ramp
     ctx.engine.emitPosition(24, { mode: 'song' }); // jump past the last event
     expect(ctx.s.live['bass1.cutoff']).toBe(0.8);
     ctx.engine.emitPosition(0, { mode: 'song' }); // loop jump back
     expect(ctx.s.live['bass1.cutoff']).toBe(0.2);
     ctx.engine.emitPosition(1, { mode: 'song' });
-    ctx.engine.emitPosition(9, { mode: 'song' }); // locate forward
+    ctx.engine.emitPosition(8, { mode: 'song' }); // locate forward
     expect(ctx.s.live['bass1.cutoff']).toBe(0.5);
   });
 
@@ -628,7 +898,7 @@ describe('live and automation playback', () => {
   it('clearAutomation removes events, refreshes automated, restores live', async () => {
     const ctx = setup({ song: automatedSong() });
     await playSong(ctx);
-    advance(ctx, 1, 10);
+    advance(ctx, 1, 8);
     expect(ctx.s.live['bass1.cutoff']).toBe(0.5);
     ctx.engine.reset();
     ctx.a.clearAutomation('bass1.cutoff');
@@ -659,7 +929,10 @@ describe('recording', () => {
     expect(ctx.s.automated['bass1.reso']).toBe(true);
     const ev = ctx.s.song.automation;
     expect(ev[0]).toEqual({ t: 0, p: 'bass1.reso', v: before });
-    expect(ev[1]).toMatchObject({ p: 'bass1.reso', v: 0.9 });
+    // A jump: held at the old value until the knob was turned, then the new one.
+    expect(ev[1]).toMatchObject({ p: 'bass1.reso', v: before });
+    expect(ev[2]).toMatchObject({ p: 'bass1.reso', v: 0.9 });
+    expect(ev[2].t).toBe(ev[1].t);
     expect(ev[1].t).toBeGreaterThanOrEqual(4);
     expect(ev[1].t).toBeLessThan(5);
     expect(ctx.engine.names()).toEqual(['setParam']);
@@ -716,15 +989,64 @@ describe('recording', () => {
     ctx.a.setParam('bass1.cutoff', 0.15);
     ctx.a.endGesture('bass1.cutoff');
     const ev = ctx.s.song.automation.filter((e) => e.p === 'bass1.cutoff');
-    // Old events from the gesture start (3) to its end (~8) are gone; the rest is untouched.
-    expect(ev.filter((e) => e.v === 0.9).map((e) => e.t)).toEqual([1, 2, 9, 10, 11, 12, 13, 14, 15]);
+    // Old events from the gesture start (3) to its end (8) are gone; the rest is untouched. At 3
+    // and 8 are the jumps from and back to the old curve.
+    expect(ev.filter((e) => e.v === 0.9).map((e) => e.t)).toEqual([1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15]);
     expect(ev.filter((e) => e.v < 0.2).map((e) => e.v)).toEqual([0.1, 0.15]);
     expect(ev[0]).toEqual({ t: 0, p: 'bass1.cutoff', v: 0.4 });
-    // While the gesture was held, the old curve did not move the displayed knob.
-    expect(ctx.s.live['bass1.cutoff']).toBe(0.15);
-    // Without a gesture, events are simply added.
-    ctx.a.setParam('bass1.cutoff', 0.2);
-    expect(ctx.s.song.automation.filter((e) => e.v === 0.9)).toHaveLength(9);
+    // Jumps where the hand took over (from the old 0.9 to 0.1) and let go (from 0.15 back to it).
+    const start = ev.findIndex((e) => e.v === 0.1);
+    expect(ev[start - 1]).toEqual({ t: ev[start].t, p: 'bass1.cutoff', v: 0.9 });
+    const end = ev.length - 1 - [...ev].reverse().findIndex((e) => e.v === 0.15);
+    expect(ev[end + 1]).toEqual({ t: ev[end].t, p: 'bass1.cutoff', v: 0.9 });
+    expect(ev[start].t).toBe(3);
+    expect(ev[end].t).toBe(8);
+    // On letting go the knob is back on the old curve.
+    expect(ctx.s.live['bass1.cutoff']).toBe(0.9);
+    expect(songProblems(unwrap(ctx.s.song))).toEqual([]);
+  });
+
+  it('while a knob is held, the engine gets no old curve ahead of the hand', async () => {
+    const song = testSong();
+    song.automation = [
+      { t: 0, p: 'bass1.cutoff', v: 0.4 },
+      { t: 32, p: 'bass1.cutoff', v: 0.9 },
+    ];
+    const ctx = setup({ song });
+    await playSong(ctx, { recording: true });
+    advance(ctx, 1, 3);
+    ctx.a.beginGesture('bass1.cutoff');
+    ctx.a.setParam('bass1.cutoff', 0.1);
+    advance(ctx, 4, 6, 30);
+    vi.advanceTimersByTime(300);
+    const pushed = ctx.engine.callsOf('setAutomation').at(-1)![0] as AutomationEvent[];
+    expect(pushed.filter((e) => e.p === 'bass1.cutoff').every((e) => e.t < 7)).toBe(true);
+    ctx.a.endGesture('bass1.cutoff');
+    const after = ctx.engine.callsOf('setAutomation').at(-1)![0] as AutomationEvent[];
+    expect(after.some((e) => e.p === 'bass1.cutoff' && e.t === 32)).toBe(true);
+  });
+
+  it('when the pass ends, a recorded sweep keeps only the points its curve needs', async () => {
+    const ctx = setup({ song: testSong() });
+    await playSong(ctx, { recording: true });
+    ctx.a.beginGesture('bass1.cutoff');
+    // A straight sweep over 16 steps (a step is ~119 ms at 126 bpm), a value every 12 ms.
+    for (let k = 0; k <= 160; k++) {
+      vi.advanceTimersByTime(12);
+      if (k % 10 === 0) ctx.engine.emitPosition(k / 10 + 1, { mode: 'song' });
+      ctx.a.setParam('bass1.cutoff', Math.round(1000 * (0.2 + (0.6 * k) / 160)) / 1000);
+    }
+    ctx.a.endGesture('bass1.cutoff');
+    const recorded = ctx.s.song.automation.filter((e) => e.p === 'bass1.cutoff').length;
+    expect(recorded).toBeGreaterThan(50);
+    ctx.engine.emitPosition(18, { playing: false, mode: 'song' });
+    const kept = ctx.s.song.automation.filter((e) => e.p === 'bass1.cutoff');
+    expect(kept.length).toBeLessThan(8);
+    expect(kept.at(-1)!.v).toBe(0.8);
+    expect(songProblems(unwrap(ctx.s.song))).toEqual([]);
+    // Recording and thinning are one undo step.
+    ctx.a.undo();
+    expect(ctx.s.song.automation.filter((e) => e.p === 'bass1.cutoff')).toEqual([]);
   });
 
   it('a whole recording pass is one undo step', async () => {
@@ -1015,7 +1337,7 @@ describe('persistence and documents', () => {
     vi.useRealTimers();
     const { a } = setup({ song: testSong() });
     const url = await a.shareUrl();
-    expect(url.startsWith('#s=2')).toBe(true);
+    expect(url.startsWith('#s=3')).toBe(true);
     const other = setup({ hash: url });
     await vi.waitFor(() => expect(unwrap(other.s.song)).toEqual(testSong()));
   });
