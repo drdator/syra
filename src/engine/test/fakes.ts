@@ -3,10 +3,12 @@
  * call with the exact frame at which it happened (read from the core's `now`), and write simple
  * recognisable signals:
  *   - FakeBass: outputs `value` (accent: 2 * value) while its gate is open, 0 otherwise
- *   - FakeKit: outputs a constant `dc`, plus an impulse (1, accent 2) on the frame of a trigger
+ *   - FakeKit: outputs a constant `dc`, plus an impulse (1, accent 2) on the frame of a trigger;
+ *     its bass drum output carries only the impulses of voice 0 triggers
  *   - FakeDistortion: multiplies by `gain` (default 2)
  *   - FakePatternFilter: multiplies by `gain` (default 0.5)
- *   - FakeCompressor: multiplies by `gain` (default 0.25), mono and stereo
+ *   - FakeCompressor: multiplies by `gain` (default 0.25), mono and stereo; with a key, only on
+ *     frames where the key is non-zero (a crude, instant ducker)
  *   - FakeDelay: adds send * wetL / send * wetR to the outputs (default 0: inert)
  *   - FakeLimiter: identity
  * All are memoryless per range (or only change state at trigger frames), so they are as
@@ -82,6 +84,7 @@ export class FakeKit implements DrumKitDsp {
   dc = 0;
   impulses = true;
   private pending = 0;
+  private pendingBd = 0;
   constructor(
     readonly name: string,
     readonly voices: readonly string[],
@@ -94,14 +97,20 @@ export class FakeKit implements DrumKitDsp {
     this.log.rec(this.name, 'setAccent', value);
   }
   trigger(voiceIndex: number, accent: boolean): void {
-    if (this.impulses) this.pending += accent ? 2 : 1;
+    if (this.impulses) {
+      this.pending += accent ? 2 : 1;
+      if (voiceIndex === 0) this.pendingBd += accent ? 2 : 1;
+    }
     this.log.rec(this.name, 'trigger', voiceIndex, accent);
   }
-  process(out: Float32Array, from: number, to: number): void {
+  process(out: Float32Array, from: number, to: number, bd?: Float32Array): void {
     out.fill(this.dc, from, to);
+    if (bd !== undefined) bd.fill(0, from, to);
     if (from < to && this.pending !== 0) {
       out[from] += this.pending;
+      if (bd !== undefined) bd[from] = this.pendingBd;
       this.pending = 0;
+      this.pendingBd = 0;
     }
   }
   reset(): void {
@@ -151,13 +160,14 @@ export class FakeCompressor implements CompressorDsp {
   setParam(name: string, value: number): void {
     this.log.rec('comp', 'setParam', name, value);
   }
-  process(buf: Float32Array, from: number, to: number): void {
+  process(buf: Float32Array, from: number, to: number, key?: Float32Array): void {
     this.monoCalls++;
-    for (let i = from; i < to; i++) buf[i] *= this.gain;
+    for (let i = from; i < to; i++) if (key === undefined || key[i] !== 0) buf[i] *= this.gain;
   }
-  processStereo(l: Float32Array, r: Float32Array, from: number, to: number): void {
+  processStereo(l: Float32Array, r: Float32Array, from: number, to: number, key?: Float32Array): void {
     this.stereoCalls++;
     for (let i = from; i < to; i++) {
+      if (key !== undefined && key[i] === 0) continue;
       l[i] *= this.gain;
       r[i] *= this.gain;
     }

@@ -22,6 +22,10 @@
  *   -> Compressor mono (if comp.target) -> fader (level, mute) -> equal-power pan -> master
  *   and two post-fader mono sends -> Delay and -> Reverb (each adds stereo wet to master).
  * Master: Compressor stereo (if comp.target = master) -> master level -> Limiter -> out.
+ * Sidechain (comp.key = a kit's kick): the keyed kit also writes its bass drum voice alone into
+ * `keyBuf`, which the compressor's detector reads instead of its input. The key is pre-insert and
+ * pre-fader, so the drum channel's dist, level and mute do not change the pump. All four devices
+ * render a sub-range before any insert runs, so the key is always the same sub-range's kick.
  */
 import { realDsp } from '../../dsp';
 import type {
@@ -51,6 +55,7 @@ import {
   R_CH_RSEND,
   R_CH_SEND,
   R_COMP,
+  R_COMP_KEY,
   R_COMP_TARGET,
   R_DELAY,
   R_DELAY_TIME,
@@ -154,6 +159,9 @@ export class SynthCore {
   private readonly dryR = new Float32Array(BLOCK);
   private readonly sendBuf = new Float32Array(BLOCK);
   private readonly revBuf = new Float32Array(BLOCK);
+  private readonly keyBuf = new Float32Array(BLOCK);
+  /** Kit whose bass drum keys the compressor (comp.key - 1), -1 = the compressor keys itself. */
+  private keyKit = -1;
   private readonly mixL = new Float32Array(BLOCK);
   private readonly mixR = new Float32Array(BLOCK);
   private readonly gCur = new Float64Array(DEVICE_COUNT);
@@ -486,18 +494,21 @@ export class SynthCore {
     this.mixR.fill(0, a, b);
     this.sendBuf.fill(0, a, b);
     this.revBuf.fill(0, a, b);
+    const key = this.keyKit >= 0 && this.compSlot.cur >= 0 ? this.keyBuf : undefined;
+    for (let d = 0; d < DEVICE_COUNT; d++) {
+      if (d < 2) this.basses[d].process(this.devBuf[d], a, b);
+      else this.kits[d - 2].process(this.devBuf[d], a, b, d - 2 === this.keyKit ? key : undefined);
+    }
     for (let d = 0; d < DEVICE_COUNT; d++) {
       const buf = this.devBuf[d];
-      if (d < 2) this.basses[d].process(buf, a, b);
-      else this.kits[d - 2].process(buf, a, b);
       this.insertMono(this.dists[d], this.distSlots[d], buf, a, b);
       if (this.pcfSlot.cur === d) this.insertMono(this.pcf, this.pcfSlot, buf, a, b);
-      if (this.compSlot.cur === d) this.insertMono(this.comp, this.compSlot, buf, a, b);
+      if (this.compSlot.cur === d) this.insertMono(this.comp, this.compSlot, buf, a, b, key);
       this.mixChannel(d, buf, a, b);
     }
     this.delay.process(this.sendBuf, this.mixL, this.mixR, a, b);
     this.reverb.process(this.revBuf, this.mixL, this.mixR, a, b);
-    if (this.compSlot.cur === MASTER_TARGET) this.insertStereo(a, b);
+    if (this.compSlot.cur === MASTER_TARGET) this.insertStereo(a, b, key);
 
     const L = this.mixL;
     const R = this.mixR;
@@ -534,22 +545,23 @@ export class SynthCore {
     this.masterPeakR = pr;
   }
 
-  /** Run a mono insert effect in place, crossfading while its slot ramps. */
+  /** Run a mono insert effect in place, crossfading while its slot ramps. `key` goes to the unit. */
   private insertMono(
-    unit: { process(buf: Float32Array, from: number, to: number): void },
+    unit: { process(buf: Float32Array, from: number, to: number, key?: Float32Array): void },
     slot: InsertSlot,
     buf: Float32Array,
     a: number,
     b: number,
+    key?: Float32Array,
   ): void {
     if (slot.cur < 0) return;
     if (slot.steady()) {
-      unit.process(buf, a, b);
+      unit.process(buf, a, b, key);
       return;
     }
     const dry = this.dryL;
     for (let j = a; j < b; j++) dry[j] = buf[j];
-    unit.process(buf, a, b);
+    unit.process(buf, a, b, key);
     let pos = slot.pos;
     const len = slot.len;
     const inv = slot.invLen;
@@ -565,12 +577,12 @@ export class SynthCore {
   }
 
   /** The compressor on the master bus (stereo, linked), crossfading while its slot ramps. */
-  private insertStereo(a: number, b: number): void {
+  private insertStereo(a: number, b: number, key: Float32Array | undefined): void {
     const slot = this.compSlot;
     const L = this.mixL;
     const R = this.mixR;
     if (slot.steady()) {
-      this.comp.processStereo(L, R, a, b);
+      this.comp.processStereo(L, R, a, b, key);
       return;
     }
     const dl = this.dryL;
@@ -579,7 +591,7 @@ export class SynthCore {
       dl[j] = L[j];
       dr[j] = R[j];
     }
-    this.comp.processStereo(L, R, a, b);
+    this.comp.processStereo(L, R, a, b, key);
     let pos = slot.pos;
     const len = slot.len;
     const inv = slot.invLen;
@@ -900,7 +912,12 @@ export class SynthCore {
         this.updateDelayTime();
         break;
       case R_COMP:
-        this.comp.setParam(r.name[i] as 'ratio' | 'threshold', v);
+        this.comp.setParam(r.name[i] as 'ratio' | 'threshold' | 'release', v);
+        break;
+      case R_COMP_KEY:
+        // 0 = self, 1.. = DRUM_IDS order
+        this.keyKit = v - 1;
+        this.comp.setParam('key', v);
         break;
       case R_COMP_TARGET:
         // 0 = off, 1 = master, 2.. = DEVICE_IDS order

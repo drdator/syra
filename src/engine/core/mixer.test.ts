@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, setup, song } from '../test/harness';
+import { drum, render, setup, song } from '../test/harness';
 
 const C = Math.SQRT1_2; // equal-power center
 const M = 0.7; // master gain at master.level 0.75
@@ -202,6 +202,28 @@ describe('insert routing', () => {
     expect(s.rig.comp[0].stereoCalls).toBeGreaterThan(0);
   });
 
+  it('compressor sidechain: keyed by one kit bass drum, pre-fader, on the kick frame itself', () => {
+    for (const target of [4, 1]) {
+      // drumA (rendered before drumB) and the master bus, both keyed by kick B (comp.key 2)
+      const sg = song(120); // 6000 frames per step at 48 kHz
+      drum(sg, 'drumB', 0, 0, [4]); // the key: kick B at frame 24000, mid-block
+      drum(sg, 'drumB', 0, 1, [8]); // snare B: same kit, not part of the key
+      drum(sg, 'drumA', 0, 0, [12]); // kick A: not the selected key
+      Object.assign(sg.params, { 'drumA.pan': 0, 'drumB.level': 0, 'drumB.mute': 1, 'comp.target': target, 'comp.key': 2 });
+      const s = setup(sg);
+      s.rig.kits[0].dc = 1;
+      s.core.play();
+      const { L, R } = render(s, 16 * 6000, 128);
+      // the fake compressor ducks by 0.25 exactly where the key is non-zero
+      expect(L[24000], `target ${target}`).toBeCloseTo(M * 0.25, 6);
+      expect(L[23999]).toBeCloseTo(M, 6);
+      expect(L[24001]).toBeCloseTo(M, 6);
+      expect(L[48000]).toBeCloseTo(M, 6);
+      expect(L[72000]).toBeCloseTo(M * 2, 6);
+      expect(R.every((x) => x === 0)).toBe(true);
+    }
+  });
+
   it('dist -> pcf -> comp order and dist instance per device', () => {
     const s = setup(song(120));
     s.rig.kits[1].dc = 1; // drumB centre
@@ -249,6 +271,7 @@ describe('param routing', () => {
     s.core.setParam('drumB.oh.decay', 0.33);
     s.core.setParam('drumA.bd.level', 0.44);
     s.core.setParam('comp.ratio', 0.55);
+    s.core.setParam('comp.key', 1);
     s.core.setParam('pcf.q', 0.66);
     s.core.setParam('pcf.mode', 1);
     s.core.setParam('delay.pan', 0.1);
@@ -258,6 +281,7 @@ describe('param routing', () => {
       ['drumB', 'setVoiceParam', 'oh', 'decay', 0.33],
       ['drumA', 'setVoiceParam', 'bd', 'level', 0.44],
       ['comp', 'setParam', 'ratio', 0.55],
+      ['comp', 'setParam', 'key', 1],
       ['pcf', 'setParam', 'q', 0.66],
       ['pcf', 'setParam', 'mode', 1],
       ['delay', 'setParam', 'pan', 0.1],

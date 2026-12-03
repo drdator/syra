@@ -24,6 +24,9 @@ import { Tom, TOM_HIGH, TOM_LOW, TOM_MID } from './Tom';
  *    strike; changing them mid-hit would sound like a pitch-bend effect, not a knob).
  *  - accent amount: at the next trigger (it is latched with the hit).
  *
+ * Bass drum key output: when `process` gets a `bd` buffer, the kick renders into it and is then
+ * added to the (still empty) mix, so the mix is bit-identical with or without it.
+ *
  * Level conventions: at default knobs (level 0.8) every voice peaks around 0.5..0.7; accented
  * hits are up to 1.5x louder at accent amount 1 (1.3x at the default 0.6).
  */
@@ -138,10 +141,16 @@ export class KitB implements DrumKitDsp {
     }
   }
 
-  process(out: Float32Array, from: number, to: number): void {
+  process(out: Float32Array, from: number, to: number, bd?: Float32Array): void {
     if (to <= from) return;
     out.fill(0, from, to);
-    if (this.kick.active) this.kick.render(out, from, to);
+    if (bd !== undefined) {
+      bd.fill(0, from, to);
+      if (this.kick.active) {
+        this.kick.render(bd, from, to);
+        for (let i = from; i < to; i++) out[i] += bd[i];
+      }
+    } else if (this.kick.active) this.kick.render(out, from, to);
     if (this.snare.active) this.snare.render(out, from, to);
     if (this.lt.active) this.lt.render(out, from, to);
     if (this.mt.active) this.mt.render(out, from, to);

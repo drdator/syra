@@ -61,6 +61,17 @@ describe('process contract', () => {
     expect(out[200]).toBe(7);
   });
 
+  it('the bd output is the kick alone, and asking for it leaves the mix bit-identical', () => {
+    const n = SR * 2;
+    const hits = busyBar(SR, 1);
+    const bd = new Float32Array(n).fill(7);
+    const mix = renderKit(new KitA(SR), n, hits, 1 << 20, bd);
+    expect(firstDiff(mix, renderKit(new KitA(SR), n, hits))).toBe(-1);
+    const kick = renderKit(new KitA(SR), n, hits.filter((h) => h.voice === 0));
+    expect(peakAbs(kick)).toBeGreaterThan(0.3);
+    expect(firstDiff(bd, kick)).toBe(-1);
+  });
+
   it('handles ranges longer than its internal chunk', () => {
     const a = renderKit(new KitA(SR), SR * 2, busyBar(SR, 1), 128);
     const kit = new KitA(SR);

@@ -38,6 +38,17 @@ describe('KitB as a DrumKitDsp', () => {
     expect(out[20]).toBe(7);
   });
 
+  it('the bd output is the kick alone, and asking for it leaves the mix bit-identical', () => {
+    const sr = 48000;
+    const { events, total } = busyPattern(sr, 130, 2);
+    const bd = new Float32Array(total).fill(7);
+    const mix = renderEvents(new KitB(sr), events, total, 128, bd);
+    expect(mix).toEqual(renderEvents(new KitB(sr), events, total, 128));
+    const kick = renderEvents(new KitB(sr), events.filter((e) => e.voice === 0), total, 128);
+    expect(peak(kick)).toBeGreaterThan(0.3);
+    expect(bd).toEqual(kick);
+  });
+
   it('returns to exact zeros after a busy pattern has died away', () => {
     const sr = 48000;
     const kit = new KitB(sr);

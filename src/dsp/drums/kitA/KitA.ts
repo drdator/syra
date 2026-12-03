@@ -13,6 +13,9 @@
  *
  * Cost: `process` touches only active voices; the shared metal oscillator bank and the hat and
  * cymbal filters run only while a metal voice is active. With nothing sounding it is a single fill(0).
+ *
+ * Bass drum key output: when `process` gets a `bd` buffer, the kick renders into it and is then
+ * added to the (still empty) mix, so the mix is bit-identical with or without it.
  */
 import { KIT_A_VOICES } from '../../../model/ids';
 import type { DrumKitDsp } from '../../types';
@@ -29,6 +32,7 @@ import { TOM_SPECS, Tom } from './Tom';
 /** Internal processing chunk (scratch buffer length). `process` may be called with any range. */
 const CHUNK = CHUNK_MAX;
 
+const BD = 0;
 const CY = 8;
 const OH = 9;
 const CH = 10;
@@ -95,9 +99,10 @@ export class KitA implements DrumKitDsp {
     v.trigger(accent, this.accent);
   }
 
-  process(out: Float32Array, from: number, to: number): void {
+  process(out: Float32Array, from: number, to: number, bd?: Float32Array): void {
     if (to <= from) return;
     out.fill(0, from, to);
+    if (bd !== undefined) bd.fill(0, from, to);
     const voices = this.v;
     for (let s = from; s < to; s += CHUNK) {
       const e = Math.min(to, s + CHUNK);
@@ -110,7 +115,11 @@ export class KitA implements DrumKitDsp {
         this.hatPath.render(this.metalBuf, this.hatBuf, n);
         this.cyPath.render(this.metalBuf, n);
       }
-      for (let k = 0; k < CY; k++) {
+      if (bd !== undefined && voices[BD].active) {
+        voices[BD].render(bd, s, e, this.metalBuf, s);
+        for (let i = s; i < e; i++) out[i] += bd[i];
+      }
+      for (let k = bd === undefined ? BD : BD + 1; k < CY; k++) {
         const v = voices[k];
         if (v.active) v.render(out, s, e, this.metalBuf, s);
       }

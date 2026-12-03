@@ -14,7 +14,7 @@ export interface Hit {
  * Render `n` samples with triggers at sample positions, calling `process` in chunks of at most
  * `chunk` samples (and always splitting at trigger positions, as the engine does).
  */
-export function renderKit(kit: KitA, n: number, hits: readonly Hit[], chunk = 128): Float32Array {
+export function renderKit(kit: KitA, n: number, hits: readonly Hit[], chunk = 128, bd?: Float32Array): Float32Array {
   const out = new Float32Array(n);
   const sorted = [...hits].sort((a, b) => a.at - b.at);
   let h = 0;
@@ -26,7 +26,7 @@ export function renderKit(kit: KitA, n: number, hits: readonly Hit[], chunk = 12
     }
     let end = Math.min(n, pos + chunk);
     if (h < sorted.length && sorted[h].at < end) end = sorted[h].at;
-    kit.process(out, pos, end);
+    kit.process(out, pos, end, bd);
     pos = end;
   }
   return out;

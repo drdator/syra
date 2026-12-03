@@ -18,6 +18,7 @@ const TARGET_NAMES: Record<string, string> = {
   drumB: 'Drum B',
 };
 const COMP_LABELS = ['off', 'master', 'bass1', 'bass2', 'drumA', 'drumB'].map((k) => TARGET_NAMES[k]);
+const KEY_LABELS = ['Self', 'Kick A', 'Kick B'];
 /** Marks printed under the output meter, in dB. */
 const METER_MARKS = [-36, -24, -12, -6, 0];
 const PCF_LABELS = ['off', 'bass1', 'bass2', 'drumA', 'drumB'].map((k) => TARGET_NAMES[k]);
@@ -60,10 +61,16 @@ export function EffectsPanel() {
           <Knob id="dist.amount" />
           <Knob id="dist.shape" />
         </Unit>
-        <Unit title="Compressor" class="unit-comp" note="Squeezes one channel or the whole mix.">
+        <Unit title="Compressor" class="unit-comp" note="Squeezes one channel or the whole mix, or ducks it under a kick.">
           <ParamSelect id="comp.target" label="Input" optionLabels={COMP_LABELS} title="Which signal the compressor works on" />
+          <ParamSelect
+            id="comp.key"
+            optionLabels={KEY_LABELS}
+            title="What the compressor listens to: its own input, or a kit's bass drum to duck the input under every kick"
+          />
           <Knob id="comp.ratio" />
           <Knob id="comp.threshold" />
+          <Knob id="comp.release" />
         </Unit>
         <Unit title="Master" class="unit-master" hue={TRACK_HUES.master}>
           <Knob id="master.level" size="lg" />

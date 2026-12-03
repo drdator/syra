@@ -41,9 +41,12 @@ function busySong(): Song {
   s.automation = [
     { t: 0, p: 'bass1.cutoff', v: 0.2 },
     { t: 0, p: 'comp.target', v: 1 },
+    { t: 0, p: 'comp.key', v: 0 },
     { t: 30.5, p: 'bass1.cutoff', v: 0.9 },
     { t: 40, p: 'comp.target', v: 3 },
+    { t: 66.5, p: 'comp.key', v: 1 },
     { t: 70, p: 'bass1.cutoff', v: 0.4 },
+    { t: 80, p: 'comp.target', v: 1 },
   ];
   return s;
 }
@@ -160,6 +163,52 @@ describe('integration with realDsp', () => {
     const real = limiterIsReal();
     console.log(`[engine] realDsp busy song: peak ${peak.toFixed(4)}, limiter ${real ? 'real' : 'placeholder (ceiling not asserted)'}`);
     if (real) expect(peak).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('integration: kick sidechain with realDsp', () => {
+  /** Average bass level change (dB, vs the compressor off) in a window [a, b) seconds after each beat. */
+  function ducking(params: Record<string, number>, windows: [number, number][]): number[] {
+    const tempo = 130;
+    const sr = 48000;
+    const render = (p: Record<string, number>) => {
+      const s = song(tempo);
+      drum(s, 'drumA', 0, 0, [0, 4, 8, 12]);
+      bass(s, 'bass1', 0, Object.fromEntries([...Array(16).keys()].map((i) => [i, { note: i % 3 ? 7 : 0 }])));
+      // drumA's fader at 0: the output is the bass alone, the key still comes through pre-fader
+      Object.assign(s.params, { 'drumA.level': 0, 'comp.target': 2, 'comp.key': 1, ...p });
+      return renderSongToFloat(s, { mode: 'pattern', bars: 3, tailSeconds: 0, sampleRate: sr }).left;
+    };
+    const off = render({ 'comp.target': 0 });
+    const on = render(params);
+    const beat = (60 / tempo) * sr;
+    const level = (x: Float32Array, from: number, to: number) => {
+      let sum = 0;
+      for (let i = from; i < to; i++) sum += x[i] * x[i];
+      return sum;
+    };
+    return windows.map(([a, b]) => {
+      let sum = 0;
+      for (let k = 2; k < 12; k++) {
+        const from = Math.round(k * beat + a * sr);
+        const to = Math.round(k * beat + b * sr);
+        sum += 10 * Math.log10(level(on, from, to) / level(off, from, to));
+      }
+      return sum / 10;
+    });
+  }
+
+  it('ducks the bass right after each kick and lets it recover before the next', () => {
+    const last = 60 / 130;
+    const windows: [number, number][] = [[0.01, 0.06], [last - 0.06, last - 0.005]];
+    const [early, late] = ducking({}, windows);
+    const [mEarly, mLate] = ducking({ 'comp.target': 1 }, windows);
+    console.log(`kick A ducking bass1 at 130 BPM: ${early.toFixed(1)} dB after the kick, ${late.toFixed(1)} dB before the next (on the master: ${mEarly.toFixed(1)} / ${mLate.toFixed(1)})`);
+    for (const [e, l] of [[early, late], [mEarly, mLate]]) {
+      expect(e).toBeLessThan(-6);
+      expect(l).toBeGreaterThan(-1.5);
+      expect(l).toBeLessThan(0.1); // no make-up gain lifting the bass between the kicks
+    }
   });
 });
 

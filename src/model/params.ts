@@ -37,7 +37,7 @@ export type DrumParamId =
 export type DelayParamId = 'delay.steps' | 'delay.triplet' | 'delay.feedback' | 'delay.pan' | 'delay.level';
 export type ReverbParamId = 'reverb.size' | 'reverb.decay' | 'reverb.damp' | 'reverb.level';
 export type DistParamId = 'dist.amount' | 'dist.shape';
-export type CompParamId = 'comp.target' | 'comp.ratio' | 'comp.threshold';
+export type CompParamId = 'comp.target' | 'comp.key' | 'comp.ratio' | 'comp.threshold' | 'comp.release';
 export type PcfParamId = 'pcf.target' | 'pcf.mode' | 'pcf.freq' | 'pcf.q' | 'pcf.amount' | 'pcf.decay';
 export type MasterParamId = 'master.level';
 
@@ -69,6 +69,13 @@ export interface ParamSpec {
 
 /** `comp.target` options. Index 0 = off, 1 = master bus, 2.. = DEVICE_IDS order. */
 export const COMP_TARGETS = ['off', 'master', ...DEVICE_IDS] as const;
+/**
+ * `comp.key` options: what the compressor's detector listens to. Index 0 = its own input
+ * (classic compression), 1.. = the bass drum voice of DRUM_IDS[index - 1] (sidechain ducking).
+ * The key is taken after the voice's own level and accent but before the drum channel's
+ * distortion, fader, mute and pan, so turning the drum channel down or muting it keeps the pump.
+ */
+export const COMP_KEYS = ['self', 'kick A', 'kick B'] as const;
 /** `pcf.target` options. Index 0 = off, 1.. = DEVICE_IDS order. */
 export const PCF_TARGETS = ['off', ...DEVICE_IDS] as const;
 export const PCF_MODES = ['lp', 'bp'] as const;
@@ -103,6 +110,8 @@ const LABELS: Record<string, string> = {
   target: 'Target',
   ratio: 'Ratio',
   threshold: 'Thresh',
+  release: 'Release',
+  key: 'Key',
   mode: 'Mode',
   freq: 'Freq',
   q: 'Q',
@@ -179,8 +188,10 @@ function buildParams(): ParamSpec[] {
   knob('dist.shape', 0.5);
 
   add('comp.target', 'select', 0, { options: COMP_TARGETS });
+  add('comp.key', 'select', 0, { options: COMP_KEYS });
   knob('comp.ratio', 0.5);
   knob('comp.threshold', 0.5);
+  knob('comp.release', 0.5);
 
   add('pcf.target', 'select', 0, { options: PCF_TARGETS });
   add('pcf.mode', 'select', 0, { options: PCF_MODES });

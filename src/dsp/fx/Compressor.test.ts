@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { Compressor, ratioFor, staticGainDb, thresholdDbFor } from './Compressor';
+import { Compressor, ratioFor, releaseFor, staticGainDb, thresholdDbFor } from './Compressor';
 import { RATES, allFinite, bandlimitedSaw, db, noise, peak, perf, rms, sine, toneAmp } from './testutil';
 import { Rng } from '../util';
 
-function make(sr: number, ratio: number, threshold: number): Compressor {
+function make(sr: number, ratio: number, threshold: number, key = 0): Compressor {
   const c = new Compressor(sr);
   c.setParam('ratio', ratio);
   c.setParam('threshold', threshold);
+  c.setParam('key', key);
   c.reset();
   return c;
 }
@@ -28,6 +29,17 @@ function drumLoop(sr: number, seconds: number): Float32Array {
       const v = kick ? Math.sin(2 * Math.PI * (50 + 150 * Math.exp(-t * 30)) * t) * Math.exp(-t * 12) : rng.noise() * Math.exp(-t * 40);
       b[start + i] += amp * v;
     }
+  }
+  return b;
+}
+
+/** A kick-only key: a decaying 50 Hz thump peaking ~0.8 every `beat` seconds. */
+function kickKey(sr: number, n: number, beat: number): Float32Array {
+  const b = new Float32Array(n);
+  const step = Math.round(sr * beat);
+  for (let i = 0; i < n; i++) {
+    const t = (i % step) / sr;
+    b[i] = 0.8 * Math.sin(2 * Math.PI * 50 * t) * Math.exp(-t * 12);
   }
   return b;
 }
@@ -78,33 +90,83 @@ describe('Compressor', () => {
   });
 
   test('attack and release times', () => {
+    expect(releaseFor(0.5)).toBe(0.14);
     for (const sr of RATES) {
-      const c = make(sr, 1, 0.5); // 20:1, -20 dB
-      // DC steps give a ripple-free detector: -40 dB -> -11 dB -> -40 dB (8.5 dB of reduction,
-      // inside the 8 dB overshoot guard's range once the knee is counted, so the pure one-pole shows)
-      const n = sr * 2;
-      const gains = new Float64Array(n);
-      const buf = new Float32Array(1);
-      for (let i = 0; i < n; i++) {
-        buf[0] = i < sr / 2 ? 0.01 : i < sr ? 0.28 : 0.01;
-        c.process(buf, 0, 1);
-        gains[i] = db(c.lastGain);
+      for (const [knob, seconds] of [
+        [0.5, 0.14],
+        [0, 0.02],
+        [1, 0.98],
+      ]) {
+        const c = make(sr, 1, 0.5); // 20:1, -20 dB
+        c.setParam('release', knob);
+        // DC steps give a ripple-free detector: -40 dB -> -11 dB -> -40 dB (8.5 dB of reduction,
+        // inside the 8 dB overshoot guard's range once the knee is counted, so the pure one-pole shows)
+        const n = sr * 6;
+        const gains = new Float64Array(n);
+        const buf = new Float32Array(1);
+        for (let i = 0; i < n; i++) {
+          buf[0] = i < sr / 2 ? 0.01 : i < sr ? 0.28 : 0.01;
+          c.process(buf, 0, 1);
+          gains[i] = db(c.lastGain);
+        }
+        const g0 = gains[sr / 2 - 1];
+        const g1 = gains[sr - 1];
+        // time to cover 63 % of the dB change
+        const t63 = (from: number, a: number, b: number) => {
+          for (let i = from; i < n; i++) if (Math.abs(gains[i] - a) >= 0.632 * Math.abs(b - a)) return (i - from + 1) / sr;
+          return Infinity;
+        };
+        const atk = t63(sr / 2, g0, g1);
+        const rel = t63(sr, g1, gains[n - 1]);
+        if (sr === 48000) console.log(`release knob ${knob}: attack ${(atk * 1000).toFixed(2)} ms, release ${(rel * 1000).toFixed(1)} ms, GR ${(g0 - g1).toFixed(1)} dB`);
+        expect(atk).toBeGreaterThan(0.0025);
+        expect(atk).toBeLessThan(0.0035);
+        expect(rel).toBeGreaterThan(seconds * 0.85);
+        expect(rel).toBeLessThan(seconds * 1.15);
       }
-      const g0 = gains[sr / 2 - 1];
-      const g1 = gains[sr - 1];
-      // time to cover 63 % of the dB change
-      const t63 = (from: number, a: number, b: number) => {
-        for (let i = from; i < n; i++) if (Math.abs(gains[i] - a) >= 0.632 * Math.abs(b - a)) return (i - from + 1) / sr;
-        return Infinity;
-      };
-      const atk = t63(sr / 2, g0, g1);
-      const rel = t63(sr, g1, gains[n - 1]);
-      if (sr === 48000) console.log(`attack ${(atk * 1000).toFixed(2)} ms, release ${(rel * 1000).toFixed(1)} ms, GR ${(g0 - g1).toFixed(1)} dB`);
-      expect(atk).toBeGreaterThan(0.0025);
-      expect(atk).toBeLessThan(0.0035);
-      expect(rel).toBeGreaterThan(0.12);
-      expect(rel).toBeLessThan(0.16);
     }
+  });
+
+  test('sidechain key: ducks under the key, never above unity, and ignores the input level', () => {
+    const sr = 48000;
+    const beat = 0.5; // 120 BPM quarter notes
+    const n = sr * 4;
+    const x = bandlimitedSaw(n, 55, sr, 0.3);
+    const key = kickKey(sr, n, beat);
+    const c = make(sr, 0.5, 0.5, 1);
+    const y = x.slice();
+    c.process(y, 0, n, key);
+    let over = 0;
+    for (let i = 0; i < n; i++) over = Math.max(over, Math.abs(y[i]) - Math.abs(x[i]));
+    expect(over).toBe(0);
+    // average over the beats after the first: just after each kick vs just before the next one
+    const win = (a: number, b: number) => {
+      let sum = 0;
+      for (let k = 1; k < n / sr / beat; k++) {
+        const s = Math.round((k * beat + a) * sr);
+        const e = Math.round((k * beat + b) * sr);
+        sum += db(rms(y, s, e) / rms(x, s, e));
+      }
+      return sum / (n / sr / beat - 1);
+    };
+    const early = win(0.01, 0.06);
+    const late = win(beat - 0.06, beat - 0.005);
+    console.log(`sidechain at defaults, 120 BPM: ${early.toFixed(1)} dB just after the kick, ${late.toFixed(1)} dB before the next`);
+    expect(early).toBeLessThan(-6);
+    expect(late).toBeGreaterThan(-1.5);
+
+    // stereo, linked: same gain as mono, however loud the program is (only the key is detected)
+    const s = make(sr, 0.5, 0.5, 1);
+    const l = x.slice();
+    const r = noise(n, 0.9);
+    s.processStereo(l, r, 0, n, key);
+    expect(l).toEqual(y);
+
+    // a silent key leaves the signal untouched: no make-up gain between the kicks
+    const q = make(sr, 1, 1, 1);
+    const z = x.slice();
+    q.process(z, 0, n, new Float32Array(n));
+    expect(z).toEqual(x);
   });
 
   test('stereo link: both channels get the same gain', () => {
@@ -175,7 +237,18 @@ describe('Compressor', () => {
       }
       const c2 = make(sr, 0.6, 0.6);
       for (let i = 0; i < n; i += size) c2.processStereo(l, r, i, Math.min(n, i + size));
-      return { a, l, r };
+      const k = make(sr, 0.6, 0.6, 1);
+      const k2 = make(sr, 0.6, 0.6, 1);
+      k.setParam('release', 0.3);
+      k2.setParam('release', 0.3);
+      const km = src2.slice();
+      const kl = src2.slice();
+      const kr = src.slice();
+      for (let i = 0; i < n; i += size) {
+        k.process(km, i, Math.min(n, i + size), src);
+        k2.processStereo(kl, kr, i, Math.min(n, i + size), src);
+      }
+      return { a, l, r, km, kl, kr };
     };
     // param change at exactly sample 7000 for every chunk size
     const runExact = (size: number) => {
@@ -196,6 +269,9 @@ describe('Compressor', () => {
       const r = run(size);
       expect(r.l).toEqual(ref.l);
       expect(r.r).toEqual(ref.r);
+      expect(r.km).toEqual(ref.km);
+      expect(r.kl).toEqual(ref.kl);
+      expect(r.kr).toEqual(ref.kr);
       expect(runExact(size)).toEqual(refE);
     }
   });
@@ -229,19 +305,26 @@ describe('Compressor', () => {
       const c = new Compressor(sr);
       const l = new Float32Array(128);
       const r = new Float32Array(128);
+      const key = new Float32Array(128);
       for (let b = 0; b < 3000; b++) {
         for (let i = 0; i < 128; i++) {
           l[i] = rng.noise() * (b % 100 === 0 ? 1000 : 1);
           r[i] = b % 7 === 0 ? 0 : rng.noise();
+          key[i] = rng.noise() * (b % 90 === 0 ? 1e7 : 1);
         }
         if (b === 50) l[127] = NaN;
         if (b === 52) r[127] = Infinity;
+        if (b === 54) key[127] = NaN;
         if (b % 3 === 0) c.setParam('ratio', rng.next() * 4 - 1.5);
         if (b % 4 === 0) c.setParam('threshold', rng.next() * 4 - 1.5);
+        if (b % 5 === 0) c.setParam('release', rng.next() * 4 - 1.5);
+        if (b % 11 === 0) c.setParam('key', rng.nextU32() % 3);
         if (b === 1000) c.setParam('ratio', NaN);
+        if (b === 1001) c.setParam('release', NaN);
         const from = rng.nextU32() % 128;
-        if (b % 2) c.process(l, from, 128);
-        else c.processStereo(l, r, from, 128);
+        const k = b % 3 === 0 ? key : undefined;
+        if (b % 2) c.process(l, from, 128, k);
+        else c.processStereo(l, r, from, 128, k);
         expect(allFinite(l) && allFinite(r)).toBe(true);
       }
     }

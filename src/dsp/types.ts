@@ -60,8 +60,12 @@ export interface DrumKitDsp {
   setAccent(value: number): void;
   /** Fire a voice by index. A closed hat must choke a ringing open hat. */
   trigger(voiceIndex: number, accent: boolean): void;
-  /** Write (overwrite) the mono sum of all voices into out[from..to). */
-  process(out: Float32Array, from: number, to: number): void;
+  /**
+   * Write (overwrite) the mono sum of all voices into out[from..to). If `bd` is given, also write
+   * (overwrite) the bass drum voice alone into bd[from..to), at its own level and accent: the key
+   * signal for sidechain compression. Passing `bd` must not change `out`.
+   */
+  process(out: Float32Array, from: number, to: number, bd?: Float32Array): void;
   reset(): void;
 }
 
@@ -100,14 +104,21 @@ export interface ReverbDsp {
   reset(): void;
 }
 
-/** Compressor, usable on one device (mono) or on the master bus (stereo, linked). */
+/**
+ * Compressor, usable on one device (mono) or on the master bus (stereo, linked). The detector
+ * listens either to the signal being compressed or to an external key (sidechain).
+ */
 export interface CompressorDsp {
-  /** 'ratio' and 'threshold', normalized. Make-up gain is automatic. */
-  setParam(name: 'ratio' | 'threshold', value: number): void;
-  /** Process mono in place. */
-  process(buf: Float32Array, from: number, to: number): void;
-  /** Process stereo in place with linked gain reduction. */
-  processStereo(l: Float32Array, r: Float32Array, from: number, to: number): void;
+  /**
+   * 'ratio', 'threshold' and 'release': normalized knobs.
+   * 'key': 0 = self-keyed, with automatic make-up gain; any other value = keyed by the `key`
+   * buffer passed to process / processStereo, with no make-up gain (pure ducking: gain <= 1).
+   */
+  setParam(name: 'ratio' | 'threshold' | 'release' | 'key', value: number): void;
+  /** Process mono in place. If `key` is given, the detector reads key[from..to) instead of buf. */
+  process(buf: Float32Array, from: number, to: number, key?: Float32Array): void;
+  /** Process stereo in place with linked gain reduction. `key` as in process. */
+  processStereo(l: Float32Array, r: Float32Array, from: number, to: number, key?: Float32Array): void;
   reset(): void;
 }
 

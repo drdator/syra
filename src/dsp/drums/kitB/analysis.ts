@@ -43,7 +43,7 @@ export interface HitEvent {
  * Render `total` samples, firing `events` (sorted by `at`) sample-accurately, calling `process`
  * in pieces of at most `chunk` samples that are also split at every event, like the engine.
  */
-export function renderEvents(kit: KitB, events: readonly HitEvent[], total: number, chunk: number): Float32Array {
+export function renderEvents(kit: KitB, events: readonly HitEvent[], total: number, chunk: number, bd?: Float32Array): Float32Array {
   const out = new Float32Array(total);
   let pos = 0;
   let e = 0;
@@ -54,7 +54,7 @@ export function renderEvents(kit: KitB, events: readonly HitEvent[], total: numb
     }
     const nextEvent = e < events.length ? events[e].at : total;
     const end = Math.min(total, pos + chunk, nextEvent);
-    kit.process(out, pos, end);
+    kit.process(out, pos, end, bd);
     pos = end;
   }
   return out;

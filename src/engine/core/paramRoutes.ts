@@ -24,7 +24,7 @@ export const R_DIST = 9;
 export const R_DELAY = 10;
 /** delay.steps / delay.triplet: recompute delay time */
 export const R_DELAY_TIME = 11;
-/** name = 'ratio' | 'threshold' */
+/** name = 'ratio' | 'threshold' | 'release' */
 export const R_COMP = 12;
 export const R_COMP_TARGET = 13;
 /** name = 'mode' | 'freq' | 'q' | 'amount' | 'decay' */
@@ -35,6 +35,8 @@ export const R_MASTER = 16;
 export const R_CH_RSEND = 17;
 /** name = 'size' | 'decay' | 'damp' | 'level' */
 export const R_REVERB = 18;
+/** comp.key: 0 = self, 1.. = bass drum of kit index - 1 */
+export const R_COMP_KEY = 19;
 
 export interface ParamRoutes {
   kind: Uint8Array;
@@ -105,7 +107,7 @@ export function buildParamRoutes(): ParamRoutes {
         kind[i] = R_REVERB;
         break;
       case 'comp':
-        kind[i] = last === 'target' ? R_COMP_TARGET : R_COMP;
+        kind[i] = last === 'target' ? R_COMP_TARGET : last === 'key' ? R_COMP_KEY : R_COMP;
         break;
       case 'pcf':
         kind[i] = last === 'target' ? R_PCF_TARGET : R_PCF;
