@@ -156,6 +156,8 @@ export interface Actions {
   // --- arrangement (song mode) ----------------------------------------------------------------
   /** pattern = 0..PATTERN_COUNT-1, or -1 for silence. */
   setArrangementCell(track: TrackId, bar: number, pattern: number): void;
+  /** Several cells at once, as one undo step. */
+  setArrangementCells(cells: { track: TrackId; bar: number; pattern: number }[]): void;
   /** Grow (new bars repeat the last bar) or shrink the song. */
   setSongLength(bars: number): void;
   setLoop(patch: Partial<LoopRegion>): void;
