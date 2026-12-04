@@ -12,6 +12,7 @@ import { ChordModule } from './modules/ChordModule';
 import { DrumModule } from './modules/DrumModule';
 import { EffectsPanel, FilterModule } from './modules/FxRack';
 import { MobileTabs } from './MobileTabs';
+import { ZoomHint } from './ZoomHint';
 
 /** Space pressed where it means play/stop: not in a text field, not on a native select. */
 function isTransportSpace(e: KeyboardEvent): boolean {
@@ -83,6 +84,7 @@ export function App(props: { store: AppStore }) {
         <KnobDefs />
         <Header />
         <AudioAlert />
+        <ZoomHint />
         <p class="rotate-hint">Turn your phone sideways: one instrument per screen, swipe between them.</p>
         <MobileTabs rack={() => rackEl} />
         <main ref={rackEl} class="rack">
