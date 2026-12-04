@@ -4,7 +4,7 @@ import { MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids';
 import { NumberScrub } from './controls/Stepper';
 import { useStore } from './ctx';
 import { download, safeFileName } from './format';
-import { PlayIcon, RedoIcon, Speaker, StopIcon, UndoIcon } from './icons';
+import { FolderIcon, PlayIcon, QuestionIcon, RedoIcon, Speaker, StopIcon, UndoIcon } from './icons';
 
 const PADS = Array.from({ length: STEPS_PER_BAR }, (_, i) => i);
 
@@ -63,7 +63,7 @@ function Transport() {
         onClick={() => actions.togglePlay()}
       >
         {t().playing ? <StopIcon class="play-icon" /> : <PlayIcon class="play-icon" />}
-        <span>{t().playing ? 'Stop' : 'Play'}</span>
+        <span class="bar-label">{t().playing ? 'Stop' : 'Play'}</span>
       </button>
       <div class="mode-switch" role="radiogroup" aria-label="Play mode">
         <button
@@ -233,8 +233,9 @@ function DocMenu() {
           <i style={{ transform: `scaleX(${state.exportProgress ?? 0})` }} />
         </div>
       </Show>
-      <button type="button" class="bar-button doc-button" aria-haspopup="menu" aria-expanded={open()} onClick={() => setOpen(!open())}>
-        File
+      <button type="button" class="bar-button doc-button" aria-haspopup="menu" aria-expanded={open()} aria-label="File" title="File" onClick={() => setOpen(!open())}>
+        <FolderIcon class="bar-icon" />
+        <span class="bar-label">File</span>
       </button>
       <div class="doc-items" role="menu" classList={{ open: open() }} aria-label="File">
         <button type="button" role="menuitem" data-action="new" onClick={run(() => actions.newSong())}>
@@ -351,8 +352,9 @@ function HelpButton() {
   });
   return (
     <div class="help" ref={root}>
-      <button type="button" class="bar-button help-button" aria-haspopup="dialog" aria-expanded={open()} title="How it works" onClick={() => setOpen(!open())}>
-        Help
+      <button type="button" class="bar-button help-button" aria-haspopup="dialog" aria-expanded={open()} aria-label="Help" title="How it works" onClick={() => setOpen(!open())}>
+        <QuestionIcon class="bar-icon" />
+        <span class="bar-label">Help</span>
       </button>
       <Show when={open()}>
         <div class="help-sheet" role="dialog" aria-label="How it works">

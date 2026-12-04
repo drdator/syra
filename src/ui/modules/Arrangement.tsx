@@ -210,7 +210,7 @@ export function Arrangement() {
   };
 
   return (
-    <section class="arrangement" classList={{ open: open(), 'song-mode': songMode() }} aria-label="Arrangement">
+    <section class="arrangement" classList={{ open: open(), 'song-mode': songMode() }} aria-label="Arrangement" data-page="song">
       <div class="arr-toolbar">
         <button
           type="button"
@@ -222,61 +222,61 @@ export function Arrangement() {
           <CaretDown class="chev" />
           <span class="arr-title">Arrangement</span>
         </button>
-        <Show when={open()}>
-          <div class="arr-controls">
+        {/* Hidden by a class (not left out) while closed: on a phone the arrangement is a page of
+            its own, always open, whatever this toggle says. */}
+        <div class="arr-controls" classList={{ closed: !open() }}>
+          <Stepper
+            value={arr().length}
+            min={1}
+            max={MAX_SONG_BARS}
+            label="Song length in bars"
+            caption="Bars"
+            title="Song length in bars. New bars repeat the last bar."
+            onChange={(v) => actions.setSongLength(v)}
+            attrs={{ 'data-song-length': arr().length }}
+          />
+          <div class="loop-group" classList={{ on: arr().loop.enabled }}>
+            <button
+              type="button"
+              class="tgl loop-toggle"
+              aria-pressed={arr().loop.enabled}
+              title="Loop: in song mode, repeat the bars between start and end"
+              data-loop="enabled"
+              onClick={() => actions.setLoop({ enabled: !arr().loop.enabled })}
+            >
+              <RepeatIcon class="loop-icon" /> Loop
+            </button>
             <Stepper
-              value={arr().length}
-              min={1}
-              max={MAX_SONG_BARS}
-              label="Song length in bars"
-              caption="Bars"
-              title="Song length in bars. New bars repeat the last bar."
-              onChange={(v) => actions.setSongLength(v)}
-              attrs={{ 'data-song-length': arr().length }}
+              value={arr().loop.start}
+              min={0}
+              max={arr().loop.end - 1}
+              label="Loop start bar"
+              caption="from"
+              display={(v) => String(v + 1)}
+              onChange={(v) => actions.setLoop({ start: v })}
+              attrs={{ 'data-loop': 'start' }}
             />
-            <div class="loop-group" classList={{ on: arr().loop.enabled }}>
-              <button
-                type="button"
-                class="tgl loop-toggle"
-                aria-pressed={arr().loop.enabled}
-                title="Loop: in song mode, repeat the bars between start and end"
-                data-loop="enabled"
-                onClick={() => actions.setLoop({ enabled: !arr().loop.enabled })}
-              >
-                <RepeatIcon class="loop-icon" /> Loop
-              </button>
-              <Stepper
-                value={arr().loop.start}
-                min={0}
-                max={arr().loop.end - 1}
-                label="Loop start bar"
-                caption="from"
-                display={(v) => String(v + 1)}
-                onChange={(v) => actions.setLoop({ start: v })}
-                attrs={{ 'data-loop': 'start' }}
-              />
-              <Stepper
-                value={arr().loop.end}
-                min={arr().loop.start + 1}
-                max={arr().length}
-                label="Loop end bar (last bar played)"
-                caption="to"
-                onChange={(v) => actions.setLoop({ end: v })}
-                attrs={{ 'data-loop': 'end' }}
-              />
-            </div>
-            <Show when={Object.values(state.automated).some(Boolean)}>
-              <button
-                type="button"
-                class="tool"
-                title="Remove all recorded knob automation from the song"
-                onClick={() => actions.clearAutomation()}
-              >
-                Clear all automation
-              </button>
-            </Show>
+            <Stepper
+              value={arr().loop.end}
+              min={arr().loop.start + 1}
+              max={arr().length}
+              label="Loop end bar (last bar played)"
+              caption="to"
+              onChange={(v) => actions.setLoop({ end: v })}
+              attrs={{ 'data-loop': 'end' }}
+            />
           </div>
-        </Show>
+          <Show when={Object.values(state.automated).some(Boolean)}>
+            <button
+              type="button"
+              class="tool"
+              title="Remove all recorded knob automation from the song"
+              onClick={() => actions.clearAutomation()}
+            >
+              Clear all automation
+            </button>
+          </Show>
+        </div>
       </div>
 
       <div class="arr-body">
