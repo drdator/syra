@@ -103,6 +103,18 @@ describe('integration hooks', () => {
   });
 });
 
+describe('phone tabs', () => {
+  it('has a tab for every page, each with its page in the rack; a tap marks it current', () => {
+    const tabs = $$('.mob-tab');
+    expect(tabs.map((t) => t.dataset.tab)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'pcf', 'fx', 'song']);
+    for (const t of tabs) expect(root.querySelector(`.rack [data-page="${t.dataset.tab}"]`), t.dataset.tab).not.toBeNull();
+    expect($('.mob-tab.on').dataset.tab).toBe('bass1');
+    $('[data-tab="song"]').click();
+    expect($('.mob-tab.on').dataset.tab).toBe('song');
+    expect($('[data-tab="song"]').getAttribute('aria-current')).toBe('page');
+  });
+});
+
 describe('actions', () => {
   it('a key of the bass or chord keyboard plays its note; a drag along the keys plays each', () => {
     const key = (t: string, n: number) => $(`.roll-key[data-track="${t}"][data-key="${n}"]`);
@@ -413,8 +425,10 @@ describe('actions', () => {
   });
 
   it('song length and loop controls (arrangement opens in song mode)', () => {
-    expect(root.querySelector('[data-song-length]')).toBeNull();
+    // Closed in pattern mode: the controls are there but hidden (a phone shows them on the Song page).
+    expect($('.arr-controls').classList.contains('closed')).toBe(true);
     store.actions.setMode('song');
+    expect($('.arr-controls').classList.contains('closed')).toBe(false);
     key($('[data-song-length]'), 'ArrowUp');
     expect(spies.setSongLength).toHaveBeenLastCalledWith(17);
     $('[data-loop="enabled"]').click();

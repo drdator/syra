@@ -38,7 +38,7 @@ function Unit(props: { title: string; class?: string; hue?: string; note?: strin
 export function EffectsPanel() {
   const { state } = useStore();
   return (
-    <section class="module module-fx" style={{ '--hue': TRACK_HUES.fx }} aria-label="Effects and master">
+    <section class="module module-fx" style={{ '--hue': TRACK_HUES.fx }} aria-label="Effects and master" data-page="fx">
       <header class="mod-head">
         <h2 class="mod-title">
           <span class="mod-key" aria-hidden="true" />

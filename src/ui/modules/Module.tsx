@@ -1,5 +1,6 @@
 import type { JSX } from 'solid-js';
 import type { TrackId } from '../../model/ids';
+import { HScrollbar } from '../controls/HScrollbar';
 import { TRACK_HUES } from '../ctx';
 import { PatternSelect, PatternStatus, PatternTools } from './PatternBar';
 
@@ -15,8 +16,14 @@ export function ModuleFrame(props: {
   controls: JSX.Element;
   children: JSX.Element;
 }) {
+  let win: HTMLDivElement | undefined;
   return (
-    <section class={`module module-${props.kind}`} style={{ '--hue': TRACK_HUES[props.track] }} aria-label={props.label ?? props.title}>
+    <section
+      class={`module module-${props.kind}`}
+      style={{ '--hue': TRACK_HUES[props.track] }}
+      aria-label={props.label ?? props.title}
+      data-page={props.track}
+    >
       <header class="mod-head">
         <h2 class="mod-title">
           <span class="mod-key" aria-hidden="true" />
@@ -26,9 +33,13 @@ export function ModuleFrame(props: {
         <PatternStatus track={props.track} />
       </header>
       <div class="mod-controls">{props.controls}</div>
-      <div class="mod-window">
-        <PatternTools track={props.track} />
-        {props.children}
+      {/* The thin scrollbar lies over the box's bottom padding, so it sits outside the scroll box. */}
+      <div class="mod-window-wrap">
+        <div ref={win} class="mod-window">
+          <PatternTools track={props.track} />
+          {props.children}
+        </div>
+        <HScrollbar target={() => win} />
       </div>
     </section>
   );

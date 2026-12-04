@@ -11,6 +11,7 @@ import { BassModule } from './modules/BassModule';
 import { ChordModule } from './modules/ChordModule';
 import { DrumModule } from './modules/DrumModule';
 import { EffectsPanel, FilterModule } from './modules/FxRack';
+import { MobileTabs } from './MobileTabs';
 
 /** Space pressed where it means play/stop: not in a text field, not on a native select. */
 function isTransportSpace(e: KeyboardEvent): boolean {
@@ -36,6 +37,7 @@ function KnobDefs() {
 
 export function App(props: { store: AppStore }) {
   const store = props.store;
+  let rackEl: HTMLElement | undefined;
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -81,7 +83,9 @@ export function App(props: { store: AppStore }) {
         <KnobDefs />
         <Header />
         <AudioAlert />
-        <main class="rack">
+        <p class="rotate-hint">Turn your phone sideways: one instrument per screen, swipe between them.</p>
+        <MobileTabs rack={() => rackEl} />
+        <main ref={rackEl} class="rack">
           <Arrangement />
           <div class="rack-grid">
             <BassModule device="bass1" />

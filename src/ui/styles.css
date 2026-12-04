@@ -1217,15 +1217,28 @@ span.audio-chip {
    Window: pattern tools + step grid
    ------------------------------------------------------------------------------------------ */
 
+.mod-window-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 8px 8px;
+}
+
+/* Scrolls sideways like the arrangement: no bounce at the ends, its own bar hidden in favour of
+   the thin one (.hscroll) in the bottom padding. */
 .mod-window {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  margin: 0 8px 8px;
   padding: 6px 10px 10px;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: none;
+  scrollbar-width: none;
   background: var(--well);
   border: 1px solid var(--edge);
   border-radius: 7px;
@@ -1942,6 +1955,10 @@ span.audio-chip {
   transform: rotate(-90deg);
 }
 
+.arr-controls.closed {
+  display: none !important;
+}
+
 .arr-controls {
   display: flex;
   flex-wrap: wrap;
@@ -2065,6 +2082,14 @@ span.audio-chip {
   left: calc(11px + var(--label-w));
   height: 8px;
   cursor: default;
+}
+
+.mod-window-wrap .hscroll {
+  left: 11px;
+}
+
+.mod-window::-webkit-scrollbar {
+  display: none;
 }
 
 .hscroll.none {
@@ -2533,6 +2558,401 @@ span.audio-chip {
 
   .pattern-status {
     margin-left: 0;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------
+   Phone, landscape: one page per instrument (and Effects, and Song), side by side; swipe between
+   them or tap a tab. The header is one slim row.
+   ------------------------------------------------------------------------------------------ */
+
+.mob-tabs,
+.rotate-hint,
+.bar-icon {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 600px) {
+  .rotate-hint {
+    display: block;
+    margin: 0;
+    padding: 8px 12px;
+    background: var(--panel-hi);
+    color: var(--ink-2);
+    font-size: 12px;
+    text-align: center;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .syra {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  /* --- header: one row --- */
+  .topbar {
+    position: static;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 5px 10px;
+  }
+
+  .topbar .brand,
+  .topbar .song-name {
+    display: none;
+  }
+
+  .topbar .display {
+    height: 34px;
+  }
+
+  .topbar .bar-end {
+    gap: 4px;
+  }
+
+  /* --- tabs --- */
+  .mob-tabs {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    padding: 4px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: #1b1c1f;
+    border-bottom: 1px solid var(--edge);
+  }
+
+  .mob-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mob-tab {
+    display: inline-flex;
+    flex: 1 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-3);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .mob-tab-key {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--hue);
+    opacity: 0.5;
+  }
+
+  .mob-tab.on {
+    background: var(--panel-hi);
+    color: var(--ink);
+    box-shadow: var(--bevel);
+  }
+
+  .mob-tab.on .mob-tab-key {
+    opacity: 1;
+  }
+
+  /* --- the pages --- */
+  .rack {
+    display: flex;
+    flex: 1;
+    gap: 0;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .rack::-webkit-scrollbar {
+    display: none;
+  }
+
+  .rack-grid,
+  .rack-stack {
+    display: contents;
+  }
+
+  .rack > .arrangement,
+  .rack .module {
+    flex: 0 0 100%;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  /* The song comes last, after the instruments and effects. */
+  .rack > .arrangement {
+    order: 1;
+  }
+
+  /* On its own page the arrangement is always open. */
+  .arrangement .arr-body {
+    display: block;
+  }
+
+  .arr-toggle .chev {
+    display: none;
+  }
+
+  .arrangement .arr-controls.closed {
+    display: flex !important;
+  }
+
+  /* The File menu and Help sheet scroll within the screen. */
+  .topbar :is(.doc-items, .help-sheet) {
+    max-height: calc(100dvh - 56px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .topbar .help-sheet {
+    width: min(560px, calc(100vw - 24px));
+  }
+
+  /* Header: Play, File and Help show only their icons (the words are their names and tooltips). */
+  .topbar .bar-label {
+    display: none;
+  }
+
+  .topbar .bar-icon {
+    display: block;
+    font-size: 17px;
+  }
+
+  .topbar .play {
+    min-width: 0;
+    height: 34px;
+    padding: 0 12px;
+  }
+
+  .topbar :is(.doc-button, .help-button) {
+    justify-content: center;
+    width: 34px;
+    padding: 0;
+  }
+
+  .topbar .mode-switch button {
+    height: 26px;
+    padding: 0 9px;
+  }
+
+  /* Header: the sound button keeps its speaker only (its words are in the tooltip). */
+  .topbar .audio-chip {
+    font-size: 0;
+    gap: 0;
+  }
+
+  .topbar .audio-icon {
+    font-size: 17px;
+  }
+
+  /* A page keeps its content's height and scrolls, instead of squashing it. */
+  .rack .module > *,
+  .rack > .arrangement > * {
+    flex-shrink: 0;
+  }
+
+  /* An instrument: name, patterns and knobs in a column on the left, the steps on the right. */
+  .rack .module:not(.module-fx) {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    /* max-content: never squeeze the name and pattern buttons when the page is short. */
+    grid-template-rows: max-content auto;
+    align-content: start;
+  }
+
+  /* Name, bank buttons and pattern on the first line; the eight slot buttons on the second. */
+  .rack .module .pattern-select {
+    display: contents;
+  }
+
+  .rack .module .mod-title {
+    order: 0;
+  }
+
+  .rack .module .seg.banks {
+    order: 1;
+  }
+
+  .rack .module .pattern-status {
+    order: 2;
+  }
+
+  .rack .module .mod-head::after {
+    content: '';
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .rack .module .seg.slots {
+    order: 4;
+  }
+
+  /* Big knobs a little smaller. */
+  .rack .knob-lg {
+    width: 46px;
+  }
+
+  .rack .knob-lg .knob-face {
+    width: 40px;
+    height: 40px;
+  }
+
+  .rack .module .pattern-select :is(.bank, .slot) {
+    min-width: 22px;
+  }
+
+  /* Shorter rows, so a whole pattern fits the screen. */
+  .rack .note-cell,
+  .rack .roll-key {
+    height: 12px;
+    line-height: 12px;
+  }
+
+  .rack .roll-key {
+    font-size: 9px;
+  }
+
+  .rack .flag-cell,
+  .rack .roll-flag-label {
+    height: 13px;
+    font-size: 10px;
+    line-height: 13px;
+  }
+
+  .rack .roll-head {
+    height: 12px;
+  }
+
+  .rack .roll-gap {
+    height: 2px;
+  }
+
+  .rack .voice-name,
+  .rack .drum-cell {
+    height: 19px;
+  }
+
+  .rack .chord-cell {
+    height: 13px;
+    font-size: 9px;
+    line-height: 13px;
+  }
+
+  .rack .mod-window {
+    gap: 4px;
+    padding: 3px 8px 5px;
+  }
+
+  .rack .pattern-tools .tool,
+  .rack .pattern-tools .stepper {
+    height: 22px;
+  }
+
+  .rack .module:not(.module-fx) > .mod-head {
+    grid-column: 1;
+    grid-row: 1;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    min-height: 0;
+    padding: 8px 10px 4px;
+  }
+
+  .rack .module:not(.module-fx) > .mod-controls {
+    grid-column: 1;
+    grid-row: 2;
+    align-content: flex-start;
+    justify-content: flex-start;
+    padding: 4px 10px 10px;
+  }
+
+  .rack .module:not(.module-fx) > .mod-window-wrap {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: stretch;
+    margin: 4px 4px 4px 0;
+  }
+
+  /* The grids fit the page instead of keeping their desktop minimum width; a narrower note column. */
+  .rack {
+    --gutter: 62px;
+  }
+
+  .rack :is(.pattern-tools, .roll, .drum-grid, .pcf-steps) {
+    min-width: 0;
+  }
+
+  .rack .voice-name {
+    padding: 0 5px;
+    font-size: 10px;
+  }
+
+  .rack .pattern-tools .stepper-caption {
+    display: none;
+  }
+
+  /* Dragging across steps paints them; only an up-and-down drag scrolls the page. */
+  .note-cell,
+  .flag-cell,
+  .drum-cell,
+  .pcf-cell,
+  .chord-cell {
+    touch-action: pan-y;
+  }
+}
+
+/* Smaller phones: a narrower knob column, so all 16 steps still fit. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 760px) {
+  .rack .module:not(.module-fx) {
+    grid-template-columns: 236px minmax(0, 1fr);
+  }
+
+  .topbar {
+    gap: 6px;
+    padding: 5px 8px;
+  }
+
+  .topbar .display :is(.scrub, .pos-cell) {
+    min-width: 0;
+    padding: 0 8px;
+  }
+
+  .rack .module:not(.module-fx) > .mod-head {
+    gap: 6px 8px;
+  }
+
+  .rack .module .pattern-select .bank {
+    min-width: 20px;
   }
 }
 
