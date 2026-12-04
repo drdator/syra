@@ -1182,6 +1182,10 @@ span.audio-chip {
   inset: 0;
   background: var(--hue);
   transform-origin: bottom;
+  /* Its own layer: the meters move 25 times a second, and as a layer the GPU only rescales the
+     bar instead of the page repainting around it (measured: about a fifth of SYRA's CPU while
+     playing). */
+  will-change: transform;
 }
 
 .meter-fill.hot {
