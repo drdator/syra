@@ -4,6 +4,7 @@ import { MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids';
 import { NumberScrub } from './controls/Stepper';
 import { useStore } from './ctx';
 import { download, safeFileName } from './format';
+import { PlayIcon, RedoIcon, Speaker, StopIcon, UndoIcon } from './icons';
 
 const PADS = Array.from({ length: STEPS_PER_BAR }, (_, i) => i);
 
@@ -61,7 +62,7 @@ function Transport() {
         title={t().playing ? 'Stop (Space)' : 'Play (Space)'}
         onClick={() => actions.togglePlay()}
       >
-        <span class="play-icon" aria-hidden="true" />
+        {t().playing ? <StopIcon class="play-icon" /> : <PlayIcon class="play-icon" />}
         <span>{t().playing ? 'Stop' : 'Play'}</span>
       </button>
       <div class="mode-switch" role="radiogroup" aria-label="Play mode">
@@ -293,7 +294,7 @@ function AudioChip() {
       when={state.audio !== 'on'}
       fallback={
         <span class="audio-chip audio-on" role="status">
-          <span class="lamp" aria-hidden="true" />
+          <Speaker class="audio-icon" />
           Sound on
         </span>
       }
@@ -310,7 +311,7 @@ function AudioChip() {
         }
         onClick={() => void actions.startAudio()}
       >
-        <span class="lamp" aria-hidden="true" />
+        <Speaker class="audio-icon" />
         {state.audio === 'starting' ? 'Starting…' : state.audio === 'error' ? 'Sound failed. Retry' : 'Turn sound on'}
       </button>
     </Show>
@@ -371,15 +372,6 @@ function HelpButton() {
 }
 
 /** A turning-back arrow for Undo; mirrored for Redo. */
-function TurnArrow(props: { flip?: boolean }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ transform: props.flip ? 'scaleX(-1)' : undefined }}>
-      <path d="M5.5 3.5 2.5 6.5l3 3" />
-      <path d="M2.5 6.5h6.75a4 4 0 0 1 0 8H7" />
-    </svg>
-  );
-}
-
 export function Header() {
   const { state, actions } = useStore();
   return (
@@ -394,10 +386,10 @@ export function Header() {
       <div class="bar-end">
         <div class="history" role="group" aria-label="History">
           <button type="button" class="bar-button icon-button" data-action="undo" disabled={!state.canUndo} onClick={() => actions.undo()} title="Undo (Ctrl/Cmd+Z)" aria-label="Undo">
-            <TurnArrow />
+            <UndoIcon />
           </button>
           <button type="button" class="bar-button icon-button" data-action="redo" disabled={!state.canRedo} onClick={() => actions.redo()} title="Redo (Shift+Ctrl/Cmd+Z)" aria-label="Redo">
-            <TurnArrow flip />
+            <RedoIcon />
           </button>
         </div>
         <DocMenu />

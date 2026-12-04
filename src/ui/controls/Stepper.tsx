@@ -1,5 +1,6 @@
 import { Show, createSignal, type JSX } from 'solid-js';
 import { clamp } from '../format';
+import { Minus, Plus } from '../icons';
 
 interface StepperProps {
   value: number;
@@ -58,11 +59,11 @@ export function Stepper(props: StepperProps) {
     >
       <span class="stepper-caption">{props.caption ?? props.label}</span>
       <button type="button" tabIndex={-1} aria-hidden="true" class="stepper-btn" disabled={props.value <= props.min} onClick={() => set(props.value - 1)}>
-        &minus;
+        <Minus />
       </button>
       <span class="stepper-value">{props.display ? props.display(props.value) : props.value}</span>
       <button type="button" tabIndex={-1} aria-hidden="true" class="stepper-btn" disabled={props.value >= props.max} onClick={() => set(props.value + 1)}>
-        +
+        <Plus />
       </button>
     </div>
   );

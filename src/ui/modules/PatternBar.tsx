@@ -1,9 +1,10 @@
-import { For, Show, createEffect, createSignal, on } from 'solid-js';
+import { For, Show, createEffect, createSignal, on, type JSX } from 'solid-js';
 import type { PatternOp } from '../../app/types';
 import { BANK_NAMES, MAX_STEPS, PATTERNS_PER_BANK, patternName, type TrackId } from '../../model/ids';
 import type { BassPattern, ChordPattern, DrumPattern, PcfPattern } from '../../model/types';
 import { Stepper } from '../controls/Stepper';
 import { TRACK_LABELS, useStore } from '../ctx';
+import { ArrowLeft, ArrowRight, CopyIcon, Dice, Eraser, PasteIcon } from '../icons';
 
 const BANK_IDX = [0, 1, 2, 3];
 const SLOT_IDX = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -127,8 +128,17 @@ export function PatternTools(props: { track: TrackId }) {
   const track = props.track;
   const pattern = () => state.song.patterns[track][state.song.selected[track]];
   const hasNotes = track === 'bass1' || track === 'bass2' || track === 'chord';
-  const tool = (op: PatternOp, label: string, title: string) => (
-    <button type="button" class="tool" data-track={track} data-op={op} title={title} aria-label={title} onClick={() => actions.patternOp(track, op)}>
+  const tool = (op: PatternOp, label: JSX.Element, title: string, icon = false) => (
+    <button
+      type="button"
+      class="tool"
+      classList={{ 'icon-tool': icon }}
+      data-track={track}
+      data-op={op}
+      title={title}
+      aria-label={title}
+      onClick={() => actions.patternOp(track, op)}
+    >
       {label}
     </button>
   );
@@ -146,8 +156,8 @@ export function PatternTools(props: { track: TrackId }) {
         attrs={{ 'data-track': track, 'data-length': pattern().length }}
       />
       <span class="tool-group">
-        {tool('shiftLeft', '←', 'Shift the pattern one step left')}
-        {tool('shiftRight', '→', 'Shift the pattern one step right')}
+        {tool('shiftLeft', <ArrowLeft />, 'Shift the pattern one step left', true)}
+        {tool('shiftRight', <ArrowRight />, 'Shift the pattern one step right', true)}
       </span>
       <Show when={hasNotes}>
         <span class="tool-group">
@@ -157,16 +167,24 @@ export function PatternTools(props: { track: TrackId }) {
       </Show>
       <span class="tool-spacer" />
       <span class="tool-group">
-        {tool('randomize', 'Random', 'Replace this pattern with a random one')}
-        {tool('clear', 'Clear', 'Clear every step of this pattern')}
+        {tool('randomize', <Dice />, 'Random: replace this pattern with a random one', true)}
+        {tool('clear', <Eraser />, 'Clear every step of this pattern', true)}
       </span>
       <span class="tool-group">
-        <button type="button" class="tool" data-track={track} data-op="copy" title="Copy this pattern" onClick={() => actions.copyPattern(track)}>
-          Copy
+        <button
+          type="button"
+          class="tool icon-tool"
+          data-track={track}
+          data-op="copy"
+          title="Copy this pattern"
+          aria-label="Copy this pattern"
+          onClick={() => actions.copyPattern(track)}
+        >
+          <CopyIcon />
         </button>
         <button
           type="button"
-          class="tool"
+          class="tool icon-tool"
           data-track={track}
           data-op="paste"
           disabled={state.clipboard !== clipKind(track)}
@@ -175,9 +193,10 @@ export function PatternTools(props: { track: TrackId }) {
               ? 'Paste the copied pattern over this one'
               : 'Nothing to paste: copy a pattern of this kind first'
           }
+          aria-label="Paste the copied pattern over this one"
           onClick={() => actions.pastePattern(track)}
         >
-          Paste
+          <PasteIcon />
         </button>
       </span>
     </div>

@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js';
+import { For, Show, type JSX } from 'solid-js';
 import { paramSpec, type ParamId } from '../../model/params';
 import { useStore } from '../ctx';
 import { formatParam, paramName } from '../format';
@@ -24,6 +24,8 @@ export function ParamToggle(props: {
   id: ParamId;
   label?: string;
   names?: [string, string];
+  /** Shown in place of the two names (which stay as the accessible name and tooltip). */
+  icons?: [JSX.Element, JSX.Element];
   title?: string;
   queue?: boolean;
   exclusive?: boolean;
@@ -81,11 +83,11 @@ export function ParamToggle(props: {
           </>
         }
       >
-        <span class="choice-opt" classList={{ sel: !on() }} aria-hidden="true">
-          {names()[0]}
+        <span class="choice-opt" classList={{ sel: !on(), icon: !!props.icons }} aria-hidden="true">
+          {props.icons ? props.icons[0] : names()[0]}
         </span>
-        <span class="choice-opt" classList={{ sel: on() }} aria-hidden="true">
-          {names()[1]}
+        <span class="choice-opt" classList={{ sel: on(), icon: !!props.icons }} aria-hidden="true">
+          {props.icons ? props.icons[1] : names()[1]}
         </span>
       </Show>
       <Show when={state.automated[props.id]}>
