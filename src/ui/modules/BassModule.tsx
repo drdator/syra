@@ -3,6 +3,7 @@ import { MAX_STEPS, NOTE_NAMES, type BassId } from '../../model/ids';
 import type { BassStep } from '../../model/types';
 import { Knob } from '../controls/Knob';
 import { ParamToggle } from '../controls/Switches';
+import { WaveSawtooth, WaveSquare } from '../icons';
 import { TRACK_LABELS, usePlayStep, useStore } from '../ctx';
 import { MixGroup } from './Channel';
 import { ModuleFrame } from './Module';
@@ -31,7 +32,12 @@ export function BassModule(props: { device: BassId }) {
       controls={
         <>
           <div class="ctl-group sound" role="group" aria-label={`${TRACK_LABELS[d]} sound`}>
-            <ParamToggle id={`${d}.wave`} names={['Saw', 'Square']} title="Oscillator waveform" />
+            <ParamToggle
+              id={`${d}.wave`}
+              names={['Saw', 'Square']}
+              icons={[<WaveSawtooth />, <WaveSquare />]}
+              title="Oscillator waveform"
+            />
             <Knob id={`${d}.tune`} size="sm" />
             <Knob id={`${d}.cutoff`} size="lg" />
             <Knob id={`${d}.reso`} size="lg" />

@@ -263,17 +263,8 @@ body {
 }
 
 .play-icon {
-  width: 10px;
-  height: 12px;
-  background: currentColor;
-  clip-path: polygon(0 0, 100% 50%, 0 100%);
-}
-
-.play.playing .play-icon {
-  width: 10px;
-  height: 10px;
-  clip-path: none;
-  border-radius: 1px;
+  flex: none;
+  font-size: 13px;
 }
 
 /* Two-way and many-way switches share one look: a dark slot with the chosen option raised. */
@@ -338,6 +329,7 @@ button.audio-chip:hover:not(:disabled) {
   justify-content: center;
   width: 32px;
   padding: 0;
+  font-size: 16px;
 }
 
 .bar-button:disabled {
@@ -646,24 +638,27 @@ span.audio-chip {
   color: var(--ink-3);
 }
 
-.audio-on .lamp {
-  background: var(--ok);
-  box-shadow: 0 0 7px var(--ok);
+/* The speaker in the sound chip, coloured by state: green on, amber off or starting, red failed. */
+.audio-icon {
+  flex: none;
+  font-size: 15px;
 }
 
-.audio-off .lamp,
-.audio-starting .lamp {
-  background: var(--key-3);
-  box-shadow: 0 0 7px color-mix(in srgb, var(--key-3) 70%, transparent);
+.audio-on .audio-icon {
+  color: var(--ok);
 }
 
-.audio-starting .lamp {
+.audio-off .audio-icon,
+.audio-starting .audio-icon {
+  color: var(--key-3);
+}
+
+.audio-starting .audio-icon {
   animation: syra-blink 0.6s steps(2, jump-none) infinite;
 }
 
-.audio-error .lamp {
-  background: var(--rec);
-  box-shadow: 0 0 7px var(--rec);
+.audio-error .audio-icon {
+  color: var(--rec);
 }
 
 .audio-alert {
@@ -1036,16 +1031,12 @@ span.audio-chip {
   box-shadow: var(--bevel);
 }
 
-/* The wave switch stacks its two options to keep the bass panel on one row. */
-.module-bass .choice {
-  flex-direction: column;
-  height: auto;
-}
-
-.module-bass .choice-opt {
+/* Icons (the bass wave switch): side by side, the icon a little larger than the text was. */
+.choice-opt.icon {
   justify-content: center;
-  height: 20px;
-  min-width: 50px;
+  min-width: 30px;
+  padding: 0 7px;
+  font-size: 16px;
 }
 
 .tgl {
@@ -1121,15 +1112,21 @@ span.audio-chip {
   display: block;
 }
 
+.syra {
+  /* Phosphor's caret-down (Bold), for drawing with a mask in any colour. */
+  --caret-down: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20256%20256'%3E%3Cpath%20d='M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z'/%3E%3C/svg%3E");
+}
+
 .pselect-box::after {
   content: '';
   position: absolute;
-  top: 12px;
-  right: 9px;
-  width: 6px;
-  height: 4px;
+  top: 9px;
+  right: 8px;
+  width: 10px;
+  height: 10px;
   background: var(--ink-3);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  -webkit-mask: var(--caret-down) center / contain no-repeat;
+  mask: var(--caret-down) center / contain no-repeat;
   pointer-events: none;
 }
 
@@ -1275,6 +1272,16 @@ span.audio-chip {
   color: var(--ink-4);
 }
 
+/* A tool shown as an icon (its name is in the tooltip). */
+.icon-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 0 6px;
+  font-size: 15px;
+}
+
 .stepper {
   display: inline-flex;
   align-items: center;
@@ -1299,6 +1306,9 @@ span.audio-chip {
 }
 
 .stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 20px;
   height: 20px;
   padding: 0;
@@ -1306,7 +1316,7 @@ span.audio-chip {
   border-radius: 3px;
   background: transparent;
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: 10px;
   line-height: 1;
 }
 
