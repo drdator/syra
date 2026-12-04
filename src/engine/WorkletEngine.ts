@@ -9,10 +9,15 @@
 import { DEVICE_IDS, DRUM_IDS, BASS_IDS, TRACK_IDS, type BassId, type DrumId, type TrackId } from '../model/ids';
 import { PARAM_IDS, isParamId, paramIndex, type ParamId } from '../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song } from '../model/types';
+import { IdleWatch } from './idle';
 import { PROCESSOR_NAME, type FromWorklet, type ToWorklet } from './protocol';
 import type { Engine, EnginePosition, MeterLevels, RenderOptions } from './types';
 import { renderWav } from './wav';
 import workletUrl from './worklet.ts?worker&url';
+
+/** Messages that make a sound, and so wake a resting context. Others (knobs, patterns) only change
+ *  state, which the worklet takes in when it runs again. */
+const WAKES = new Set<ToWorklet['t']>(['play', 'drum', 'bass', 'chord']);
 
 export class WorkletEngine implements Engine {
   private ctx: AudioContext | null = null;
@@ -20,6 +25,9 @@ export class WorkletEngine implements Engine {
   private starting: Promise<void> | null = null;
   private isRunning = false;
   private disposed = false;
+  /** Stopped and silent for a while: the context is suspended until the next sound (idle.ts). */
+  private resting = false;
+  private readonly idle = new IdleWatch();
   private readonly positionListeners = new Set<(pos: EnginePosition) => void>();
   private readonly meterListeners = new Set<(levels: MeterLevels) => void>();
   private readonly queuedListeners = new Set<(id: ParamId, value: number) => void>();
@@ -31,8 +39,12 @@ export class WorkletEngine implements Engine {
   start(): Promise<void> {
     if (this.disposed) return Promise.reject(new Error('engine disposed'));
     if (this.isRunning && this.ctx) {
-      // Resume if the browser suspended us (e.g. a gesture-less resume earlier).
-      if (this.ctx.state === 'suspended') return this.ctx.resume();
+      // Resume if the browser suspended us (e.g. a gesture-less resume earlier), or we rested.
+      if (this.ctx.state === 'suspended') {
+        this.resting = false;
+        this.idle.reset();
+        return this.ctx.resume();
+      }
       return Promise.resolve();
     }
     if (!this.starting) {
@@ -69,11 +81,13 @@ export class WorkletEngine implements Engine {
   private onMessage(m: FromWorklet): void {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'pos') {
+      this.idle.setPlaying(m.playing);
       const active = {} as Record<TrackId, number>;
       for (let i = 0; i < TRACK_IDS.length; i++) active[TRACK_IDS[i]] = m.a[i] ?? -1;
       const pos: EnginePosition = { playing: m.playing, mode: m.mode, step: m.step, bar: Math.floor(m.step / 16), active };
       for (const cb of this.positionListeners) cb(pos);
     } else if (m.t === 'meter') {
+      if (this.idle.report([...m.d, ...m.m])) this.rest();
       const devices = {} as MeterLevels['devices'];
       for (let i = 0; i < DEVICE_IDS.length; i++) devices[DEVICE_IDS[i]] = m.d[i] ?? 0;
       const levels: MeterLevels = { devices, master: [m.m[0] ?? 0, m.m[1] ?? 0] };
@@ -88,7 +102,28 @@ export class WorkletEngine implements Engine {
 
   private post(msg: ToWorklet): void {
     if (!this.isRunning || !this.node) return;
+    if (this.resting && WAKES.has(msg.t)) this.wake();
+    if (msg.t === 'play') this.idle.setPlaying(true);
     this.node.port.postMessage(msg);
+  }
+
+  /** Suspend the context: nothing is playing and every tail has died away. */
+  private rest(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.resting) return;
+    this.resting = true;
+    void ctx.suspend().catch(() => {
+      this.resting = false;
+    });
+  }
+
+  /** Resume for a sound. Called in the same task as the click or key that asked for it, so a
+   *  browser that wants a user gesture for resume() gets one. */
+  private wake(): void {
+    this.resting = false;
+    this.idle.reset();
+    const ctx = this.ctx;
+    if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => {});
   }
 
   loadSong(song: Song): void {
