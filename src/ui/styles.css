@@ -2594,7 +2594,10 @@ span.audio-chip {
   .syra {
     display: flex;
     flex-direction: column;
+    /* Exactly the visible area. Not the desktop min-height of 100vh: on iOS that is the whole
+       screen, taller than what Safari's bars leave, and Safari slides the header under its bar. */
     height: 100dvh;
+    min-height: 0;
   }
 
   /* --- header: one row --- */
