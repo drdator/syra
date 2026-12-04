@@ -991,6 +991,21 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     engine.setArrangement(clone(state.song.arrangement));
   }
 
+  /** Several cells at once (a selection): one undo step, one engine update. */
+  function setArrangementCells(cells: { track: TrackId; bar: number; pattern: number }[]) {
+    const len = state.song.arrangement.length;
+    const changes = cells
+      .filter((c) => validTrack(c.track) && Number.isInteger(c.bar) && c.bar >= 0 && c.bar < len && Number.isFinite(c.pattern))
+      .map((c) => ({ ...c, pattern: Math.max(-1, Math.min(PATTERN_COUNT - 1, Math.round(c.pattern))) }))
+      .filter((c) => state.song.arrangement.tracks[c.track][c.bar] !== c.pattern);
+    if (changes.length === 0) return;
+    checkpoint();
+    batch(() => {
+      for (const c of changes) setState('song', 'arrangement', 'tracks', c.track, c.bar, c.pattern);
+    });
+    engine.setArrangement(clone(state.song.arrangement));
+  }
+
   /**
    * Clamp a loop region so that 0 <= start < end <= length. When both ends were given and are
    * reversed they are swapped; when only one end moved past the other, the other one follows.
@@ -1211,6 +1226,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     auditionBass,
     auditionChord,
     setArrangementCell,
+    setArrangementCells,
     setSongLength,
     setLoop,
     setSongName,

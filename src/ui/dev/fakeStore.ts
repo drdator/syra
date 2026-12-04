@@ -435,6 +435,12 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       snapshot();
       setState('song', 'arrangement', 'tracks', t, bar, Math.max(-1, Math.min(PATTERN_COUNT - 1, pattern)));
     },
+    setArrangementCells: (cells) => {
+      const ok = cells.filter((c) => c.bar >= 0 && c.bar < state.song.arrangement.length);
+      if (ok.length === 0) return;
+      snapshot();
+      for (const c of ok) setState('song', 'arrangement', 'tracks', c.track, c.bar, Math.max(-1, Math.min(PATTERN_COUNT - 1, c.pattern)));
+    },
     setSongLength: (bars) => {
       const n = Math.max(1, Math.min(MAX_SONG_BARS, Math.round(bars)));
       snapshot();

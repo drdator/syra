@@ -231,11 +231,33 @@ describe('document edits are forwarded with the narrowest call', () => {
     expect(engine.calls.length).toBe(n);
   });
 
+  it('several arrangement cells at once are one undo step', () => {
+    const { a, s } = setup({ song: testSong() });
+    a.setArrangementCell('drumB', 3, 7);
+    a.setArrangementCells([
+      { track: 'bass1', bar: 1, pattern: 5 },
+      { track: 'bass2', bar: 2, pattern: 9 },
+    ]);
+    a.undo();
+    expect(s.song.arrangement.tracks.bass1[1]).toBe(0);
+    expect(s.song.arrangement.tracks.bass2[2]).toBe(0);
+    expect(s.song.arrangement.tracks.drumB[3]).toBe(7);
+  });
+
   it('arrangement cells, length and loop', () => {
     const { a, s, engine } = setup({ song: testSong() });
     a.setArrangementCell('drumB', 3, 7);
     expect(s.song.arrangement.tracks.drumB[3]).toBe(7);
     expect(engine.names()).toEqual(['setArrangement']);
+    // Several at once: one engine update, one undo step; bad cells are skipped.
+    a.setArrangementCells([
+      { track: 'bass2', bar: 1, pattern: 5 },
+      { track: 'bass2', bar: 2, pattern: 99 },
+      { track: 'drumA', bar: 999, pattern: 1 },
+    ]);
+    expect(s.song.arrangement.tracks.bass2[1]).toBe(5);
+    expect(s.song.arrangement.tracks.bass2[2]).toBe(31);
+    expect(engine.names()).toEqual(['setArrangement', 'setArrangement']);
     a.setLoop({ enabled: true, start: 10, end: 4 });
     expect(s.song.arrangement.loop).toEqual({ enabled: true, start: 4, end: 10 });
     a.setLoop({ start: 99 });
