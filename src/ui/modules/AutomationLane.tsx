@@ -17,6 +17,7 @@
  * Times snap to whole steps; hold Shift while dragging to place freely. Each drag is one undo step.
  */
 import { Index, Show, createEffect, createMemo, createSignal, on } from 'solid-js';
+import { CaretDown } from '../icons';
 import { STEPS_PER_BAR } from '../../model/ids';
 import { collapseRuns, isRamped, paramPoints, simplifyPoints, valueAt } from '../../model/automation';
 import { PARAMS, paramMax, paramSpec, type ParamId } from '../../model/params';
@@ -63,6 +64,19 @@ const GROUPS: { head: string; label: string }[] = [
   { head: 'duck', label: 'Ducker' },
   { head: 'master', label: 'Master' },
 ];
+
+/** The instrument or unit a control belongs to, as the menu groups them. */
+export function groupLabel(id: ParamId): string {
+  const head = id.split('.')[0];
+  return GROUPS.find((g) => g.head === head)?.label ?? head;
+}
+
+/** The control's name without its instrument ("Closed Hat Decay" for Drum B Closed Hat Decay). */
+export function shortName(id: ParamId): string {
+  const full = paramName(id);
+  const group = groupLabel(id);
+  return full.startsWith(`${group} `) ? full.slice(group.length + 1) : full;
+}
 
 /** How close (px) to the line a click must be to land on it. */
 const NEAR_PX = 6;
@@ -436,51 +450,51 @@ export function AutomationLane() {
 
   return (
     <>
-      <div class="lane-head">
-        <span class="arr-corner lane-title">Automation</span>
-        <label class="lane-pick">
-          <span class="visually-hidden">Control shown in the automation lane</span>
-          <select ref={picker} data-lane-param onChange={(e) => pickLaneParam(e.currentTarget.value.replace(/^auto:/, '') as ParamId)}>
-            <Show when={automatedList().length > 0}>
-              <optgroup label="Automated">
-                {automatedList().map((p) => (
-                  // A value of its own, so the browser never takes this copy for the one below.
-                  <option value={`auto:${p.id}`}>{paramName(p.id)}</option>
-                ))}
-              </optgroup>
-            </Show>
-            {groups().map((g) => (
-              <optgroup label={g.label}>
-                {g.params.map((p) => (
-                  <option value={p.id}>
-                    {paramName(p.id)}
-                    {state.automated[p.id] ? ' •' : ''}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <span class="lane-now" title="The value at the play position">
-          {formatParam(param(), nowValue())}
-        </span>
-        <span class="lane-hint">
-          Touch a knob to see it here. Click the line to add a point, drag to select, Option-drag to draw.
-        </span>
-        <Show when={sel().size > 1}>
-          <span class="lane-sel">{sel().size} selected</span>
-        </Show>
-        <Show when={state.automated[param()]}>
-          <button type="button" class="tool" data-lane-clear onClick={() => actions.clearAutomation(param())}>
-            Clear
-          </button>
-        </Show>
-      </div>
       <div class="lane-row" style={{ '--hue': 'var(--cool)' }}>
-        <span class="arr-track lane-scale" aria-hidden="true">
-          <span>{formatParam(param(), max())}</span>
-          <span>{formatParam(param(), 0)}</span>
-        </span>
+        {/* The sidebar cell: which control (instrument above, control below; the menu lies over
+            both, invisible), its value at the play position, and Clear at the bottom. */}
+        <div class="arr-track lane-side">
+          <label class="lane-pick" title={`${paramName(param())}: pick the control shown in the lane`}>
+            <span class="lane-pick-group" aria-hidden="true">
+              {groupLabel(param())}
+              <CaretDown class="lane-pick-arrow" />
+            </span>
+            <span class="lane-pick-name" aria-hidden="true">
+              {shortName(param())}
+            </span>
+            <select ref={picker} data-lane-param aria-label="Control shown in the automation lane" onChange={(e) => pickLaneParam(e.currentTarget.value.replace(/^auto:/, '') as ParamId)}>
+              <Show when={automatedList().length > 0}>
+                <optgroup label="Automated">
+                  {automatedList().map((p) => (
+                    // A value of its own, so the browser never takes this copy for the one below.
+                    <option value={`auto:${p.id}`}>{paramName(p.id)}</option>
+                  ))}
+                </optgroup>
+              </Show>
+              {groups().map((g) => (
+                <optgroup label={g.label}>
+                  {g.params.map((p) => (
+                    <option value={p.id}>
+                      {paramName(p.id)}
+                      {state.automated[p.id] ? ' •' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <span class="lane-now" title="The value at the play position">
+            {formatParam(param(), nowValue())}
+            <Show when={sel().size > 1}>
+              <span class="lane-sel">{sel().size} selected</span>
+            </Show>
+          </span>
+          <Show when={state.automated[param()]}>
+            <button type="button" class="tool lane-clear" data-lane-clear onClick={() => actions.clearAutomation(param())}>
+              Clear
+            </button>
+          </Show>
+        </div>
         <div
           ref={area}
           class="lane-area"
@@ -493,6 +507,12 @@ export function AutomationLane() {
           onKeyDown={onAreaKey}
           onContextMenu={(e) => e.preventDefault()}
         >
+          <span class="lane-scale lane-scale-top" aria-hidden="true">
+            {formatParam(param(), max())}
+          </span>
+          <span class="lane-scale lane-scale-bottom" aria-hidden="true">
+            {formatParam(param(), 0)}
+          </span>
           <svg class="lane-svg" viewBox={`0 0 ${total()} 100`} preserveAspectRatio="none" aria-hidden="true">
             <path class="lane-fill" d={`${path()} V 100 H 0 Z`} />
             <path class="lane-line" d={path()} />
