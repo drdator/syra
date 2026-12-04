@@ -430,6 +430,12 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     auditionChord: () => {
       if (state.audio !== 'on') void startAudio();
     },
+    auditionBassNote: () => {
+      if (state.audio !== 'on') void startAudio();
+    },
+    auditionChordNote: () => {
+      if (state.audio !== 'on') void startAudio();
+    },
     setArrangementCell: (t, bar, pattern) => {
       if (bar < 0 || bar >= state.song.arrangement.length) return;
       snapshot();

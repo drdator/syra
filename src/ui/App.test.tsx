@@ -104,6 +104,21 @@ describe('integration hooks', () => {
 });
 
 describe('actions', () => {
+  it('a key of the bass or chord keyboard plays its note; a drag along the keys plays each', () => {
+    const key = (t: string, n: number) => $(`.roll-key[data-track="${t}"][data-key="${n}"]`);
+    pointer('pointerdown', key('bass1', 9));
+    expect(spies.auditionBassNote).toHaveBeenLastCalledWith('bass1', 9);
+    pointer('pointerenter', key('bass1', 8));
+    expect(spies.auditionBassNote).toHaveBeenLastCalledWith('bass1', 8);
+    window.dispatchEvent(new Event('pointerup'));
+    pointer('pointerenter', key('bass1', 7)); // button up: nothing
+    expect(spies.auditionBassNote).toHaveBeenCalledTimes(2);
+    // Chords: the default kind until one is picked in the Chord row.
+    pointer('pointerdown', key('chord', 12));
+    window.dispatchEvent(new Event('pointerup'));
+    expect(spies.auditionChordNote).toHaveBeenLastCalledWith(12, 3);
+  });
+
   it('bass note cell sets the note, auditions it, and a second click makes a rest', () => {
     const cell = $('[data-track="bass2"][data-step="3"][data-note="5"]');
     cell.click();

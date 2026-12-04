@@ -1,5 +1,5 @@
 import { For, Index, createSignal } from 'solid-js';
-import { CHORD_TYPES } from '../../model/chords';
+import { CHORD_TYPES, DEFAULT_CHORD } from '../../model/chords';
 import { MAX_STEPS, NOTE_NAMES } from '../../model/ids';
 import type { ChordStep } from '../../model/types';
 import { Knob } from '../controls/Knob';
@@ -7,6 +7,7 @@ import { TRACK_LABELS, usePlayStep, useStore } from '../ctx';
 import { MixGroup } from './Channel';
 import { ModuleFrame } from './Module';
 import { gridKeyNav } from './gridNav';
+import { RollKeys } from './RollKeys';
 
 const STEPS = Array.from({ length: MAX_STEPS }, (_, i) => i);
 /** Note rows top to bottom: the high C first. */
@@ -109,14 +110,7 @@ function ChordRoll() {
     <div class="roll chord-roll" role="grid" aria-label={`${TRACK_LABELS.chord} steps`} onKeyDown={gridKeyNav}>
       <div class="roll-keys" aria-hidden="true">
         <div class="roll-head" />
-        <For each={NOTES}>
-          {(n) => (
-            <div class="roll-key" classList={{ black: BLACK.has(n % 12), c: n % 12 === 0 }}>
-              {NOTE_NAMES[n]}
-              {n === 12 ? '′' : ''}
-            </div>
-          )}
-        </For>
+        <RollKeys track="chord" onPlay={(n) => actions.auditionChordNote(n, brush() ?? DEFAULT_CHORD)} />
         <div class="roll-gap" />
         <div class="roll-flag-label chord-label" title="Which chord is built on the step's note">
           Chord

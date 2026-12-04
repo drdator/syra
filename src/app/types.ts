@@ -152,6 +152,10 @@ export interface Actions {
   auditionBass(device: BassId, step: number): void;
   /** Hear the chord on a step of the chord track's selected pattern. */
   auditionChord(step: number): void;
+  /** Hear a key of the bass roll's keyboard (0..12 above its base C). */
+  auditionBassNote(device: BassId, note: number): void;
+  /** Hear a chord of this type on a key of the chord roll's keyboard (0..12). */
+  auditionChordNote(note: number, chordType: number): void;
 
   // --- arrangement (song mode) ----------------------------------------------------------------
   /** pattern = 0..PATTERN_COUNT-1, or -1 for silence. */

@@ -8,6 +8,7 @@ import { TRACK_LABELS, usePlayStep, useStore } from '../ctx';
 import { MixGroup } from './Channel';
 import { ModuleFrame } from './Module';
 import { gridKeyNav } from './gridNav';
+import { RollKeys } from './RollKeys';
 
 const STEPS = Array.from({ length: MAX_STEPS }, (_, i) => i);
 /** Note rows top to bottom: the high C first. */
@@ -91,14 +92,7 @@ function BassRoll(props: { device: BassId }) {
     <div class="roll" role="grid" aria-label={`${TRACK_LABELS[d]} steps`} onKeyDown={gridKeyNav}>
       <div class="roll-keys" aria-hidden="true">
         <div class="roll-head" />
-        <For each={NOTES}>
-          {(n) => (
-            <div class="roll-key" classList={{ black: BLACK.has(n % 12), c: n % 12 === 0 }}>
-              {NOTE_NAMES[n]}
-              {n === 12 ? '′' : ''}
-            </div>
-          )}
-        </For>
+        <RollKeys track={d} onPlay={(n) => actions.auditionBassNote(d, n)} />
         <div class="roll-gap" />
         <For each={FLAGS}>{(f) => <div class="roll-flag-label" title={f.title}>{f.label}</div>}</For>
       </div>
