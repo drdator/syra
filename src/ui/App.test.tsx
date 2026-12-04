@@ -341,20 +341,60 @@ describe('actions', () => {
     expect(spies.locate).toHaveBeenLastCalledWith(5);
   });
 
-  it('arrangement: dragging from a bar repeats it along the track', () => {
+  it('arrangement: Option-dragging from a bar repeats it along the track', () => {
     const t = store.state.song.arrangement.tracks.drumB;
     expect(t[4]).toBe(0);
-    pointer('pointerdown', $('[data-arr-track="drumB"][data-arr-bar="4"]'));
+    pointer('pointerdown', $('[data-arr-track="drumB"][data-arr-bar="4"]'), { altKey: true });
     pointer('pointerover', $('[data-arr-track="drumB"][data-arr-bar="5"]'));
     pointer('pointerover', $('[data-arr-track="bass1"][data-arr-bar="6"]')); // other track: ignored
     window.dispatchEvent(new Event('pointerup'));
     expect(spies.setArrangementCell).not.toHaveBeenCalledWith('bass1', 6, expect.anything());
     store.actions.setArrangementCell('drumB', 6, 3);
-    pointer('pointerdown', $('[data-arr-track="drumB"][data-arr-bar="6"]'));
+    pointer('pointerdown', $('[data-arr-track="drumB"][data-arr-bar="6"]'), { altKey: true });
     pointer('pointerover', $('[data-arr-track="drumB"][data-arr-bar="7"]'));
     pointer('pointerover', $('[data-arr-track="drumB"][data-arr-bar="8"]'));
     window.dispatchEvent(new Event('pointerup'));
     expect(store.state.song.arrangement.tracks.drumB.slice(6, 9)).toEqual([3, 3, 3]);
+  });
+
+  it('arrangement: a drag selects a block of bars, Shift-click adds one; a pick or key changes them all', () => {
+    const cell = (t: string, b: number) => $(`[data-arr-track="${t}"][data-arr-bar="${b}"]`);
+    const selected = () => $$('.arr-cell.sel').map((c) => `${c.dataset.arrTrack}:${c.dataset.arrBar}`);
+    const before = store.state.song.arrangement.tracks.bass1.slice();
+    pointer('pointerdown', cell('bass1', 2));
+    pointer('pointerover', cell('bass1', 3));
+    pointer('pointerover', cell('bass2', 4));
+    window.dispatchEvent(new Event('pointerup'));
+    // A plain drag only selects: nothing changed.
+    expect(store.state.song.arrangement.tracks.bass1).toEqual(before);
+    expect(selected()).toEqual(['bass1:2', 'bass1:3', 'bass1:4', 'bass2:2', 'bass2:3', 'bass2:4']);
+    expect($('.arr-picker-label').textContent).toMatch(/^6 bars: /);
+    // Moving on after the pointer is up changes nothing.
+    pointer('pointerover', cell('drumA', 6));
+    expect(selected()).toHaveLength(6);
+    // Shift-click adds a bar, and again takes it out.
+    pointer('pointerdown', cell('chord', 9), { shiftKey: true });
+    expect(selected()).toContain('chord:9');
+    pointer('pointerdown', cell('chord', 9), { shiftKey: true });
+    expect(selected()).not.toContain('chord:9');
+    pointer('pointerdown', cell('chord', 9), { shiftKey: true });
+    // A pattern goes into all seven, as one action.
+    root.querySelectorAll<HTMLElement>('.arr-picker .bank')[1].click(); // bank B
+    $('[data-arr-pick="10"]').click();
+    expect(spies.setArrangementCells).toHaveBeenCalledTimes(1);
+    for (const k of selected()) {
+      const [t, b] = k.split(':');
+      expect(store.state.song.arrangement.tracks[t as 'bass1'][Number(b)], k).toBe(10);
+    }
+    expect($('.arr-picker-label').textContent).toBe('7 bars: B3');
+    // Keys on one of them change them all.
+    key(cell('bass2', 3), 'Delete');
+    expect(store.state.song.arrangement.tracks.bass2.slice(2, 5)).toEqual([-1, -1, -1]);
+    expect(store.state.song.arrangement.tracks.chord[9]).toBe(-1);
+    // A plain click goes back to one bar.
+    pointer('pointerdown', cell('drumB', 1));
+    window.dispatchEvent(new Event('pointerup'));
+    expect(selected()).toEqual(['drumB:1']);
   });
 
   it('song length and loop controls (arrangement opens in song mode)', () => {

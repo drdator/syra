@@ -1,4 +1,4 @@
-import { For, Index, Show, createEffect, createSelector, createSignal, on } from 'solid-js';
+import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import {
   BANK_NAMES,
   MAX_SONG_BARS,
@@ -10,6 +10,8 @@ import {
   type TrackId,
 } from '../../model/ids';
 import { Stepper } from '../controls/Stepper';
+import { HScrollbar } from '../controls/HScrollbar';
+import { CaretDown, RepeatIcon } from '../icons';
 import { AutomationLane } from './AutomationLane';
 import { laneReveal } from '../laneFocus';
 import { TRACK_HUES, TRACK_LABELS, useStore } from '../ctx';
@@ -45,71 +47,166 @@ export function Arrangement() {
     ),
   );
 
+  // The selection: the cell last clicked (the anchor), and every selected cell, as "track:bar".
   const [sel, setSel] = createSignal<Cell | null>(null);
-  const isSel = createSelector<string | null, string>(() => {
-    const s = sel();
-    return s ? `${s.track}:${s.bar}` : null;
-  });
+  const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
+  const keyOf = (c: Cell) => `${c.track}:${c.bar}`;
+  const cellOf = (k: string): Cell => {
+    const [track, bar] = k.split(':');
+    return { track: track as TrackId, bar: Number(bar) };
+  };
+  const selCells = createMemo(() => [...picked()].map(cellOf));
   const [brush, setBrush] = createSignal(0);
   const [bank, setBank] = createSignal(0);
 
   // Keep the selection inside the song when it shrinks.
   createEffect(() => {
+    const len = arr().length;
     const s = sel();
-    if (s && s.bar >= arr().length) setSel(null);
+    if (s && s.bar >= len) setSel(null);
+    if (selCells().some((c) => c.bar >= len)) setPicked(new Set([...picked()].filter((k) => cellOf(k).bar < len)));
   });
 
+  /** The pattern in every selected cell when they all hold the same one; null when they differ. */
   const selValue = () => {
-    const s = sel();
-    return s ? arr().tracks[s.track][s.bar] : null;
+    const cells = selCells();
+    if (cells.length === 0) return null;
+    const v = arr().tracks[cells[0].track][cells[0].bar];
+    return cells.every((c) => arr().tracks[c.track][c.bar] === v) ? v : null;
   };
 
-  const select = (c: Cell) => {
+  /** Show a pattern as the one to pick (and its bank). */
+  const showBrush = (v: number) => {
+    setBrush(v);
+    if (v >= 0) setBank(Math.floor(v / PATTERNS_PER_BANK));
+  };
+
+  /** Select these cells, with c as the anchor. */
+  const selectCells = (c: Cell, keys: Iterable<string>) => {
     setSel(c);
-    const v = arr().tracks[c.track][c.bar];
-    if (v >= 0) {
-      setBrush(v);
-      setBank(Math.floor(v / PATTERNS_PER_BANK));
-    } else setBrush(-1);
+    setPicked(new Set(keys));
+    const v = selValue();
+    if (v !== null) showBrush(v);
+    else setBrush(-2); // differ: no pattern lit
+  };
+  const select = (c: Cell) => selectCells(c, [keyOf(c)]);
+
+  /** Every cell in the box from cell a to cell b (tracks by row). */
+  const box = (a: Cell, b: Cell) => {
+    const r0 = TRACK_IDS.indexOf(a.track);
+    const r1 = TRACK_IDS.indexOf(b.track);
+    const out: string[] = [];
+    for (let r = Math.min(r0, r1); r <= Math.max(r0, r1); r++) {
+      for (let bar = Math.min(a.bar, b.bar); bar <= Math.max(a.bar, b.bar); bar++) out.push(keyOf({ track: TRACK_IDS[r], bar }));
+    }
+    return out;
+  };
+
+  /** Shift-click: add the cell to the selection, or take it out. */
+  const toggle = (c: Cell) => {
+    const next = new Set(picked());
+    if (next.has(keyOf(c))) {
+      next.delete(keyOf(c));
+      if (next.size === 0) return select(c);
+      const anchor = sel() && keyOf(sel()!) !== keyOf(c) ? sel()! : cellOf([...next][0]);
+      selectCells(anchor, next);
+    } else {
+      next.add(keyOf(c));
+      selectCells(c, next);
+    }
+  };
+
+  /** Set every selected cell (or the one given) to a pattern each: one undo step. */
+  const setCells = (cells: Cell[], value: (c: Cell) => number) => {
+    if (cells.length === 1) actions.setArrangementCell(cells[0].track, cells[0].bar, value(cells[0]));
+    else actions.setArrangementCells(cells.map((c) => ({ ...c, pattern: value(c) })));
   };
 
   const choose = (p: number) => {
-    setBrush(p);
-    const s = sel();
-    if (s) actions.setArrangementCell(s.track, s.bar, p);
+    showBrush(p);
+    setCells(selCells(), () => p);
+  };
+
+  // Drag from a cell: select the box out to the cell under the pointer.
+  let boxFrom: Cell | null = null;
+  onMount(() => {
+    const stop = () => (boxFrom = null);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    onCleanup(() => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    });
+  });
+  const onGridOver = (e: PointerEvent) => {
+    painter.over(e);
+    if (!boxFrom) return;
+    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-arr-track]');
+    if (!cell || !gridEl.contains(cell)) return;
+    selectCells(boxFrom, box(boxFrom, { track: cell.dataset.arrTrack as TrackId, bar: Number(cell.dataset.arrBar) }));
+  };
+
+  const onCellDown = (e: PointerEvent, c: Cell, value: number) => {
+    if (e.button !== 0) return;
+    if (e.shiftKey) {
+      e.preventDefault(); // no text selection
+      toggle(c);
+      return;
+    }
+    select(c);
+    // Option-drag repeats this bar's pattern along the track; a plain drag selects a box.
+    if (e.altKey) painter.start(e, { track: c.track, value }, gridEl);
+    else {
+      boxFrom = c;
+      // Touch captures the pointer to the first cell; let go so the cells slid over hear it.
+      const el = e.target as HTMLElement;
+      if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    }
   };
 
   const painter = createPainter<{ track: TrackId; value: number }>((cell, v) => {
     if (cell.dataset.arrTrack !== v.track) return;
     const bar = Number(cell.dataset.arrBar);
     if (arr().tracks[v.track][bar] !== v.value) actions.setArrangementCell(v.track, bar, v.value);
-    setSel({ track: v.track, bar });
+    select({ track: v.track, bar });
   });
   let gridEl!: HTMLDivElement;
+  let scrollEl: HTMLDivElement | undefined;
 
+  // Keys on a cell change every selected cell when it is one of them, else just that cell.
   const onCellKey = (e: KeyboardEvent, c: Cell) => {
-    const cur = arr().tracks[c.track][c.bar];
-    const set = (v: number) => {
+    const cells = picked().has(keyOf(c)) ? selCells() : [c];
+    const at = (x: Cell) => arr().tracks[x.track][x.bar];
+    const set = (value: (x: Cell) => number) => {
       e.preventDefault();
-      actions.setArrangementCell(c.track, c.bar, v);
-      setBrush(v);
-      if (v >= 0) setBank(Math.floor(v / PATTERNS_PER_BANK));
+      setCells(cells, value);
+      const v = selValue();
+      if (v !== null) showBrush(v);
     };
-    if (/^[1-8]$/.test(e.key)) set(bank() * PATTERNS_PER_BANK + Number(e.key) - 1);
+    if (/^[1-8]$/.test(e.key)) set(() => bank() * PATTERNS_PER_BANK + Number(e.key) - 1);
     else if (/^[a-d]$/i.test(e.key)) {
       const b = e.key.toLowerCase().charCodeAt(0) - 97;
       setBank(b);
-      set(b * PATTERNS_PER_BANK + (cur >= 0 ? cur % PATTERNS_PER_BANK : 0));
-    } else if (e.key === 'Delete' || e.key === 'Backspace' || e.key === '0' || e.key === '-') set(-1);
-    else if (e.key === 'Enter' || e.key === ' ') set(brush());
-    else if (e.key === '+' || e.key === '=') set(Math.min(PATTERN_COUNT - 1, cur + 1));
-    else if (e.key === '_') set(Math.max(-1, cur - 1));
+      set((x) => b * PATTERNS_PER_BANK + (at(x) >= 0 ? at(x) % PATTERNS_PER_BANK : 0));
+    } else if (e.key === 'Delete' || e.key === 'Backspace' || e.key === '0' || e.key === '-') set(() => -1);
+    else if ((e.key === 'Enter' || e.key === ' ') && brush() >= -1) set(() => brush());
+    else if (e.key === '+' || e.key === '=') set((x) => Math.min(PATTERN_COUNT - 1, at(x) + 1));
+    else if (e.key === '_') set((x) => Math.max(-1, at(x) - 1));
   };
 
   // Play position: one element moved with a transform.
   const posBars = () => {
     const t = state.transport;
     return t.mode === 'song' ? t.step / STEPS_PER_BAR : t.startBar;
+  };
+
+  // How far the bars are scrolled sideways, in bars: a playhead left of that is under the track
+  // names (which show it through the gaps between them), so it is hidden.
+  const [scrolledBars, setScrolledBars] = createSignal(0);
+  const onScroll = (e: Event) => {
+    const el = e.currentTarget as HTMLElement;
+    const barW = parseFloat(getComputedStyle(gridEl).getPropertyValue('--bar-w')) || 44;
+    setScrolledBars(el.scrollLeft / barW);
   };
 
   return (
@@ -122,14 +219,9 @@ export function Arrangement() {
           onClick={() => setOpen(!open())}
           title={open() ? 'Hide the arrangement' : 'Show the arrangement'}
         >
-          <span class="chev" aria-hidden="true">{open() ? '▾' : '▸'}</span>
+          <CaretDown class="chev" />
           <span class="arr-title">Arrangement</span>
         </button>
-        <span class="arr-mode-note">
-          {songMode()
-            ? 'Playback follows these bars.'
-            : 'Not playing in pattern mode. Switch to Song to play it.'}
-        </span>
         <Show when={open()}>
           <div class="arr-controls">
             <Stepper
@@ -151,7 +243,7 @@ export function Arrangement() {
                 data-loop="enabled"
                 onClick={() => actions.setLoop({ enabled: !arr().loop.enabled })}
               >
-                <span class="lamp" aria-hidden="true" /> Loop
+                <RepeatIcon class="loop-icon" /> Loop
               </button>
               <Stepper
                 value={arr().loop.start}
@@ -188,17 +280,7 @@ export function Arrangement() {
       </div>
 
       <div class="arr-body">
-        <div class="arr-picker" role="group" aria-label="Pattern for the selected bar">
-          <span class="arr-picker-label">
-            <Show when={sel()} fallback={<>Pick a bar, then a pattern. Drag from a bar to repeat it.</>}>
-              {(s) => (
-                <>
-                  {TRACK_LABELS[s().track]}, bar {s().bar + 1}:{' '}
-                  <strong>{selValue() === -1 ? 'empty' : patternName(selValue() ?? 0)}</strong>
-                </>
-              )}
-            </Show>
-          </span>
+        <div class="arr-picker" role="group" aria-label="Pattern for the selected bars">
           <div class="seg banks">
             <For each={BANKS}>
               {(b) => (
@@ -219,7 +301,7 @@ export function Arrangement() {
                     classList={{ selected: brush() === p() }}
                     aria-pressed={brush() === p()}
                     data-arr-pick={p()}
-                    title={`Put ${patternName(p())} in the selected bar`}
+                    title={`Put ${patternName(p())} in the selected bars`}
                     onClick={() => choose(p())}
                   >
                     {patternName(p())}
@@ -233,113 +315,125 @@ export function Arrangement() {
               classList={{ selected: brush() === -1 }}
               aria-pressed={brush() === -1}
               data-arr-pick={-1}
-              title="Make the selected bar silent for this track"
+              title="Make the selected bars silent"
               onClick={() => choose(-1)}
             >
               Empty
             </button>
           </div>
+          <span class="arr-picker-label">
+            <Show when={selCells().length > 0}>
+              {selCells().length === 1 ? (
+                <>
+                  {TRACK_LABELS[selCells()[0].track]}, bar {selCells()[0].bar + 1}:{' '}
+                </>
+              ) : (
+                <>{selCells().length} bars: </>
+              )}
+              <strong>{selValue() === null ? 'mixed' : selValue() === -1 ? 'empty' : patternName(selValue()!)}</strong>
+            </Show>
+          </span>
         </div>
 
-        <div class="arr-scroll">
-          <div
-            ref={gridEl}
-            class="arr-grid"
-            style={{ '--bars': arr().length }}
-            role="grid"
-            aria-label="Song arrangement"
-            onKeyDown={gridKeyNav}
-            onPointerOver={(e) => painter.over(e)}
-          >
-            <div class="arr-ruler" role="row">
-              <span class="arr-corner">Bar</span>
-              <div class="arr-ruler-bars">
-                <Index each={arr().tracks.bass1}>
-                  {(_, bar) => (
-                    <button
-                      type="button"
-                      class="ruler-bar"
-                      classList={{
-                        start: state.transport.startBar === bar,
-                        inloop: arr().loop.enabled && bar >= arr().loop.start && bar < arr().loop.end,
+        <div class="arr-scroll-wrap" classList={{ scrolled: scrolledBars() > 0 }}>
+          <div ref={scrollEl} class="arr-scroll" onScroll={onScroll}>
+            <div
+              ref={gridEl}
+              class="arr-grid"
+              style={{ '--bars': arr().length }}
+              role="grid"
+              aria-label="Song arrangement"
+              onKeyDown={gridKeyNav}
+              onPointerOver={onGridOver}
+            >
+              <div class="arr-ruler" role="row">
+                <span class="arr-corner">Bar</span>
+                <div class="arr-ruler-bars">
+                  <Index each={arr().tracks.bass1}>
+                    {(_, bar) => (
+                      <button
+                        type="button"
+                        class="ruler-bar"
+                        classList={{
+                          start: state.transport.startBar === bar,
+                          inloop: arr().loop.enabled && bar >= arr().loop.start && bar < arr().loop.end,
+                        }}
+                        data-locate={bar}
+                        title={`Start playback from bar ${bar + 1}`}
+                        onClick={() => actions.locate(bar)}
+                      >
+                        {bar + 1}
+                      </button>
+                    )}
+                  </Index>
+                  <Show when={arr().loop.enabled}>
+                    <div
+                      class="loop-band"
+                      aria-hidden="true"
+                      style={{
+                        transform: `translateX(calc(${arr().loop.start} * var(--bar-w)))`,
+                        width: `calc(${arr().loop.end - arr().loop.start} * var(--bar-w))`,
                       }}
-                      data-locate={bar}
-                      title={`Start playback from bar ${bar + 1}`}
-                      onClick={() => actions.locate(bar)}
-                    >
-                      {bar + 1}
-                    </button>
-                  )}
-                </Index>
-                <Show when={arr().loop.enabled}>
-                  <div
-                    class="loop-band"
-                    aria-hidden="true"
-                    style={{
-                      transform: `translateX(calc(${arr().loop.start} * var(--bar-w)))`,
-                      width: `calc(${arr().loop.end - arr().loop.start} * var(--bar-w))`,
-                    }}
-                  />
-                </Show>
+                    />
+                  </Show>
+                </div>
               </div>
-            </div>
-            <div class="arr-rows">
-              <For each={TRACK_IDS}>
-                {(t, r) => (
-                  <div class="arr-row" role="row" style={{ '--hue': TRACK_HUES[t] }}>
-                    <span class="arr-track">{TRACK_LABELS[t]}</span>
-                    <div class="arr-cells">
-                      <Index each={arr().tracks[t]}>
-                        {(value, bar) => (
-                          <button
-                            type="button"
-                            class="arr-cell"
-                            role="gridcell"
-                            tabIndex={r() === 0 && bar === 0 ? 0 : -1}
-                            data-r={r()}
-                            data-c={bar}
-                            data-paint=""
-                            data-arr-track={t}
-                            data-arr-bar={bar}
-                            classList={{
-                              filled: value() >= 0,
-                              sel: isSel(`${t}:${bar}`),
-                              repeat: bar > 0 && value() >= 0 && arr().tracks[t][bar - 1] === value(),
-                            }}
-                            aria-label={`${TRACK_LABELS[t]} bar ${bar + 1}: ${value() >= 0 ? patternName(value()) : 'empty'}`}
-                            onPointerDown={(e) => {
-                              if (e.button !== 0) return;
-                              select({ track: t, bar });
-                              painter.start(e, { track: t, value: value() }, gridEl);
-                            }}
-                            onFocus={() => {
-                              const s = sel();
-                              if (!s || s.track !== t || s.bar !== bar) select({ track: t, bar });
-                            }}
-                            onClick={(e) => {
-                              if (e.detail === 0) select({ track: t, bar });
-                            }}
-                            onKeyDown={(e) => onCellKey(e, { track: t, bar })}
-                          >
-                            {value() >= 0 ? patternName(value()) : ''}
-                          </button>
-                        )}
-                      </Index>
+              <div class="arr-rows">
+                <For each={TRACK_IDS}>
+                  {(t, r) => (
+                    <div class="arr-row" role="row" style={{ '--hue': TRACK_HUES[t] }}>
+                      <span class="arr-track">{TRACK_LABELS[t]}</span>
+                      <div class="arr-cells">
+                        <Index each={arr().tracks[t]}>
+                          {(value, bar) => (
+                            <button
+                              type="button"
+                              class="arr-cell"
+                              role="gridcell"
+                              tabIndex={r() === 0 && bar === 0 ? 0 : -1}
+                              data-r={r()}
+                              data-c={bar}
+                              data-paint=""
+                              data-arr-track={t}
+                              data-arr-bar={bar}
+                              classList={{
+                                filled: value() >= 0,
+                                sel: picked().has(`${t}:${bar}`),
+                                repeat: bar > 0 && value() >= 0 && arr().tracks[t][bar - 1] === value(),
+                              }}
+                              aria-label={`${TRACK_LABELS[t]} bar ${bar + 1}: ${value() >= 0 ? patternName(value()) : 'empty'}`}
+                              onPointerDown={(e) => onCellDown(e, { track: t, bar }, value())}
+                              onFocus={() => {
+                                // Arrow keys move here: select just this cell (a click has already chosen).
+                                if (!picked().has(`${t}:${bar}`)) select({ track: t, bar });
+                              }}
+                              onClick={(e) => {
+                                if (e.detail === 0) select({ track: t, bar });
+                              }}
+                              onKeyDown={(e) => onCellKey(e, { track: t, bar })}
+                            >
+                              {value() >= 0 ? patternName(value()) : ''}
+                            </button>
+                          )}
+                        </Index>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </For>
-              <div ref={laneEl} class="lane" role="group" aria-label="Automation lane">
-                <AutomationLane />
+                  )}
+                </For>
+                <div ref={laneEl} class="lane" role="group" aria-label="Automation lane">
+                  <AutomationLane />
+                </div>
+                <div
+                  class="arr-playhead"
+                  classList={{ live: songMode() && state.transport.playing, hidden: posBars() < scrolledBars() - 0.01 }}
+                  aria-hidden="true"
+                  style={{ transform: `translateX(calc(${posBars()} * var(--bar-w)))` }}
+                />
               </div>
-              <div
-                class="arr-playhead"
-                classList={{ live: songMode() && state.transport.playing }}
-                aria-hidden="true"
-                style={{ transform: `translateX(calc(${posBars()} * var(--bar-w)))` }}
-              />
             </div>
           </div>
+          <div class="arr-side-shadow" aria-hidden="true" />
+          <HScrollbar target={() => scrollEl} />
         </div>
       </div>
     </section>
