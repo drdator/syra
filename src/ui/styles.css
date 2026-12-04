@@ -89,9 +89,22 @@ body {
   cursor: default;
 }
 
+/* No text selection anywhere (drags select cells and points, not words), except where text is
+   typed: the song name and other fields. */
+.syra {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.syra :where(input, textarea, [contenteditable='true']) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* No focus rings on any control. */
+.syra :focus,
 .syra :focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline: none;
 }
 
 .syra [hidden] {
@@ -1374,15 +1387,6 @@ span.audio-chip {
   background: var(--cell-lit);
 }
 
-.note-cell:focus-visible,
-.flag-cell:focus-visible,
-.drum-cell:focus-visible,
-.pcf-cell:focus-visible,
-.arr-cell:focus-visible {
-  outline-offset: 0;
-  z-index: 2;
-}
-
 /* Steps past the pattern's length are still editable but do not play. */
 .roll-col.beyond,
 .drum-cell.beyond,
@@ -1588,10 +1592,6 @@ span.audio-chip {
   cursor: pointer;
 }
 
-.chord-cell:has(select:focus-visible) {
-  outline: 2px solid var(--focus);
-  z-index: 2;
-}
 
 .roll-col.playing .chord-cell {
   background: var(--cell-lit);
@@ -2263,11 +2263,8 @@ span.audio-chip {
   border-radius: 2px;
 }
 
-.lane-pt:hover,
-.lane-pt:focus-visible {
+.lane-pt:hover {
   background: var(--cool);
-  outline: none;
-  box-shadow: 0 0 0 2px var(--focus);
 }
 
 .lane-pt.ghost {
@@ -2279,10 +2276,6 @@ span.audio-chip {
   background: var(--cool);
 }
 
-.lane-area:focus-visible {
-  outline: 1px solid var(--focus);
-  outline-offset: 1px;
-}
 
 /* The selection box while dragging over empty space. */
 .lane-box {
