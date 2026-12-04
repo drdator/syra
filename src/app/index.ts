@@ -971,6 +971,19 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     withAudio(() => engine.auditionBass(device, midi, accent));
   }
 
+  /** Hear a note of the bass roll's keyboard: row 0..12 above the bass's base C. */
+  function auditionBassNote(device: BassId, note: number) {
+    if (!isBassTrack(device) || !Number.isInteger(note) || note < 0 || note > 12) return;
+    withAudio(() => engine.auditionBass(device, BASS_BASE_NOTE + note, false));
+  }
+
+  /** Hear a chord of this type on a key of the chord roll's keyboard (row 0..12). */
+  function auditionChordNote(note: number, type: number) {
+    if (!Number.isInteger(note) || note < 0 || note > 12) return;
+    const t = Number.isInteger(type) && type >= 0 && type < CHORD_COUNT ? type : 0;
+    withAudio(() => engine.auditionChord(chordRoot({ note, oct: 0 }), t, false));
+  }
+
   function auditionChord(step: number) {
     if (!validStep(step)) return;
     const s = state.song.patterns.chord[state.song.selected.chord].steps[step];
@@ -1225,6 +1238,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     auditionDrum,
     auditionBass,
     auditionChord,
+    auditionBassNote,
+    auditionChordNote,
     setArrangementCell,
     setArrangementCells,
     setSongLength,

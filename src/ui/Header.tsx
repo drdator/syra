@@ -320,8 +320,8 @@ function AudioChip() {
 
 const HELP: { head: string; body: string }[] = [
   { head: 'Drum steps', body: 'Click a step for a hit, again for an accent, again to clear it. Drag across steps to paint. Click a voice name to hear it and bring up its knobs.' },
-  { head: 'Bass notes', body: 'Click a row to place a note, click the note to remove it. The four rows underneath set octave, accent and slide for each step.' },
-  { head: 'Chords', body: 'Click a row to place a chord on that note; the dimmer rows show its other notes. The Chord row under the notes picks which chord it is, and the next chord you place takes the same kind. Tie holds a chord into the next step.' },
+  { head: 'Bass notes', body: 'Click a row to place a note, click the note to remove it. The four rows underneath set octave, accent and slide for each step. Press a key on the keyboard at the left to hear that note; slide along the keys to play them in turn.' },
+  { head: 'Chords', body: 'Click a row to place a chord on that note; the dimmer rows show its other notes. The Chord row under the notes picks which chord it is, and the next chord you place takes the same kind. The keys at the left play that kind of chord on their note. Tie holds a chord into the next step.' },
   { head: 'Knobs', body: 'Drag up or down; hold Shift for fine steps. Double-click resets a knob. Right-click for more. Arrow keys and the wheel work on the focused knob.' },
   { head: 'Patterns', body: 'Each instrument has 32 patterns: bank A to D, slot 1 to 8. While playing, a new pick starts at the next bar.' },
   { head: 'Mute and solo', body: 'Hold Option (Alt) while clicking Solo or Mute to switch that instrument only and clear the others; Option-click one that is lit to clear them all. Hold Shift and the switch waits until that instrument\'s pattern ends. Its lamp blinks meanwhile; Shift-click again to take it back.' },

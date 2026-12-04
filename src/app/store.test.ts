@@ -172,6 +172,15 @@ describe('audio', () => {
     expect(engine.callsOf('auditionBass')[0]).toEqual(['bass1', 36 + 5, true]);
     a.auditionDrum('drumB', 3);
     expect(engine.callsOf('triggerDrum')[0]).toEqual(['drumB', 3, false]);
+    // Keys of the roll's keyboard: the bare note, and a chord of the given kind; no accent.
+    a.auditionBassNote('bass2', 7);
+    expect(engine.callsOf('auditionBass').at(-1)).toEqual(['bass2', 36 + 7, false]);
+    a.auditionChordNote(12, 5);
+    expect(engine.callsOf('auditionChord').at(-1)).toEqual([48 + 12, 5, false]);
+    const n = engine.calls.length;
+    a.auditionBassNote('bass2', 13);
+    a.auditionChordNote(-1, 0);
+    expect(engine.calls.length).toBe(n);
     a.auditionDrum('drumB', 99);
     expect(engine.callsOf('triggerDrum')).toHaveLength(1);
   });

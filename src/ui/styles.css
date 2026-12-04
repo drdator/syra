@@ -1444,17 +1444,62 @@ span.audio-chip {
   white-space: nowrap;
 }
 
-/* The gutter of the roll is a keyboard on its side: long light keys, short dark ones. */
+/* The gutter of the roll is a keyboard on its side: long light keys, short dark ones. Press one to
+   hear it. */
 .roll-key {
+  display: block;
+  width: 100%;
+  padding: 0 0 0 8px;
+  border: 0;
   border-radius: 0 2px 2px 0;
   background: #3a3d42;
   color: var(--ink-2);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
+.roll-key:hover {
+  background: #464a50;
+}
+
+.roll-key:active {
+  background: color-mix(in srgb, var(--hue) 55%, #3a3d42);
+  color: var(--ink);
+}
+
+/* A black key is short, but its button spans the row, so the empty part beside it plays it too. */
 .roll-key.black {
-  width: 62%;
-  background: #1c1d20;
+  position: relative;
+  z-index: 0;
+  background: transparent;
   color: var(--ink-3);
+}
+
+.roll-key.black::before {
+  content: '';
+  position: absolute;
+  inset: 0 38% 0 0;
+  z-index: -1;
+  border-radius: 0 2px 2px 0;
+  background: #1c1d20;
+}
+
+.roll-key.black:hover {
+  background: transparent;
+}
+
+.roll-key.black:hover::before {
+  background: #2a2c30;
+}
+
+.roll-key.black:active {
+  background: transparent;
+  color: var(--ink);
+}
+
+.roll-key.black:active::before {
+  background: color-mix(in srgb, var(--hue) 45%, #1c1d20);
 }
 
 .roll-key.c {
