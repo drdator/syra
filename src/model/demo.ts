@@ -7,6 +7,7 @@ import type { Song } from './types';
 import { blueHour } from './demos/blueHour';
 import { lowOrbit } from './demos/lowOrbit';
 import { nightShift } from './demos/nightShift';
+import { technoupplevelse } from './demos/technoupplevelse';
 import { voltage } from './demos/voltage';
 
 export { bassLine, chordLine, drumBeat } from './demos/build';
@@ -28,6 +29,7 @@ export const DEMO_SONGS: readonly DemoSong[] = [
   { id: 'voltage', name: 'Voltage', style: 'acid techno · 140', create: voltage },
   { id: 'blue-hour', name: 'Blue Hour', style: 'deep house · 122', create: blueHour },
   { id: 'low-orbit', name: 'Low Orbit', style: 'electro · 126', create: lowOrbit },
+  { id: 'technoupplevelse', name: 'En God Technoupplevelse', style: 'berlin techno · 132', create: technoupplevelse },
 ];
 
 /** A fresh copy of a demo song: the one with this id, or the default one. */
