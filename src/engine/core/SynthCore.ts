@@ -811,6 +811,8 @@ export class SynthCore {
     const clockStep = this.clock.next;
     let s: number;
     let posInBar: number;
+    /** Semitones this bar of the song moves the basses and the chords. */
+    let transpose = 0;
     if (this.mode === MODE_SONG) {
       s = this.nextSongStep;
       if (!this.firstStep && song.loopEnabled && s === song.loopEnd * MAX_STEPS) {
@@ -824,6 +826,7 @@ export class SynthCore {
       this.applyAutomationUpTo(s);
       const bar = s >> 4;
       for (let t = 0; t < TRACK_COUNT; t++) this.active[t] = song.arrAt(t, bar);
+      transpose = song.arrTranspose[bar];
       posInBar = s & 15;
     } else {
       s = clockStep;
@@ -868,6 +871,7 @@ export class SynthCore {
         flags = song.bassFlags[idx];
         note = song.bassNote[idx];
         if (this.follow[b] && heardRoot >= 0) note = followChord(note, BASS_BASE_NOTE, heardRoot, heardType);
+        note += transpose;
       }
       if (flags & BASS_GATE) {
         const tie = this.prevSlide[b] === 1;
@@ -905,7 +909,7 @@ export class SynthCore {
       if (flags & CHORD_GATE) {
         const tie = this.prevSlide[G_CHORD] === 1;
         this.auditionOffAt[G_CHORD] = Infinity;
-        const count = chordNotes(song.chordRoot[idx], song.chordType[idx], this.chordBuf);
+        const count = chordNotes(song.chordRoot[idx] + transpose, song.chordType[idx], this.chordBuf);
         this.chord.noteOn(this.chordBuf, count, (flags & CHORD_ACCENT) !== 0, tie);
         this.gateOpen[G_CHORD] = 1;
         if (flags & CHORD_TIE) {

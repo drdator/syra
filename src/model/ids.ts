@@ -16,6 +16,8 @@ export const BANK_NAMES = ['A', 'B', 'C', 'D'] as const;
 export const MIN_TEMPO = 40;
 export const MAX_TEMPO = 250;
 export const MAX_SONG_BARS = 512;
+/** The most a bar of the song can be transposed, up or down, in semitones. */
+export const MAX_TRANSPOSE = 12;
 
 export const BASS_IDS = ['bass1', 'bass2'] as const;
 export const DRUM_IDS = ['drumA', 'drumB'] as const;

@@ -20,6 +20,7 @@ import {
   DEVICE_IDS,
   KIT_VOICES,
   MAX_SONG_BARS,
+  MAX_TRANSPOSE,
   MAX_STEPS,
   MAX_TEMPO,
   MIN_TEMPO,
@@ -1019,6 +1020,22 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     engine.setArrangement(clone(state.song.arrangement));
   }
 
+  /** Transpose bars of the song (a selection): one undo step, one engine update. */
+  function setBarTranspose(bars: { bar: number; semitones: number }[]) {
+    if (!Array.isArray(bars)) return;
+    const len = state.song.arrangement.length;
+    const changes = bars
+      .filter((c) => c && Number.isInteger(c.bar) && c.bar >= 0 && c.bar < len && Number.isFinite(c.semitones))
+      .map((c) => ({ bar: c.bar, semitones: Math.max(-MAX_TRANSPOSE, Math.min(MAX_TRANSPOSE, Math.round(c.semitones))) }))
+      .filter((c) => state.song.arrangement.transpose[c.bar] !== c.semitones);
+    if (changes.length === 0) return;
+    checkpoint();
+    batch(() => {
+      for (const c of changes) setState('song', 'arrangement', 'transpose', c.bar, c.semitones);
+    });
+    engine.setArrangement(clone(state.song.arrangement));
+  }
+
   /**
    * Clamp a loop region so that 0 <= start < end <= length. When both ends were given and are
    * reversed they are swapped; when only one end moved past the other, the other one follows.
@@ -1049,12 +1066,15 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       while (cells.length < len) cells.push(last);
       tracks[t] = cells;
     }
+    // New bars repeat the last bar, its transposition included.
+    const transpose = arr.transpose.slice(0, len);
+    while (transpose.length < len) transpose.push(arr.transpose[arr.length - 1] ?? 0);
     // Shrinking keeps a loop that was "the whole song" whole; growing keeps the region as is.
     const loopIn = { ...arr.loop };
     if (!loopIn.enabled && loopIn.start === 0 && loopIn.end === arr.length) loopIn.end = len;
     const loop = normLoop(loopIn, len);
     batch(() => {
-      setState('song', 'arrangement', reconcile({ length: len, tracks, loop }));
+      setState('song', 'arrangement', reconcile({ length: len, tracks, transpose, loop }));
       const events = truncateEvents(rawEvents(), len * STEPS_PER_BAR);
       if (events.length !== state.song.automation.length) {
         setAutomation(events);
@@ -1242,6 +1262,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     auditionChordNote,
     setArrangementCell,
     setArrangementCells,
+    setBarTranspose,
     setSongLength,
     setLoop,
     setSongName,

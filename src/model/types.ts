@@ -98,12 +98,18 @@ export interface LoopRegion {
   end: number;
 }
 
-/** Song mode: which pattern each track plays in each bar. */
+/** Song mode: which pattern each track plays in each bar, and how far the bar is transposed. */
 export interface Arrangement {
   /** Song length in bars, 1..MAX_SONG_BARS. */
   length: number;
   /** Per track, exactly `length` entries: pattern index 0..PATTERN_COUNT-1, or -1 for silence. */
   tracks: Record<TrackId, number[]>;
+  /**
+   * Per bar, exactly `length` entries: how many semitones the basses and the chords are moved in
+   * that bar, -MAX_TRANSPOSE..MAX_TRANSPOSE. 0 = as written. (A song saved before this existed has
+   * none: it opens with zeros.)
+   */
+  transpose: number[];
   loop: LoopRegion;
 }
 

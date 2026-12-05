@@ -86,12 +86,14 @@ describe('integration hooks', () => {
     }
     // One menu item per demo song.
     expect($$('[data-action="demo"]').map((e) => e.dataset.demo)).toEqual(DEMO_SONGS.map((d) => d.id));
-    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(6 * store.state.song.arrangement.length);
+    // A row per track, and the row that transposes the bars.
+    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(7 * store.state.song.arrangement.length);
   });
 
   it('arrangement cells follow the song length', () => {
     store.actions.setSongLength(21);
-    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(6 * 21);
+    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(7 * 21);
+    expect($$('[data-arr-track="transpose"][data-arr-bar="20"]')).toHaveLength(1);
     expect($$('[data-arr-track="pcf"][data-arr-bar="20"]')).toHaveLength(1);
     expect($$('[data-arr-track="chord"][data-arr-bar="20"]')).toHaveLength(1);
   });
@@ -422,6 +424,70 @@ describe('actions', () => {
     pointer('pointerdown', cell('drumB', 1));
     window.dispatchEvent(new Event('pointerup'));
     expect(selected()).toEqual(['drumB:1']);
+  });
+
+  it('arrangement: the transpose row takes semitones from its own picker, keys and a drag', () => {
+    const cell = (b: number, t = 'transpose') => $(`[data-arr-track="${t}"][data-arr-bar="${b}"]`);
+    const selected = () => $$('.arr-cell.sel').map((c) => `${c.dataset.arrTrack}:${c.dataset.arrBar}`);
+    const row = () => store.state.song.arrangement.transpose;
+    const up = () => window.dispatchEvent(new Event('pointerup'));
+    expect(row().every((v) => v === 0)).toBe(true);
+    expect($$('[data-arr-semitones]')).toHaveLength(0);
+    // Selecting a bar of the row swaps the pattern choices for semitones.
+    pointer('pointerdown', cell(4));
+    up();
+    expect(selected()).toEqual(['transpose:4']);
+    expect($('.arr-picker-label').textContent).toBe('Transpose, bar 5: as written');
+    expect($('.arr-picker .banks').classList.contains('away')).toBe(true);
+    $('[data-arr-semitones="5"]').click();
+    expect(spies.setBarTranspose).toHaveBeenLastCalledWith([{ bar: 4, semitones: 5 }]);
+    expect(cell(4).textContent).toBe('+5');
+    expect(cell(4).getAttribute('aria-label')).toBe('Transpose bar 5: 5 semitones up');
+    expect($('.arr-picker-label').textContent).toBe('Transpose, bar 5: +5 semitones');
+    expect($('[data-arr-semitones="5"]').getAttribute('aria-pressed')).toBe('true');
+    // Keys: a semitone at a time, an octave, and back to as written.
+    key(cell(4), '-');
+    expect(row()[4]).toBe(4);
+    key(cell(4), '+');
+    key(cell(4), 'PageUp');
+    expect(row()[4]).toBe(12);
+    key(cell(4), 'PageDown');
+    key(cell(4), 'PageDown');
+    expect(row()[4]).toBe(-12);
+    expect(cell(4).textContent).toBe('\u221212');
+    key(cell(4), '0');
+    expect(row()[4]).toBe(0);
+    expect(cell(4).textContent).toBe('');
+    // A drag selects bars of the row only, even when it wanders over the tracks.
+    store.actions.setBarTranspose([{ bar: 6, semitones: 3 }]);
+    pointer('pointerdown', cell(5));
+    pointer('pointerover', cell(6));
+    pointer('pointerover', cell(7, 'chord'));
+    up();
+    expect(selected()).toEqual(['transpose:5', 'transpose:6', 'transpose:7']);
+    expect($('.arr-picker-label').textContent).toBe('3 bars: mixed');
+    // The stepper moves them all by as much, so they keep their distance.
+    key($('[data-arr-transpose]'), 'ArrowUp');
+    expect(row().slice(5, 8)).toEqual([1, 4, 1]);
+    $('[data-arr-semitones="-7"]').click();
+    expect(row().slice(5, 8)).toEqual([-7, -7, -7]);
+    expect(spies.setBarTranspose).toHaveBeenLastCalledWith([5, 6, 7].map((bar) => ({ bar, semitones: -7 })));
+    // A drag that starts on a track stops short of the row, and Shift-clicking the other kind starts over.
+    pointer('pointerdown', cell(1, 'pcf'));
+    pointer('pointerover', cell(2));
+    up();
+    expect(selected()).toEqual(['pcf:1', 'pcf:2', 'chord:1', 'chord:2']);
+    expect($('.arr-picker .banks').classList.contains('away')).toBe(false);
+    expect($$('[data-arr-semitones]')).toHaveLength(0);
+    pointer('pointerdown', cell(9), { shiftKey: true });
+    expect(selected()).toEqual(['transpose:9']);
+    expect(spies.setArrangementCells).not.toHaveBeenCalled();
+    // Option-drag repeats a bar's transposition along the row.
+    pointer('pointerdown', cell(7), { altKey: true });
+    pointer('pointerover', cell(8));
+    pointer('pointerover', cell(9));
+    up();
+    expect(row().slice(7, 10)).toEqual([-7, -7, -7]);
   });
 
   it('song length and loop controls (arrangement opens in song mode)', () => {

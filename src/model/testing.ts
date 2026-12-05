@@ -1,6 +1,6 @@
 /** Test helpers shared by model and app tests (not exported from the model index). */
 import { CHORD_COUNT } from './chords';
-import { KIT_VOICES, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
+import { KIT_VOICES, MAX_STEPS, MAX_TRANSPOSE, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { PARAMS, paramMax } from './params';
 import type { BassStep, ChordStep, DrumHit, Song } from './types';
 import { createEmptySong } from './factory';
@@ -56,5 +56,7 @@ export function randomSong(rnd: () => number): Song {
     events.push({ t: rnd() * len * 16, p: p.id, v: p.kind === 'knob' ? rnd() : int(paramMax(p) + 1) });
   }
   s.automation = events;
+  // Drawn last, so the songs of a seed are what they were before the transpose row existed.
+  s.arrangement.transpose = Array.from({ length: len }, () => (rnd() < 0.3 ? int(2 * MAX_TRANSPOSE + 1) - MAX_TRANSPOSE : 0));
   return normalizeSong(s);
 }

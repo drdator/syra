@@ -5,7 +5,7 @@
  * garbage becomes a rest / silence, so a malformed message can never make playback throw.
  */
 import { CHORD_COUNT, DEFAULT_CHORD } from '../../model/chords';
-import { CHORD_BASE_NOTE, KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type TrackId } from '../../model/ids';
+import { CHORD_BASE_NOTE, KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, MAX_TRANSPOSE, PATTERN_COUNT, TRACK_IDS, type TrackId } from '../../model/ids';
 import { expandRamps } from '../../model/automation';
 import { PARAMS, PARAM_COUNT, PARAM_IDS, isParamId, paramIndex } from '../../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent } from '../../model/types';
@@ -93,6 +93,8 @@ export class SongState {
   arrLength = 1;
   /** [track * MAX_SONG_BARS + bar] = pattern index or -1. */
   readonly arr = new Int8Array(TRACK_COUNT * MAX_SONG_BARS).fill(-1);
+  /** Semitones the basses and the chords are moved in each bar of the song. */
+  readonly arrTranspose = new Int8Array(MAX_SONG_BARS);
   loopEnabled = false;
   loopStart = 0;
   loopEnd = 1;
@@ -177,6 +179,8 @@ export class SongState {
         this.arr[base + b] = b < len ? clampInt(list[b], -1, PATTERN_COUNT - 1, -1) : -1;
       }
     }
+    const semis = arr(src.transpose);
+    for (let b = 0; b < MAX_SONG_BARS; b++) this.arrTranspose[b] = b < len ? clampInt(semis[b], -MAX_TRANSPOSE, MAX_TRANSPOSE, 0) : 0;
     const loop = (src.loop ?? {}) as Record<string, unknown>;
     this.loopEnabled = loop.enabled === true;
     this.loopStart = clampInt(loop.start, 0, len - 1, 0);

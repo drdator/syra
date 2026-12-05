@@ -82,6 +82,7 @@ export function createEmptySong(): Song {
     arrangement: {
       length: DEFAULT_SONG_BARS,
       tracks: perTrack(() => new Array<number>(DEFAULT_SONG_BARS).fill(0)),
+      transpose: new Array<number>(DEFAULT_SONG_BARS).fill(0),
       loop: { enabled: false, start: 0, end: DEFAULT_SONG_BARS },
     },
     automation: [],

@@ -42,6 +42,9 @@
  *    `slide`: a step without tie lets go about half a step after it starts, a step with tie holds
  *    until the next step starts, and a chord that follows a tied one is played legato (the notes
  *    the two share keep sounding and are not struck again).
+ *  - TRANSPOSE (song mode only): in bar b every bass note and every chord is moved by
+ *    arrangement.transpose[b] semitones, after a following bass has found its note (so the bass
+ *    and the chord it follows move together). The drums and the filter are not affected.
  *  - DRUMS: hit 1 = trigger(voice, false), hit 2 = trigger(voice, true).
  *  - PCF: a true step retriggers the pattern filter envelope.
  *  - Edits to patterns, params, tempo etc. are heard immediately, without restarting playback.

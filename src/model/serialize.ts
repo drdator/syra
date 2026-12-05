@@ -12,6 +12,7 @@ import {
   MAX_SONG_BARS,
   MAX_STEPS,
   MAX_TEMPO,
+  MAX_TRANSPOSE,
   MIN_TEMPO,
   PATTERN_COUNT,
   STEPS_PER_BAR,
@@ -159,10 +160,13 @@ function normArrangement(x: unknown): Arrangement {
     // Short track: the missing bars are silent; invalid cells become silent.
     tracks[t] = Array.from({ length }, (_, b) => int(cells[b], -1, PATTERN_COUNT - 1, -1));
   }
+  // No transpose row (an older song), a short one or junk in it: those bars play as written.
+  const semis = arr(o?.transpose);
+  const transpose = Array.from({ length }, (_, b) => int(semis[b], -MAX_TRANSPOSE, MAX_TRANSPOSE, 0));
   const loopIn = o && isObj(o.loop) ? o.loop : {};
   const start = int(loopIn.start, 0, length - 1, 0);
   const end = int(loopIn.end, start + 1, length, length);
-  return { length, tracks, loop: { enabled: bool(loopIn.enabled), start, end } };
+  return { length, tracks, transpose, loop: { enabled: bool(loopIn.enabled), start, end } };
 }
 
 /**
@@ -302,6 +306,10 @@ export function songProblems(song: unknown): string[] {
       if (!Array.isArray(cells) || cells.length !== a.length || cells.some((c) => !Number.isInteger(c) || c < -1 || c >= PATTERN_COUNT)) {
         bad(`arrangement.${t}`);
       }
+    }
+    const tr = a.transpose;
+    if (!Array.isArray(tr) || tr.length !== a.length || tr.some((x) => !Number.isInteger(x) || x < -MAX_TRANSPOSE || x > MAX_TRANSPOSE)) {
+      bad('arrangement.transpose');
     }
     const l = a.loop;
     if (!isObj(l) || typeof l.enabled !== 'boolean' || !Number.isInteger(l.start) || !Number.isInteger(l.end) ||

@@ -10,6 +10,7 @@ import { createEmptySong, emptyPattern } from '../../model/factory';
 import {
   DEVICE_IDS,
   MAX_SONG_BARS,
+  MAX_TRANSPOSE,
   MAX_STEPS,
   MAX_TEMPO,
   MIN_TEMPO,
@@ -447,6 +448,12 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       snapshot();
       for (const c of ok) setState('song', 'arrangement', 'tracks', c.track, c.bar, Math.max(-1, Math.min(PATTERN_COUNT - 1, c.pattern)));
     },
+    setBarTranspose: (bars) => {
+      const ok = bars.filter((c) => c.bar >= 0 && c.bar < state.song.arrangement.length);
+      if (ok.length === 0) return;
+      snapshot();
+      for (const c of ok) setState('song', 'arrangement', 'transpose', c.bar, Math.max(-MAX_TRANSPOSE, Math.min(MAX_TRANSPOSE, Math.round(c.semitones))));
+    },
     setSongLength: (bars) => {
       const n = Math.max(1, Math.min(MAX_SONG_BARS, Math.round(bars)));
       snapshot();
@@ -460,6 +467,8 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
             if (n > row.length) a.tracks[t] = [...row, ...new Array(n - row.length).fill(last)];
             else a.tracks[t] = row.slice(0, n);
           }
+          const semis = a.transpose;
+          a.transpose = n > semis.length ? [...semis, ...new Array(n - semis.length).fill(semis[semis.length - 1] ?? 0)] : semis.slice(0, n);
           a.length = n;
           a.loop.end = Math.min(a.loop.end, n);
           a.loop.start = Math.min(a.loop.start, a.loop.end - 1);

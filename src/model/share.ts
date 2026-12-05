@@ -6,7 +6,8 @@
  *   - params at their default value are omitted;
  *   - empty patterns are omitted; bass and chord steps are packed into one integer each, drum
  *     rows into digit strings with trailing zeros trimmed, pcf steps into a 16-bit mask;
- *   - the arrangement is run-length encoded per track;
+ *   - the arrangement is run-length encoded per track, and so is its transpose row (left out
+ *     when no bar is transposed);
  *   - automation is grouped per param as flat [t, v, t, v, ...] lists, without the t = 0 anchors
  *     (normalizeSong rebuilds them from params).
  * Values are stored losslessly, so decodeShare(encodeShare(s)) equals s for any normalized song.
@@ -68,6 +69,8 @@ interface Compact {
   l?: number;
   /** arrangement per track, RLE [value, count, value, count, ...], TRACK_IDS order (omitted when all 0) */
   a?: number[][];
+  /** transpose per bar, RLE like a track of `a` (omitted when no bar is transposed) */
+  tr?: number[];
   /** loop [enabled 0/1, start, end] (omitted when off and covering the whole song) */
   lp?: [number, number, number];
   /** automation: param id -> [t, v, t, v, ...] without the t = 0 anchors */
@@ -154,6 +157,19 @@ function rle(cells: readonly number[]): number[] {
   return out;
 }
 
+/** The cells of a run-length list, `max` at most; anything that is not a run is skipped. */
+function unrle(list: unknown, max: number): number[] {
+  const runs = Array.isArray(list) ? (list as unknown[]) : [];
+  const cells: number[] = [];
+  for (let r = 0; r + 1 < runs.length && cells.length < max; r += 2) {
+    const value = runs[r];
+    const count = runs[r + 1];
+    if (typeof value !== 'number' || typeof count !== 'number' || !(count > 0)) continue;
+    for (let n = 0; n < count && cells.length < max; n++) cells.push(value);
+  }
+  return cells;
+}
+
 function toCompact(song: Song): Compact {
   const c: Compact = {};
   if (song.name !== 'Untitled') c.n = song.name;
@@ -172,6 +188,7 @@ function toCompact(song: Song): Compact {
   if (arr.length !== DEFAULT_SONG_BARS) c.l = arr.length;
   const a = TRACK_IDS.map((t) => rle(arr.tracks[t]));
   if (TRACK_IDS.some((t) => arr.tracks[t].some((x) => x !== 0))) c.a = a;
+  if (arr.transpose.some((x) => x !== 0)) c.tr = rle(arr.transpose);
   const { enabled, start, end } = arr.loop;
   if (enabled || start !== 0 || end !== arr.length) c.lp = [enabled ? 1 : 0, start, end];
   const au: Record<string, number[]> = {};
@@ -241,18 +258,10 @@ function fromCompact(c: unknown, version: number): unknown {
       tracks[t] = new Array<number>(bars).fill(0);
       return;
     }
-    const runs = Array.isArray(c.a[k]) ? (c.a[k] as unknown[]) : [];
-    const cells: number[] = [];
-    for (let r = 0; r + 1 < runs.length && cells.length < bars; r += 2) {
-      const value = runs[r];
-      const count = runs[r + 1];
-      if (typeof value !== 'number' || typeof count !== 'number' || !(count > 0)) continue;
-      for (let n = 0; n < count && cells.length < bars; n++) cells.push(value);
-    }
-    tracks[t] = cells;
+    tracks[t] = unrle(c.a[k], bars);
   });
   const lp = Array.isArray(c.lp) ? c.lp : [0, 0, bars];
-  song.arrangement = { length: bars, tracks, loop: { enabled: lp[0] === 1, start: lp[1], end: lp[2] } };
+  song.arrangement = { length: bars, tracks, transpose: unrle(c.tr, bars), loop: { enabled: lp[0] === 1, start: lp[1], end: lp[2] } };
 
   const automation: unknown[] = [];
   if (isObj(c.au)) {

@@ -2055,6 +2055,11 @@ span.audio-chip {
   color: var(--on-light);
 }
 
+/* The pattern choices step aside while bars of the transpose row are selected. */
+.arr-picker .away {
+  display: none;
+}
+
 .arr-scroll {
   overflow-x: auto;
   overflow-y: hidden; /* sideways only: never a little up-and-down scroll */
@@ -2269,6 +2274,11 @@ span.audio-chip {
   background: color-mix(in srgb, var(--hue) 34%, #17181a);
   color: color-mix(in srgb, var(--hue) 70%, #fff);
   font-weight: 500;
+}
+
+/* The transpose row: not an instrument, so it is printed in the ink of the page. */
+.arr-row-transpose {
+  --hue: var(--ink-2);
 }
 
 /* A frame inside the cell (not an outline, which would paint over the sticky track names when

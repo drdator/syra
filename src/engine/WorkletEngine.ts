@@ -269,6 +269,7 @@ function plainArrangement(a: Arrangement): Arrangement {
   return {
     length: a.length,
     tracks,
+    transpose: Array.from(a.transpose ?? []),
     loop: { enabled: a.loop?.enabled, start: a.loop?.start, end: a.loop?.end },
   };
 }

@@ -162,6 +162,11 @@ export interface Actions {
   setArrangementCell(track: TrackId, bar: number, pattern: number): void;
   /** Several cells at once, as one undo step. */
   setArrangementCells(cells: { track: TrackId; bar: number; pattern: number }[]): void;
+  /**
+   * Transpose bars of the song: each bar given plays its basses and chords that many semitones
+   * up or down (-MAX_TRANSPOSE..MAX_TRANSPOSE, clamped; 0 = as written). One undo step.
+   */
+  setBarTranspose(bars: { bar: number; semitones: number }[]): void;
   /** Grow (new bars repeat the last bar) or shrink the song. */
   setSongLength(bars: number): void;
   setLoop(patch: Partial<LoopRegion>): void;

@@ -283,6 +283,40 @@ describe('document edits are forwarded with the narrowest call', () => {
     expect(engine.names().every((n) => n === 'setArrangement')).toBe(true);
   });
 
+  it('transposes bars of the song: clamped, one undo step, and new bars repeat the last one', () => {
+    const { a, s, engine } = setup({ song: testSong() });
+    a.setBarTranspose([{ bar: 2, semitones: 5 }]);
+    expect(s.song.arrangement.transpose.slice(0, 4)).toEqual([0, 0, 5, 0]);
+    expect(engine.names()).toEqual(['setArrangement']);
+    expect((engine.calls.at(-1)!.args[0] as Song['arrangement']).transpose[2]).toBe(5);
+    // Several at once: out of range is clamped, bars outside the song and junk are skipped.
+    a.setBarTranspose([
+      { bar: 3, semitones: -99 },
+      { bar: 15, semitones: 7.4 },
+      { bar: 16, semitones: 1 },
+      { bar: 1, semitones: NaN },
+    ]);
+    expect(s.song.arrangement.transpose[3]).toBe(-12);
+    expect(s.song.arrangement.transpose[15]).toBe(7);
+    expect(s.song.arrangement.transpose[1]).toBe(0);
+    expect(engine.names()).toEqual(['setArrangement', 'setArrangement']);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+    // Nothing to change: no engine call, no undo step.
+    a.setBarTranspose([{ bar: 2, semitones: 5 }]);
+    expect(engine.calls.length).toBe(2);
+    a.undo();
+    expect(s.song.arrangement.transpose[3]).toBe(0);
+    expect(s.song.arrangement.transpose[15]).toBe(0);
+    expect(s.song.arrangement.transpose[2]).toBe(5);
+    a.redo();
+    // Growing repeats the last bar, its transposition included; shrinking cuts the row too.
+    a.setSongLength(18);
+    expect(s.song.arrangement.transpose.slice(14)).toEqual([0, 7, 7, 7]);
+    a.setSongLength(3);
+    expect(s.song.arrangement.transpose).toEqual([0, 0, 5]);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+  });
+
   it('shrinking drops automation beyond the end and keeps anchors', () => {
     const { a, s, engine } = setup(); // demo: automation up to bar 32
     a.setSongLength(8);
