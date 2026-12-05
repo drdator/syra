@@ -1,3 +1,4 @@
+import { nativeHost } from '../engine/native';
 import { chordMode as chordModeOf } from '../model/chords';
 import { paramSpec, type ParamId } from '../model/params';
 
@@ -112,7 +113,8 @@ export function isTyping(e: Event): boolean {
   return false;
 }
 
-export function download(blob: Blob, filename: string) {
+/** Start a browser download of `blob`. */
+function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -121,6 +123,42 @@ export function download(blob: Blob, filename: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Bytes per piece of a file handed to the iOS app (a multiple of 3: whole base64 groups). */
+const PIECE = 3 * 128 * 1024;
+
+function base64(bytes: Uint8Array): string {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+/**
+ * Give the user a file: a download in a browser; in the iOS app, where a web view cannot
+ * download, the system's share sheet (Save to Files, AirDrop, ...).
+ */
+export async function saveFile(blob: Blob, filename: string): Promise<void> {
+  const host = nativeHost();
+  if (!host) {
+    download(blob, filename);
+    return;
+  }
+  // In pieces: a WAV in one message would be tens of megabytes of text.
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  host.syraHost.postMessage({ op: 'file', id, name: filename, type: blob.type });
+  for (let off = 0; off < bytes.length; off += PIECE) {
+    host.syraHost.postMessage({ op: 'data', id, data: base64(bytes.subarray(off, off + PIECE)) });
+  }
+  host.syraHost.postMessage({ op: 'share', id });
+}
+
+/** Put text on the clipboard. Rejects if that is not allowed. */
+export async function copyText(text: string): Promise<void> {
+  const host = nativeHost();
+  if (host) host.syraHost.postMessage({ op: 'copy', text });
+  else await navigator.clipboard.writeText(text);
 }
 
 export function safeFileName(name: string): string {

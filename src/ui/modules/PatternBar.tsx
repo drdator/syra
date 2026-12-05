@@ -4,7 +4,8 @@ import { BANK_NAMES, MAX_STEPS, PATTERNS_PER_BANK, patternName, type TrackId } f
 import type { BassPattern, ChordPattern, DrumPattern, PcfPattern } from '../../model/types';
 import { Stepper } from '../controls/Stepper';
 import { TRACK_LABELS, useStore } from '../ctx';
-import { ArrowLeft, ArrowRight, CopyIcon, Dice, Eraser, PasteIcon } from '../icons';
+import { editorsFull, toggleEditorsFull } from '../editorFull';
+import { ArrowLeft, ArrowRight, CollapseIcon, CopyIcon, Dice, Eraser, ExpandIcon, PasteIcon } from '../icons';
 
 const BANK_IDX = [0, 1, 2, 3];
 const SLOT_IDX = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -144,8 +145,16 @@ export function PatternTools(props: { track: TrackId }) {
     </button>
   );
 
+  const full = editorsFull;
+
   return (
     <div class="pattern-tools" role="group" aria-label={`${TRACK_LABELS[track]} pattern tools`}>
+      {/* Over the whole width the pattern choice is out of sight: say which pattern these steps are. */}
+      <Show when={full()}>
+        <span class="full-name" title={`${TRACK_LABELS[track]} pattern ${patternName(state.song.selected[track])}`}>
+          {patternName(state.song.selected[track])}
+        </span>
+      </Show>
       <Stepper
         value={pattern().length}
         min={1}
@@ -200,6 +209,20 @@ export function PatternTools(props: { track: TrackId }) {
           <PasteIcon />
         </button>
       </span>
+      <button
+        type="button"
+        class="tool icon-tool full-tool"
+        data-track={track}
+        data-op="full"
+        aria-pressed={full()}
+        title={full() ? 'Back to the knobs' : 'Give the steps the whole width'}
+        aria-label={full() ? 'Back to the knobs' : 'Give the steps the whole width'}
+        onClick={() => toggleEditorsFull()}
+      >
+        <Show when={full()} fallback={<ExpandIcon />}>
+          <CollapseIcon />
+        </Show>
+      </button>
     </div>
   );
 }

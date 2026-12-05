@@ -1049,6 +1049,201 @@ describe('live and automation playback', () => {
     expect(ctx.s.live['bass1.cutoff']).toBe(0.2);
   });
 
+  describe('a hand on an automated knob while the song plays', () => {
+    const cutoff = (events: unknown) => (events as AutomationEvent[]).filter((e) => e.p === 'bass1.cutoff');
+
+    it('sets the automation aside until it lets go, and changes nothing in the song', async () => {
+      const song = automatedSong();
+      song.params['bass1.reso'] = 0.1;
+      song.automation.push({ t: 0, p: 'bass1.reso', v: 0.1 }, { t: 16, p: 'bass1.reso', v: 0.9 });
+      song.automation.sort((a, b) => a.t - b.t);
+      const ctx = setup({ song });
+      const before = structuredClone(unwrap(ctx.s.song));
+      await playSong(ctx);
+      advance(ctx, 1, 4);
+      expect(ctx.s.live['bass1.cutoff']).toBeCloseTo(0.35, 12);
+      ctx.engine.reset();
+
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setParam('bass1.cutoff', 0.9);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.9);
+      // The engine plays on without this knob's curve (and with the other knob's), at the hand's value.
+      expect(ctx.engine.calls.map((c) => c.name)).toEqual(['setAutomation', 'setParam']);
+      expect(cutoff(ctx.engine.callsOf('setAutomation')[0][0])).toEqual([]);
+      expect((ctx.engine.callsOf('setAutomation')[0][0] as AutomationEvent[]).some((e) => e.p === 'bass1.reso')).toBe(true);
+      expect(ctx.engine.callsOf('setParam')).toEqual([['bass1.cutoff', 0.9]]);
+
+      // The song goes on: the held knob stays with the hand, the other one follows its curve.
+      advance(ctx, 5, 8);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.9);
+      expect(ctx.s.live['bass1.reso']).toBeCloseTo(0.5, 12);
+      ctx.a.setParam('bass1.cutoff', 0.7);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.7);
+      vi.advanceTimersByTime(1000);
+      expect(ctx.engine.callsOf('setAutomation')).toHaveLength(1);
+
+      // Let go at step 8: the curve is back, and the knob is where the curve has it.
+      ctx.engine.reset();
+      ctx.engine.emitPosition(8, { mode: 'song' });
+      ctx.a.endGesture('bass1.cutoff');
+      expect(ctx.engine.calls.map((c) => c.name)).toEqual(['setAutomation', 'setParam']);
+      expect(cutoff(ctx.engine.callsOf('setAutomation')[0][0])).toHaveLength(3);
+      expect(ctx.engine.callsOf('setParam')).toEqual([['bass1.cutoff', 0.5]]);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.5);
+      advance(ctx, 9, 20);
+      expect(ctx.s.live['bass1.cutoff']).toBeCloseTo(0.5 + (0.3 * 12) / 12.5, 12);
+
+      // None of it was an edit.
+      expect(unwrap(ctx.s.song)).toEqual(before);
+      expect(ctx.s.canUndo).toBe(false);
+    });
+
+    it('a knob that is pressed but not moved keeps following its automation', async () => {
+      const ctx = setup({ song: automatedSong() });
+      await playSong(ctx);
+      ctx.engine.reset();
+      ctx.a.beginGesture('bass1.cutoff');
+      advance(ctx, 1, 4);
+      expect(ctx.s.live['bass1.cutoff']).toBeCloseTo(0.35, 12);
+      ctx.a.endGesture('bass1.cutoff');
+      expect(ctx.engine.calls).toEqual([]);
+    });
+
+    it('stopping under the hand gives the engine the curve back; the knob then sets the song\'s value', async () => {
+      const ctx = setup({ song: automatedSong() });
+      await playSong(ctx);
+      advance(ctx, 1, 4);
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setParam('bass1.cutoff', 0.9);
+      ctx.engine.reset();
+      ctx.engine.emitPosition(4, { playing: false, mode: 'song' });
+      expect(cutoff(ctx.engine.callsOf('setAutomation').at(-1)![0])).toHaveLength(3);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.2);
+      // Stopped, the knob is the value the song starts with, as for any automated knob.
+      ctx.a.setParam('bass1.cutoff', 0.6);
+      ctx.a.endGesture('bass1.cutoff');
+      expect(ctx.s.song.params['bass1.cutoff']).toBe(0.6);
+      expect(ctx.s.song.automation[0]).toEqual({ t: 0, p: 'bass1.cutoff', v: 0.6 });
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.6);
+    });
+
+    it('leaving song mode under the hand does the same', async () => {
+      const ctx = setup({ song: automatedSong() });
+      await playSong(ctx);
+      advance(ctx, 1, 4);
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setParam('bass1.cutoff', 0.9);
+      ctx.engine.reset();
+      ctx.a.setMode('pattern');
+      expect(cutoff(ctx.engine.callsOf('setAutomation').at(-1)![0])).toHaveLength(3);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.2);
+      ctx.a.endGesture('bass1.cutoff');
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.2);
+    });
+
+    it('a knob without automation, pattern mode and a stopped song are edits as before', async () => {
+      const ctx = setup({ song: automatedSong() });
+      // Stopped.
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setParam('bass1.cutoff', 0.3);
+      ctx.a.endGesture('bass1.cutoff');
+      expect(ctx.s.song.params['bass1.cutoff']).toBe(0.3);
+      // Pattern mode, playing.
+      await ctx.a.startAudio();
+      ctx.a.play();
+      ctx.engine.emitPosition(0);
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setParam('bass1.cutoff', 0.4);
+      ctx.a.endGesture('bass1.cutoff');
+      expect(ctx.s.song.params['bass1.cutoff']).toBe(0.4);
+      ctx.a.stop();
+      ctx.engine.emitPosition(0, { playing: false });
+      // Song mode, playing, a knob that has no automation.
+      await playSong(ctx);
+      ctx.a.beginGesture('bass1.reso');
+      ctx.a.setParam('bass1.reso', 0.8);
+      ctx.a.endGesture('bass1.reso');
+      expect(ctx.s.song.params['bass1.reso']).toBe(0.8);
+    });
+
+    it('a drag in the automation lane is an edit of the curve, heard at once', async () => {
+      const ctx = setup({ song: automatedSong() });
+      await playSong(ctx);
+      advance(ctx, 1, 4);
+      ctx.engine.reset();
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setAutomationCurve('bass1.cutoff', [
+        { t: 0, v: 0.2 },
+        { t: 8, v: 1 },
+      ]);
+      ctx.a.endGesture('bass1.cutoff');
+      vi.advanceTimersByTime(300);
+      const pushed = ctx.engine.callsOf('setAutomation').at(-1)![0];
+      expect(cutoff(pushed)).toEqual([
+        { t: 0, p: 'bass1.cutoff', v: 0.2 },
+        { t: 8, p: 'bass1.cutoff', v: 1 },
+      ]);
+      expect(ctx.s.canUndo).toBe(true);
+    });
+
+    it('with Live on the knob is latched instead, and stays where the hand left it', async () => {
+      const ctx = setup({ song: automatedSong() });
+      const before = structuredClone(unwrap(ctx.s.song));
+      ctx.a.setLive(true);
+      await playSong(ctx);
+      advance(ctx, 1, 4);
+      ctx.engine.reset();
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setParam('bass1.cutoff', 0.9);
+      ctx.a.endGesture('bass1.cutoff');
+      // The engine keeps the whole curve and passes it by; nothing is set aside or handed back.
+      expect(ctx.engine.calls).toEqual([{ name: 'latchParam', args: ['bass1.cutoff', 0.9] }]);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.9);
+      advance(ctx, 5, 8);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.9);
+      expect(unwrap(ctx.s.song)).toEqual(before);
+    });
+
+    it('Live turned on under the hand: a knob the hand then moves stays, one it only holds goes back', async () => {
+      const song = automatedSong();
+      song.params['bass1.reso'] = 0.1;
+      song.automation.push({ t: 0, p: 'bass1.reso', v: 0.1 }, { t: 16, p: 'bass1.reso', v: 0.9 });
+      song.automation.sort((a, b) => a.t - b.t);
+      const ctx = setup({ song });
+      await playSong(ctx);
+      advance(ctx, 1, 4);
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setParam('bass1.cutoff', 0.9);
+      ctx.a.beginGesture('bass1.reso');
+      ctx.a.setParam('bass1.reso', 0.3);
+      ctx.a.setLive(true);
+      ctx.a.setParam('bass1.cutoff', 0.8);
+      ctx.engine.reset();
+      ctx.engine.emitPosition(8, { mode: 'song' });
+      ctx.a.endGesture('bass1.cutoff');
+      ctx.a.endGesture('bass1.reso');
+      // Both curves are back with the engine; the latched knob stays, the other is on its curve again.
+      const pushed = ctx.engine.callsOf('setAutomation').at(-1)![0] as AutomationEvent[];
+      expect(cutoff(pushed)).toHaveLength(3);
+      expect(pushed.some((e) => e.p === 'bass1.reso')).toBe(true);
+      expect(ctx.engine.callsOf('setParam')).toEqual([['bass1.reso', 0.5]]);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.8);
+      expect(ctx.s.live['bass1.reso']).toBe(0.5);
+      advance(ctx, 9, 12);
+      expect(ctx.s.live['bass1.cutoff']).toBe(0.8);
+    });
+
+    it('while recording, the hand is written into the automation as before', async () => {
+      const ctx = setup({ song: automatedSong() });
+      await playSong(ctx, { recording: true });
+      advance(ctx, 1, 4);
+      ctx.a.beginGesture('bass1.cutoff');
+      ctx.a.setParam('bass1.cutoff', 0.9);
+      ctx.a.endGesture('bass1.cutoff');
+      expect(ctx.s.song.automation.some((e) => e.p === 'bass1.cutoff' && e.v === 0.9)).toBe(true);
+    });
+  });
+
   it('setParam outside recording updates the anchor of an automated param', async () => {
     const ctx = setup({ song: automatedSong() });
     ctx.a.setParam('bass1.cutoff', 0.33);

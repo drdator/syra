@@ -1,0 +1,48 @@
+[package]
+name = "syra-engine"
+version = "0.1.0"
+edition = "2021"
+description = "SYRA's audio engine: sequencer, synths, drums and effects. One engine for the web (WebAssembly) and native hosts (iOS)."
+license = "MIT"
+publish = false
+
+[lib]
+# rlib for tests, cdylib for WebAssembly, staticlib for iOS.
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[features]
+default = ["bass", "chord", "kit_a", "kit_b", "fx", "core"]
+# One feature per DSP family, so each can be built and tested on its own.
+bass = []
+chord = []
+kit_a = []
+kit_b = []
+# The effects, in two halves that build alone.
+fx = ["fx_dyn", "fx_time"]
+# Distortion (with its half-band filters), compressor, limiter.
+fx_dyn = []
+# Delay, reverb, pattern filter.
+fx_time = []
+# The engine core (sequencer, mixer, song state: the module `engine`) and the C API on top of
+# it. It plays every unit, so it brings them all.
+core = ["bass", "chord", "kit_a", "kit_b", "fx", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+libm = "0.2"
+serde = { version = "1", features = ["derive"], optional = true }
+# float_roundtrip: numbers in messages must parse to exactly the doubles JavaScript has.
+serde_json = { version = "1", optional = true, features = ["float_roundtrip"] }
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.test]
+opt-level = 2

@@ -1,6 +1,7 @@
 import type { JSX } from 'solid-js';
 import type { TrackId } from '../../model/ids';
 import { HScrollbar } from '../controls/HScrollbar';
+import { editorsFull } from '../editorFull';
 import { TRACK_HUES, isDevice } from '../ctx';
 import { PatternSelect, PatternStatus, PatternTools } from './PatternBar';
 import { PresetSelect } from './PresetSelect';
@@ -23,6 +24,7 @@ export function ModuleFrame(props: {
   return (
     <section
       class={`module module-${props.kind}`}
+      classList={{ 'editor-full': editorsFull() }}
       style={{ '--hue': TRACK_HUES[props.track] }}
       aria-label={props.label ?? props.title}
       data-page={props.track}

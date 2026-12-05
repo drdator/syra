@@ -1,6 +1,7 @@
 import { Show, createSignal, type JSX } from 'solid-js';
 import { clamp } from '../format';
 import { Minus, Plus } from '../icons';
+import { dragAmount } from './drag';
 
 interface StepperProps {
   value: number;
@@ -73,7 +74,7 @@ interface ScrubProps {
   value: number;
   min: number;
   max: number;
-  /** Units per pixel of vertical drag. */
+  /** Units per pixel of drag (upwards; under a finger, to the right as well). */
   perPixel: number;
   /** Keyboard / wheel increment. */
   step: number;
@@ -90,14 +91,26 @@ interface ScrubProps {
   attrs?: Record<string, unknown>;
 }
 
-/** A large numeric readout you can drag, wheel, arrow or type into (tempo, shuffle). */
+/**
+ * A large numeric readout you can drag, wheel, arrow or type into (tempo, shuffle).
+ *
+ * It keeps one width whatever value it shows, so nothing beside it moves while the value is
+ * dragged: the widest value it can show takes up the room, unseen, behind the one it shows.
+ */
 export function NumberScrub(props: ScrubProps) {
   const [editing, setEditing] = createSignal(false);
+  let startX = 0;
   let startY = 0;
   let startV = 0;
   let pid = -1;
   let moved = false;
   const set = (v: number) => props.onChange(clamp(v, props.min, props.max));
+  /** The longest text a value takes (digits are all one width in the readout's type). */
+  const widest = () => {
+    const a = props.format(props.min);
+    const b = props.format(props.max);
+    return a.length > b.length ? a : b;
+  };
 
   const commit = (text: string) => {
     const v = props.parse(text);
@@ -128,16 +141,17 @@ export function NumberScrub(props: ScrubProps) {
           /* synthetic */
         }
         pid = e.pointerId;
+        startX = e.clientX;
         startY = e.clientY;
         startV = props.value;
         moved = false;
       }}
       onPointerMove={(e) => {
         if (e.pointerId !== pid) return;
-        const dy = startY - e.clientY;
-        if (Math.abs(dy) > 2) moved = true;
+        const d = dragAmount(e, e.clientX - startX, startY - e.clientY);
+        if (Math.abs(d) > 2) moved = true;
         if (!moved) return;
-        set(startV + dy * (e.shiftKey ? props.perPixel / 5 : props.perPixel));
+        set(startV + d * (e.shiftKey ? props.perPixel / 5 : props.perPixel));
       }}
       onPointerUp={(e) => {
         if (e.pointerId !== pid) return;
@@ -169,11 +183,19 @@ export function NumberScrub(props: ScrubProps) {
       <Show
         when={editing()}
         fallback={
-          <span class="scrub-value">
-            {props.format(props.value)}
-            <Show when={props.unit}>
-              <small>{props.unit}</small>
-            </Show>
+          <span class="scrub-value keeps-width">
+            <span class="room" aria-hidden="true">
+              {widest()}
+              <Show when={props.unit}>
+                <small>{props.unit}</small>
+              </Show>
+            </span>
+            <span class="scrub-shown">
+              {props.format(props.value)}
+              <Show when={props.unit}>
+                <small>{props.unit}</small>
+              </Show>
+            </span>
           </span>
         }
       >

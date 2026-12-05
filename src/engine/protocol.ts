@@ -27,7 +27,14 @@
  */
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
 
+/** The worklet processor that runs the TypeScript engine (worklet.ts). */
 export const PROCESSOR_NAME = 'syra-engine';
+/**
+ * The worklet processor that runs the Rust engine (wasmWorklet.ts). It speaks the same messages
+ * as JSON text: each ToWorklet as UTF-8 bytes in an ArrayBuffer, and back a JSON array of
+ * FromWorklet the same way. The iOS app's native engine takes and gives the same text.
+ */
+export const PROCESSOR_NAME_WASM = 'syra-engine-wasm';
 
 export type ToWorklet =
   | { t: 'load'; song: Song }

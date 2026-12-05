@@ -1,9 +1,9 @@
 import { For, Index, Show, createEffect, createMemo, createSelector, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { DEMO_SONGS } from '../model/demo';
-import { MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids';
+import { MAX_SONG_BARS, MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids';
 import { NumberScrub } from './controls/Stepper';
 import { useStore } from './ctx';
-import { download, safeFileName } from './format';
+import { copyText, safeFileName, saveFile } from './format';
 import { FolderIcon, PlayIcon, QuestionIcon, RedoIcon, Speaker, StopIcon, UndoIcon } from './icons';
 
 const PADS = Array.from({ length: STEPS_PER_BAR }, (_, i) => i);
@@ -133,7 +133,13 @@ function Position() {
     <div class="position" role="timer" aria-label="Position" title="Position: bar and step">
       <span class="pos-cell">
         <small>Bar</small>
-        <b>{bar()}</b>
+        {/* As wide as the last bar a song can have, so the cells after it stay where they are. */}
+        <b class="keeps-width">
+          <span class="room" aria-hidden="true">
+            {MAX_SONG_BARS}
+          </span>
+          <span>{bar()}</span>
+        </b>
       </span>
       <span class="pos-cell">
         <small>Step</small>
@@ -154,7 +160,8 @@ function Tempo() {
         perPixel={0.5}
         step={1}
         fine={0.1}
-        format={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1))}
+        // Always with its tenth: a drag goes through halves, and the digits should not jump about.
+        format={(v) => v.toFixed(1)}
         parse={(s) => Math.round(parseFloat(s.replace(',', '.')) * 10) / 10}
         onChange={(v) => actions.setTempo(Math.round(v * 10) / 10)}
         label="Tempo"
@@ -239,12 +246,12 @@ function DocMenu() {
 
   const save = () => {
     const text = actions.exportSongText();
-    download(new Blob([text], { type: 'application/json' }), `${safeFileName(state.song.name)}.syra.json`);
+    void saveFile(new Blob([text], { type: 'application/json' }), `${safeFileName(state.song.name)}.syra.json`);
   };
   const share = async () => {
     try {
       const url = await actions.shareUrl();
-      await navigator.clipboard.writeText(url);
+      await copyText(url);
       actions.notify('info', 'Link copied. Anyone who opens it gets this song.');
     } catch {
       actions.notify('error', 'Could not copy the link: the browser blocked clipboard access.');
@@ -253,7 +260,7 @@ function DocMenu() {
   const exportWav = async () => {
     try {
       const blob = await actions.exportWav(state.transport.mode === 'pattern' ? 4 : undefined);
-      download(blob, `${safeFileName(state.song.name)}.wav`);
+      await saveFile(blob, `${safeFileName(state.song.name)}.wav`);
       actions.notify('info', 'WAV exported.');
     } catch (err) {
       actions.notify('error', `WAV export failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -368,7 +375,7 @@ const HELP: { head: string; body: string }[] = [
   { head: 'Drum steps', body: 'Click a step for a hit, again for an accent, again to clear it. Drag across steps to paint. Click a voice name to hear it and bring up its knobs.' },
   { head: 'Bass notes', body: 'Click a row to place a note, click the note to remove it. The four rows underneath set octave, accent and slide for each step. Press a key on the keyboard at the left to hear that note; slide along the keys to play them in turn.' },
   { head: 'Chords', body: 'Click a row to place a chord on that note; the dimmer rows show its other notes. The Chord row under the notes picks which chord it is, and the next chord you place takes the same kind. The keys at the left play that kind of chord on their note. Tie holds a chord into the next step.' },
-  { head: 'Knobs', body: 'Drag up or down; hold Shift for fine steps. Double-click resets a knob. Right-click for more. Arrow keys and the wheel work on the focused knob.' },
+  { head: 'Knobs', body: 'Drag up or down (with a finger, sideways too); hold Shift for fine steps. Double-click resets a knob. Right-click for more. Arrow keys and the wheel work on the focused knob.' },
   { head: 'Patterns', body: 'Each instrument has 32 patterns: bank A to D, slot 1 to 8. While playing, a new pick starts at the next bar.' },
   { head: 'Mute and solo', body: 'Hold Option (Alt) while clicking Solo or Mute to switch that instrument only and clear the others; Option-click one that is lit to clear them all. Hold Shift and the switch waits until that instrument\'s pattern ends. Its lamp blinks meanwhile; Shift-click again to take it back.' },
   { head: 'Duck', body: 'Turn up Duck on an instrument and it dips and swells back, like a side chain from a kick drum. The knob sets how far it dips. Under Effects, Ducker picks what sets it off (every beat, or the bass drum of Drum A or Drum B), how much of every Duck knob is used (Amount), how long it takes to come back up (Release), and how (Shape: soft eases back at once, hard stays down and snaps back).' },

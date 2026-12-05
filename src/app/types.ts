@@ -159,6 +159,12 @@ export interface Actions {
    * Bracket a continuous drag of one control: begin on pointer down, end on pointer up, with
    * setParam calls in between. The store makes the whole drag one undo step and, while recording,
    * one automation pass. setParam without a surrounding gesture is also valid (wheel, double click).
+   *
+   * A drag of an automated control while the song plays and nothing is recorded sets that
+   * control's automation aside instead: from the first setParam until endGesture the control
+   * stays where the hand puts it, and the song is not changed (no edit, no undo step). At
+   * endGesture the automation takes over again, from where it is by then. With Live on
+   * (TransportState.live) the control stays where it was put after endGesture too.
    */
   beginGesture(id: ParamId): void;
   endGesture(id: ParamId): void;

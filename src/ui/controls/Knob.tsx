@@ -3,6 +3,7 @@ import { paramMax, paramSpec, type ParamId } from '../../model/params';
 import { useParamText, useStore } from '../ctx';
 import { clamp } from '../format';
 import { followParam } from '../laneFocus';
+import { dragAmount } from './drag';
 import { openParamMenu } from './paramMenu';
 
 export type KnobSize = 'sm' | 'md' | 'lg';
@@ -44,6 +45,7 @@ export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
 
   // Drag state: an internal float so stepped knobs move smoothly between detents.
   let acc = 0;
+  let lastX = 0;
   let lastY = 0;
   let pointerId = -1;
 
@@ -65,17 +67,20 @@ export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
     }
     pointerId = e.pointerId;
     acc = value();
+    lastX = e.clientX;
     lastY = e.clientY;
     setDragging(true);
     actions.beginGesture(props.id);
   };
   const onPointerMove = (e: PointerEvent) => {
     if (!dragging() || e.pointerId !== pointerId) return;
-    const dy = lastY - e.clientY;
+    // Upwards turns it up; under a finger, so does to the right.
+    const d = dragAmount(e, e.clientX - lastX, lastY - e.clientY);
+    lastX = e.clientX;
     lastY = e.clientY;
     const range = stepped ? max : 1;
     const pixels = e.shiftKey ? 900 : 180;
-    acc = clamp(acc + (dy / pixels) * (stepped ? Math.max(range, 6) : range), 0, max);
+    acc = clamp(acc + (d / pixels) * (stepped ? Math.max(range, 6) : range), 0, max);
     const next = stepped ? Math.round(acc) : acc;
     if (next !== value()) set(next);
   };

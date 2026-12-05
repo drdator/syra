@@ -1,0 +1,69 @@
+//! Identifiers and fixed dimensions shared by the model and the engine (port of
+//! `src/model/ids.ts`, the parts the engine needs). Orders are canonical and saved in songs:
+//! only ever add at the end.
+
+/// Every pattern stores exactly this many steps (16th notes; a bar is always 16 steps).
+pub const MAX_STEPS: usize = 16;
+/// Patterns per track.
+pub const PATTERN_COUNT: usize = 32;
+
+pub const MIN_TEMPO: f64 = 40.0;
+pub const MAX_TEMPO: f64 = 250.0;
+pub const MAX_SONG_BARS: usize = 512;
+/// Sections an arrangement may be cut into.
+pub const MAX_SECTIONS: usize = 128;
+/// Most points the tempo track keeps.
+pub const MAX_TEMPO_POINTS: usize = 4096;
+
+pub const BASS_IDS: [&str; 2] = ["bass1", "bass2"];
+pub const DRUM_IDS: [&str; 2] = ["drumA", "drumB"];
+/// The chord synth: one polyphonic FM instrument whose steps are chords.
+pub const CHORD_ID: &str = "chord";
+/// Sound-producing devices. Each has a mixer channel. `comp.target` / `pcf.target` values count
+/// along this order.
+pub const DEVICE_IDS: [&str; 5] = ["bass1", "bass2", "drumA", "drumB", "chord"];
+/// Everything that owns patterns: the devices plus the pattern-controlled filter.
+pub const TRACK_IDS: [&str; 6] = ["bass1", "bass2", "drumA", "drumB", "pcf", "chord"];
+
+/// Per-voice knobs of kit A, in voice (trigger index) order. Every voice has `level`.
+pub const KIT_A_VOICE_PARAMS: [(&str, &[&str]); 11] = [
+    ("bd", &["level", "tone", "decay"]),
+    ("sd", &["level", "tone", "snappy"]),
+    ("lt", &["level", "tune"]),
+    ("mt", &["level", "tune"]),
+    ("ht", &["level", "tune"]),
+    ("rs", &["level"]),
+    ("cp", &["level"]),
+    ("cb", &["level"]),
+    ("cy", &["level", "tone", "decay"]),
+    ("oh", &["level", "decay"]),
+    ("ch", &["level"]),
+];
+
+/// Per-voice knobs of kit B, in voice (trigger index) order.
+pub const KIT_B_VOICE_PARAMS: [(&str, &[&str]); 11] = [
+    ("bd", &["level", "tune", "attack", "decay"]),
+    ("sd", &["level", "tune", "tone", "snappy"]),
+    ("lt", &["level", "tune", "decay"]),
+    ("mt", &["level", "tune", "decay"]),
+    ("ht", &["level", "tune", "decay"]),
+    ("rs", &["level"]),
+    ("cp", &["level"]),
+    ("cr", &["level", "tune"]),
+    ("rd", &["level", "tune"]),
+    ("oh", &["level", "decay"]),
+    ("ch", &["level", "decay"]),
+];
+
+/// Bass synth knobs, in panel order.
+pub const BASS_SYNTH_PARAMS: [&str; 8] = ["wave", "tune", "cutoff", "reso", "envmod", "decay", "accent", "slide"];
+/// Chord synth controls. `ratio` is a select (the FM ratios, or the waves of analog mode), then
+/// come six knobs, in panel order; `mode` is the select that chooses how the synth makes its sound.
+pub const CHORD_SYNTH_PARAMS: [&str; 8] = ["ratio", "fm", "decay", "attack", "release", "detune", "accent", "mode"];
+/// Mixer channel controls every device has.
+pub const CHANNEL_PARAMS: [&str; 8] = ["level", "pan", "delaySend", "reverbSend", "dist", "mute", "solo", "duck"];
+
+/// MIDI note of a bass step with note = 0 and oct = 0 (C2, 65.41 Hz).
+pub const BASS_BASE_NOTE: i64 = 36;
+/// MIDI note of a chord step's root with note = 0 and oct = 0 (C3, 130.81 Hz).
+pub const CHORD_BASE_NOTE: i64 = 48;
