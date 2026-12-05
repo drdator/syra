@@ -1,0 +1,66 @@
+# The Xcode project is generated from this file: `xcodegen generate` (see README.md).
+name: Syra
+options:
+  bundleIdPrefix: dev.dator
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+targets:
+  Syra:
+    type: application
+    platform: iOS
+    sources:
+      - path: Syra
+      # The built web app (npm run build), copied into the bundle as the folder `dist`.
+      - path: ../dist
+        type: folder
+        buildPhase: resources
+    dependencies:
+      # The Rust engine as a static library (./build-engine.sh).
+      - framework: Engine/SyraEngine.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dator.syra
+        PRODUCT_NAME: Syra
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: Syra/Info.plist
+      properties:
+        CFBundleDisplayName: SYRA
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.music
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        # Keeps playing when the app is in the background or the phone is locked.
+        UIBackgroundModes:
+          - audio
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: true
+        # A phone is held sideways (the UI's phone layout is a landscape one); an iPad any way.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate

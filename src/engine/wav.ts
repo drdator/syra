@@ -14,7 +14,7 @@ import type { RenderOptions } from './types';
 
 export const DEFAULT_RENDER_RATE = 44100;
 /** Frames rendered per process() call (the size does not change the result). */
-const CHUNK = 4096;
+export const CHUNK = 4096;
 
 export interface RenderedAudio {
   sampleRate: number;
@@ -115,11 +115,11 @@ export async function renderSongToFloatAsync(
   return { sampleRate: p.sampleRate, left, right };
 }
 
-function now(): number {
+export function now(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
-function yieldToEventLoop(): Promise<void> {
+export function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
@@ -195,8 +195,22 @@ function quantize(x: number, rng: Rng): number {
 }
 
 /**
- * The Engine.renderWav implementation: async, yielding, deterministic. Progress: rendering
- * reports 0..0.9, encoding 0.9..1.
+ * Encode float stereo as a 16-bit WAV file without blocking the page: yields to the event loop
+ * between slices. `report` is called with 0..1.
+ */
+export async function encodeWavBlob(audio: RenderedAudio, report?: (fraction: number) => void): Promise<Blob> {
+  const enc = new WavEncoder(audio);
+  while (!enc.step(1 << 16)) {
+    report?.(enc.fraction);
+    await yieldToEventLoop();
+  }
+  report?.(1);
+  return new Blob([enc.buffer], { type: 'audio/wav' });
+}
+
+/**
+ * Engine.renderWav with the TypeScript engine: async, yielding, deterministic. Progress:
+ * rendering reports 0..0.9, encoding 0.9..1.
  */
 export async function renderWav(song: Song, options: RenderOptions, dsp: DspFactory = realDsp): Promise<Blob> {
   const report = options.onProgress;
@@ -205,11 +219,5 @@ export async function renderWav(song: Song, options: RenderOptions, dsp: DspFact
     { ...options, onProgress: report ? (f: number) => report(f * 0.9) : undefined },
     dsp,
   );
-  const enc = new WavEncoder(audio);
-  while (!enc.step(1 << 16)) {
-    report?.(0.9 + 0.1 * enc.fraction);
-    await yieldToEventLoop();
-  }
-  report?.(1);
-  return new Blob([enc.buffer], { type: 'audio/wav' });
+  return encodeWavBlob(audio, report ? (f) => report(0.9 + 0.1 * f) : undefined);
 }

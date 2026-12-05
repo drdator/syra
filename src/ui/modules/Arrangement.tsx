@@ -226,7 +226,7 @@ export function Arrangement() {
         </button>
         {/* Hidden by a class (not left out) while closed: on a phone the arrangement is a page of
             its own, always open, whatever this toggle says. */}
-        <div class="arr-controls" classList={{ closed: !open() }}>
+        <div class="arr-controls" classList={{ closed: !open(), live: songMode() && state.transport.live }}>
           <Show when={songMode() && state.transport.live}>
             <LiveStrip />
           </Show>

@@ -472,6 +472,22 @@ button.audio-chip:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 
+/* A value that keeps the width of the widest one it can show (which is in it, unseen, as its
+   `.room`), so what stands beside it does not move when the value changes. */
+.keeps-width {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.keeps-width > * {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.keeps-width > .room {
+  visibility: hidden;
+}
+
 .scrub {
   min-width: 74px;
   cursor: ns-resize;
@@ -783,6 +799,9 @@ span.audio-chip {
 }
 
 .mod-head {
+  /* Holds the pattern's hidden status text: placed against the page instead, it would lie outside
+     the row of pages a phone scrolls sideways, and widen the document by a page it is on. */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1329,6 +1348,12 @@ span.audio-chip {
 
 .tool:disabled {
   color: var(--ink-4);
+}
+
+/* The editor over the whole screen is a thing of the phone layout (below). */
+.tool.full-tool,
+.full-name {
+  display: none;
 }
 
 /* A tool shown as an icon (its name is in the tooltip). */
@@ -2850,13 +2875,37 @@ span.audio-chip {
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    /* Edge to edge: the header and tabs run under the camera's side, their contents clear of it. */
+    /* Edge to edge: the header and tabs run under the camera's side, their contents clear of it,
+       and the pages run down to the bottom of the screen, their contents clear of the home bar. */
     padding-right: 0;
+    padding-bottom: 0;
     padding-left: 0;
     /* Exactly the visible area. Not the desktop min-height of 100vh: on iOS that is the whole
        screen, taller than what Safari's bars leave, and Safari slides the header under its bar. */
     height: 100dvh;
     min-height: 0;
+    /* How far content keeps from the two sides: the pages and tabs (--side-*), and the header, the
+       top row of the screen (--top-*), where a round corner cuts in the furthest. */
+    --side-left: env(safe-area-inset-left);
+    --side-right: env(safe-area-inset-right);
+    --top-left: env(safe-area-inset-left);
+    --top-right: env(safe-area-inset-right);
+  }
+
+  /* --- the side away from the camera ---
+     iOS keeps both sides clear by the width of the camera housing, which sits on one side only.
+     The other side has just the screen's round corners to clear: little along most of the side,
+     more in the top row. (iOS only: elsewhere a side's inset is what that side really needs.) */
+  @supports (-webkit-touch-callout: none) {
+    .syra[data-camera='left'] {
+      --side-right: min(env(safe-area-inset-right), 24px);
+      --top-right: min(env(safe-area-inset-right), 44px);
+    }
+
+    .syra[data-camera='right'] {
+      --side-left: min(env(safe-area-inset-left), 24px);
+      --top-left: min(env(safe-area-inset-left), 44px);
+    }
   }
 
   /* --- header: one row --- */
@@ -2864,13 +2913,17 @@ span.audio-chip {
     position: static;
     flex-wrap: nowrap;
     gap: 8px;
-    padding: 5px max(10px, env(safe-area-inset-right)) 5px max(10px, env(safe-area-inset-left));
+    padding: 5px max(10px, var(--top-right)) 5px max(10px, var(--top-left));
   }
 
+  /* A page runs to the edges of the screen and keeps its content inside the safe area. At the
+     bottom that area is the home indicator's: the content may come a little closer than the full
+     inset and still stay clear of it. */
   .rack > .arrangement,
   .rack .module {
-    padding-right: env(safe-area-inset-right);
-    padding-left: env(safe-area-inset-left);
+    padding-right: var(--side-right);
+    padding-bottom: max(0px, env(safe-area-inset-bottom) - 8px);
+    padding-left: var(--side-left);
   }
 
   .topbar .brand,
@@ -2878,8 +2931,19 @@ span.audio-chip {
     display: none;
   }
 
+  .topbar .transport {
+    gap: 6px;
+  }
+
   .topbar .display {
     height: 34px;
+  }
+
+  /* Each readout as wide as its widest value and no wider: with the notch's margin taken off,
+     the row has little to spare. */
+  .topbar .display :is(.scrub, .pos-cell) {
+    min-width: 0;
+    padding: 0 10px;
   }
 
   .topbar .bar-end {
@@ -2891,7 +2955,7 @@ span.audio-chip {
     display: flex;
     flex: none;
     gap: 2px;
-    padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
+    padding: 4px max(8px, var(--side-right)) 4px max(8px, var(--side-left));
     overflow-x: auto;
     scrollbar-width: none;
     background: #1b1c1f;
@@ -2983,9 +3047,92 @@ span.audio-chip {
     order: 1;
   }
 
-  /* On its own page the arrangement is always open. */
-  .arrangement .arr-body {
-    display: block;
+  /* On its own page the arrangement is always open, and as tall as the page: its tools keep
+     their height, the tracks and the automation lane share the rest. */
+  .rack > .arrangement {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .arrangement .arr-toolbar {
+    flex: none;
+    min-height: 0;
+    padding: 4px 10px 4px 6px;
+  }
+
+  /* (Named from the rack, to outrank the rule that shows the body when the arrangement is open:
+     it is open in Song mode, and this layout is the same open or not.) */
+  .rack > .arrangement .arr-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0 8px 4px;
+  }
+
+  .arrangement .arr-picker {
+    flex: none;
+    padding-bottom: 5px;
+  }
+
+  .arrangement .arr-scroll-wrap {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .arrangement .arr-scroll {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    padding: 5px 10px 9px;
+  }
+
+  .arrangement .arr-grid {
+    flex: none;
+  }
+
+  .arrangement .arr-rows {
+    flex: 8 1 0;
+    min-height: 0;
+  }
+
+  .arrangement .arr-row {
+    flex: 1 1 0;
+    align-items: stretch;
+    min-height: 12px;
+  }
+
+  .arrangement .arr-track {
+    display: flex;
+    align-items: center;
+    line-height: 1;
+  }
+
+  .arrangement .arr-cell {
+    height: auto;
+  }
+
+  .arrangement .lane {
+    flex: 5 1 0;
+    min-height: 40px;
+    margin-top: 3px;
+    padding-top: 4px;
+  }
+
+  .arrangement .lane-row {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .arrangement .lane-side,
+  .arrangement .lane-area {
+    height: auto;
+  }
+
+  .arrangement .lane-side {
+    overflow: hidden;
   }
 
   .arr-toggle .chev {
@@ -2994,6 +3141,12 @@ span.audio-chip {
 
   .arrangement .arr-controls.closed {
     display: flex !important;
+  }
+
+  /* Live plays the sections and passes the loop region by: its controls make way for the live
+     strip, so the tools stay on one line and the tracks and the lane keep their height. */
+  .arrangement .arr-controls.live .loop-group {
+    display: none;
   }
 
   /* The File menu and Help sheet scroll within the screen. */
@@ -3044,22 +3197,20 @@ span.audio-chip {
     font-size: 17px;
   }
 
-  /* A page keeps its content's height and scrolls, instead of squashing it. */
-  .rack .module > *,
-  .rack > .arrangement > * {
-    flex-shrink: 0;
-  }
+  /* Every page is exactly as tall as the screen leaves room for: its parts share that height
+     (the rows of steps most of all) instead of keeping heights of their own. Only on a screen too
+     short for the controls at their smallest does a page scroll. */
 
   /* An instrument: name, patterns and knobs in a column on the left, the steps on the right. */
   .rack .module:not(.module-fx) {
     display: grid;
     grid-template-columns: 300px minmax(0, 1fr);
     /* max-content: never squeeze the name and pattern buttons when the page is short. */
-    grid-template-rows: max-content auto;
-    align-content: start;
+    grid-template-rows: max-content minmax(max-content, 1fr);
   }
 
-  /* Name, bank buttons and presets on the first line; the eight slot buttons on the second. */
+  /* The name, the presets beside it and, at the panel's other edge, the bank buttons on the first
+     line; the eight slot buttons on the second. */
   .rack .module .pattern-select {
     display: contents;
   }
@@ -3068,25 +3219,29 @@ span.audio-chip {
     order: 0;
   }
 
-  .rack .module .seg.banks {
+  /* The presets get what the name and the bank buttons leave of the line, and show as much of
+     the preset's name as fits there. */
+  .rack .module .head-preset {
     order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    margin-left: 0;
   }
 
-  .rack .module .head-preset {
+  .rack .module .seg.banks {
     order: 2;
-    flex: 1 1 64px;
-    margin-left: 0;
+    margin-left: auto;
   }
 
   .rack .module .head-preset select {
     height: 26px;
-    padding: 0 20px 0 7px;
-    font-size: 11.5px;
+    padding: 0 17px 0 6px;
+    font-size: 11px;
   }
 
   .rack .module .head-preset .pselect-box::after {
     top: 8px;
-    right: 6px;
+    right: 5px;
   }
 
   .rack .module .mod-head::after {
@@ -3095,40 +3250,65 @@ span.audio-chip {
     flex-basis: 100%;
   }
 
+  /* The pattern keys are wide enough for a finger: the eight slots share the panel's width. */
   .rack .module .seg.slots {
+    display: flex;
+    flex: 1 0 100%;
     order: 4;
   }
 
-  /* Big knobs a little smaller. */
-  .rack .knob-lg {
-    width: 46px;
+  .rack .module .pattern-select .slot {
+    flex: 1 1 0;
+    min-width: 0;
+    height: var(--key-h);
+    font-size: 13px;
   }
 
-  .rack .knob-lg .knob-face {
-    width: 40px;
-    height: 40px;
+  /* A little narrower than they could be: the presets' names have to fit beside them. */
+  .rack .module .pattern-select .bank {
+    min-width: 28px;
+    height: 24px;
+    font-size: 12.5px;
   }
 
-  .rack .module .pattern-select :is(.bank, .slot) {
-    min-width: 22px;
+  /* The rows of steps share the window's height, so a whole pattern fits whatever the screen. */
+  .rack .mod-window {
+    gap: 4px;
+    min-height: 0;
+    padding: 3px 8px 5px;
   }
 
-  /* Shorter rows, so a whole pattern fits the screen. */
-  .rack .note-cell,
-  .rack .roll-key {
-    height: 12px;
-    line-height: 12px;
+  .rack :is(.roll, .drum-grid) {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .rack :is(.roll-key, .note-cell, .flag-cell, .roll-flag-label, .chord-cell) {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 9px;
   }
 
   .rack .roll-key {
     font-size: 9px;
+    line-height: 1;
   }
 
-  .rack .flag-cell,
-  .rack .roll-flag-label {
-    height: 13px;
+  .rack :is(.roll-flag-label, .chord-cell) {
+    display: flex;
+    align-items: center;
     font-size: 10px;
-    line-height: 13px;
+    line-height: 1;
+  }
+
+  .rack .chord-cell {
+    justify-content: center;
+    font-size: 9px;
+  }
+
+  /* The slide mark sits half way up the cell, whatever its height. */
+  .rack .note-cell.slide::after {
+    top: calc(50% - 1.5px);
   }
 
   .rack .roll-head {
@@ -3139,20 +3319,19 @@ span.audio-chip {
     height: 2px;
   }
 
+  .rack .drum-row:not(.drum-head) {
+    flex: 1 1 0;
+    align-items: stretch;
+    min-height: 12px;
+  }
+
   .rack .voice-name,
   .rack .drum-cell {
-    height: 19px;
+    height: auto;
   }
 
-  .rack .chord-cell {
-    height: 13px;
-    font-size: 9px;
-    line-height: 13px;
-  }
-
-  .rack .mod-window {
-    gap: 4px;
-    padding: 3px 8px 5px;
+  .rack .pcf-steps {
+    max-height: none;
   }
 
   .rack .pattern-tools .tool,
@@ -3164,24 +3343,370 @@ span.audio-chip {
     grid-column: 1;
     grid-row: 1;
     flex-wrap: wrap;
-    gap: 6px 10px;
+    /* No row gap: the line break (::after) is a row of its own and would double it. */
+    gap: 0 8px;
     min-height: 0;
-    padding: 8px 10px 4px;
+    padding: 7px 10px 3px;
+  }
+
+  .rack .module .seg.slots {
+    margin-top: 5px;
+  }
+
+  /* The knobs and keys of an instrument lie on one grid, the same on every page, so a control is
+     where the eye left it: four cells across for the sound, each row from edge to edge, and the
+     mixer channel in a strip of its own at the foot. */
+  .rack .module {
+    /* What the screen has in height beyond the least this layout fits in (375 px). The knobs and
+       keys grow with it, by less than it in sum, so a page that fits there fits on every taller
+       phone. */
+    --grow: clamp(0px, 100dvh - 375px, 65px);
+    /* Knob faces: the sound's, its leading knobs', the mixer's. And the height of a key. */
+    --knob: calc(33px + var(--grow) * 0.2);
+    --knob-lead: calc(var(--knob) + 6px);
+    --knob-mix: calc(var(--knob) - 6px);
+    --key-h: calc(24px + var(--grow) * 0.11);
+  }
+
+  /* Fewer knobs, and room for larger ones: the effects' are the size of an instrument's leading
+     knobs; the filter's four, with a panel to themselves, are larger still. */
+  .rack .module.module-fx {
+    --knob: calc(39px + var(--grow) * 0.2);
+  }
+
+  .rack .module.module-pcf {
+    --knob: calc(48px + var(--grow) * 0.2);
   }
 
   .rack .module:not(.module-fx) > .mod-controls {
     grid-column: 1;
     grid-row: 2;
-    align-content: flex-start;
-    justify-content: flex-start;
-    padding: 4px 10px 10px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 4px;
+    /* The mixer's strip ends level with the window of steps beside it. */
+    padding: 2px 10px 4px;
+  }
+
+  .rack .module .ctl-group.sound {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-content: space-evenly;
+    align-items: end;
+    justify-items: center;
+    gap: 6px;
+  }
+
+  .rack .module :is(.knob-label, .ctl-label) {
+    line-height: 12px;
+  }
+
+  .rack .module .knob {
+    width: calc(var(--knob) + 6px);
+  }
+
+  .rack .module .knob-face {
+    width: var(--knob);
+    height: var(--knob);
+  }
+
+  .rack .module .knob-lg {
+    width: calc(var(--knob-lead) + 6px);
+  }
+
+  .rack .module .knob-lg .knob-face {
+    width: var(--knob-lead);
+    height: var(--knob-lead);
+  }
+
+  /* A finger does not have to land on the knob's face: its whole cell turns it. */
+  .rack .module .knob::before {
+    content: '';
+    position: absolute;
+    inset: -3px -8px;
+  }
+
+  /* A switch or a list fills the cells it takes. */
+  .rack .module .ctl-group.sound > .ctl {
+    align-items: stretch;
+    align-self: stretch;
+    justify-content: flex-end;
+    justify-self: stretch;
+    gap: 3px;
+    text-align: center;
+  }
+
+  /* Level with the knobs beside it, whatever their size. */
+  .rack .module .ctl-group.sound > .ctl > :is(.choice, .pselect-box) {
+    margin-top: auto;
+    margin-bottom: auto;
+  }
+
+  .rack .module .ctl-group.sound .choice {
+    display: flex;
+    height: calc(var(--key-h) + 2px);
+  }
+
+  .rack .module .ctl-group.sound .choice-opt {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .rack .module .ctl-group.sound .pselect select {
+    width: 100%;
+    min-width: 0;
+    height: calc(var(--key-h) + 2px);
+  }
+
+  .rack .module .ctl-group.sound .pselect-box::after {
+    top: calc(50% - 5px);
+  }
+
+  /* The filter is a page in two columns: its four knobs, two and two, sharing the height, and at
+     the foot (where another panel has its mixer channel) a strip with where it listens and how
+     it cuts. */
+  .rack .module-pcf .ctl-group.sound {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-content: stretch;
+    row-gap: 0;
+  }
+
+  .rack .module-pcf .ctl-group.sound > .knob {
+    align-self: center;
+  }
+
+  .rack .module-pcf .ctl-group.sound > .ctl {
+    grid-row: 3;
+    align-self: end;
+    margin: 6px 0 5px;
+  }
+
+  .rack .module-pcf .ctl-group.sound > .pselect {
+    grid-column: 1;
+    margin-left: 7px;
+  }
+
+  .rack .module-pcf .ctl-group.sound > .ctl:not(.pselect) {
+    grid-column: 2;
+    margin-right: 7px;
+  }
+
+  /* The strip itself, behind the two. */
+  .rack .module-pcf .ctl-group.sound::before {
+    content: '';
+    grid-area: 3 / 1 / 4 / 3;
+    align-self: stretch;
+    justify-self: stretch;
+    background: var(--panel-lo);
+    border: 1px solid rgba(0, 0, 0, 0.55);
+    border-radius: 7px;
+  }
+
+  /* A drum kit: the voice and the kit's accent, then the knobs of that voice. */
+  .rack .module-drum .voice-pick {
+    grid-column: span 3;
+  }
+
+  .rack .module-drum .ctl-group.sound > .knob {
+    order: 1;
+  }
+
+  .rack .module-drum .voice-knobs {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: end;
+    justify-items: center;
+    order: 2;
+    min-width: 0;
+  }
+
+  .rack .module-drum .ctl-rule {
+    display: none;
+  }
+
+  /* The chords: what the tone is made of, then how it rises and falls. */
+  .rack .module-chord .knob[data-param='chord.detune'] {
+    order: 1;
+  }
+
+  .rack .module-chord .knob[data-param='chord.accent'] {
+    order: 2;
+  }
+
+  .rack .module-chord .knob[data-param='chord.attack'] {
+    order: 3;
+  }
+
+  .rack .module-chord .knob[data-param='chord.decay'] {
+    order: 4;
+    width: calc(var(--knob) + 6px);
+  }
+
+  .rack .module-chord .knob[data-param='chord.decay'] .knob-face {
+    width: var(--knob);
+    height: var(--knob);
+  }
+
+  .rack .module-chord .knob[data-param='chord.release'] {
+    order: 5;
+  }
+
+  /* The mixer channel: its meter, five knobs in equal cells, and under them its three keys. */
+  .rack .module .ctl-group.mix {
+    display: grid;
+    flex: none;
+    grid-template-columns: max-content repeat(5, minmax(0, 1fr));
+    align-items: end;
+    justify-items: center;
+    gap: 5px 0;
+    padding: 5px 6px 5px 7px;
+    background: var(--panel-lo);
+    border: 1px solid rgba(0, 0, 0, 0.55);
+    border-radius: 7px;
+  }
+
+  .rack .module .ctl-group.mix .meter {
+    align-self: stretch;
+    height: auto;
+    margin-right: 2px;
+  }
+
+  .rack .module .ctl-group.mix .knob {
+    width: calc(var(--knob-mix) + 6px);
+  }
+
+  .rack .module .ctl-group.mix .knob-face {
+    width: var(--knob-mix);
+    height: var(--knob-mix);
+  }
+
+  .rack .module .mix-switches {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-self: auto;
+    justify-self: stretch;
+    gap: 4px;
+    margin: 0;
+  }
+
+  .rack .module .mix-switches .tgl {
+    justify-content: center;
+    min-width: 0;
+    height: var(--key-h);
+    padding: 0 6px;
+    font-size: 11.5px;
   }
 
   .rack .module:not(.module-fx) > .mod-window-wrap {
     grid-column: 2;
     grid-row: 1 / span 2;
     align-self: stretch;
+    min-height: 0;
     margin: 4px 4px 4px 0;
+  }
+
+  /* The effects: six boxes of one size, three by two, their edges where an instrument's are. In
+     each, the knobs share the width in equal cells and stand on one line; a box's switch or list
+     is in its title line, which says what it is of. */
+  .rack .module-fx > .mod-head {
+    flex: none;
+    min-height: 0;
+    padding: 7px 10px 5px;
+  }
+
+  .rack .module-fx > .units {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    min-height: 0;
+    padding: 0 4px 4px 10px;
+  }
+
+  .rack .module-fx .unit {
+    position: relative;
+    justify-content: space-between;
+    gap: 4px;
+    min-width: 0;
+    padding: 5px 8px 7px;
+  }
+
+  .rack .module-fx .unit-title {
+    display: flex;
+    align-items: center;
+    min-height: calc(var(--key-h) + 2px);
+  }
+
+  .rack .module-fx .unit-body {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    align-items: end;
+    justify-items: center;
+    gap: 0;
+    min-height: 0;
+  }
+
+  /* Four knobs in a box stand close: each one's reach stays on its own side of the gap. */
+  .rack .module-fx .knob::before {
+    inset: -3px;
+  }
+
+  .rack .module-fx .unit-body > :is(.tgl, .pselect) {
+    position: absolute;
+    top: 5px;
+    right: 8px;
+    margin: 0;
+  }
+
+  .rack .module-fx .unit-body > .tgl {
+    height: calc(var(--key-h) + 2px);
+  }
+
+  /* A list never reaches its box's title, however narrow the box. */
+  .rack .module-fx .unit-body > .pselect {
+    max-width: calc(100% - 108px);
+  }
+
+  .rack .module-fx .unit-body > .pselect select {
+    min-width: 0;
+    max-width: 100%;
+    height: calc(var(--key-h) + 2px);
+    text-overflow: ellipsis;
+  }
+
+  .rack .module-fx .unit-body > .pselect .pselect-box::after {
+    top: calc(50% - 5px);
+  }
+
+  .rack .module-fx .unit-body > .pselect .ctl-label {
+    display: none;
+  }
+
+  /* The output: its knob, and the meter over the rest of the box, level with the knob's face. */
+  .rack .module-fx .unit-master .unit-body {
+    grid-auto-flow: row;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 10px;
+  }
+
+  .rack .module-fx .output-meter {
+    align-self: center;
+    justify-self: stretch;
+    min-width: 0;
+  }
+
+  /* The output meter is short here: -6 would run into 0 dB. */
+  .rack .output-scale span:nth-child(4) {
+    display: none;
   }
 
   /* The grids fit the page instead of keeping their desktop minimum width; a narrower note column. */
@@ -3210,35 +3735,279 @@ span.audio-chip {
   .chord-cell {
     touch-action: pan-y;
   }
+
+  /* --- the editors over the whole width ---
+     The knobs and the pattern choice step aside and the steps take their room, for working on the
+     notes. The transport bar and the tabs stay; the toolbar names the pattern in return. */
+  .tool.full-tool {
+    display: inline-flex;
+    margin-left: 4px;
+  }
+
+  .full-tool[aria-pressed='true'] {
+    background: var(--panel-hi);
+    color: var(--ink);
+  }
+
+  .rack .module.editor-full {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rack .module.editor-full > :is(.mod-head, .mod-controls) {
+    display: none;
+  }
+
+  .rack .module.editor-full > .mod-window-wrap {
+    grid-column: 1;
+    margin: 4px;
+  }
+
+  .full-name {
+    display: inline;
+    min-width: 22px;
+    color: var(--hue);
+    font-size: 12.5px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
 }
 
-/* Smaller phones: a narrower knob column, so all 16 steps still fit. */
+/* A short one gets everything a little tighter, so a page of controls still fits. */
+@media (orientation: landscape) and (max-height: 374px) {
+  .rack .module:not(.module-fx) > .mod-head {
+    padding: 5px 10px 2px;
+  }
+
+  .rack .module .seg.slots {
+    margin-top: 4px;
+  }
+
+  .rack .module:not(.module-fx) > .mod-controls {
+    gap: 2px;
+    padding: 0 10px 5px;
+  }
+
+  .rack .ctl-group {
+    row-gap: 6px;
+  }
+
+  .rack :is(.knob, .ctl) {
+    gap: 2px;
+  }
+
+  .rack .module {
+    --knob: 36px;
+    --knob-lead: 38px;
+    --knob-mix: 30px;
+    --key-h: 24px;
+  }
+
+  .rack .module.module-pcf {
+    --knob: 44px;
+  }
+
+  .rack .module .pattern-select .bank {
+    height: 22px;
+  }
+
+  /* No room for a row of keys under the mixer's knobs: they stand in a stack beside them. */
+  .rack .module .ctl-group.mix {
+    grid-template-columns: max-content repeat(5, minmax(0, 1fr)) max-content;
+    padding: 3px 5px 3px 6px;
+  }
+
+  .rack .module .mix-switches {
+    grid-column: auto;
+    grid-template-columns: none;
+    align-self: center;
+    gap: 2px;
+    margin-left: 2px;
+  }
+
+  .rack .module .mix-switches .tgl {
+    justify-content: flex-start;
+    min-width: 54px;
+    height: 19px;
+    padding: 0 7px 0 6px;
+    font-size: 11px;
+  }
+}
+
+/* The shortest: a phone's browser with its address bar showing. Everything a little closer, so a
+   page still fits without scrolling (the steps are small here: the full-screen editor is the
+   place to work on them). */
+@media (orientation: landscape) and (max-height: 350px) {
+  .mob-tabs {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .mob-tab {
+    height: 26px;
+  }
+
+  .rack .module:not(.module-fx) > .mod-head {
+    padding: 4px 10px 1px;
+  }
+
+  .rack .module .seg.slots {
+    margin-top: 3px;
+  }
+
+  .rack .module:not(.module-fx) > .mod-controls {
+    padding-bottom: 3px;
+  }
+
+  .rack .ctl-group {
+    row-gap: 4px;
+  }
+
+  .rack .module {
+    --knob: 34px;
+    --knob-lead: 36px;
+    --knob-mix: 28px;
+    --key-h: 22px;
+  }
+
+  .rack .module.module-pcf {
+    --knob: 42px;
+  }
+
+  .rack .module .ctl-group.sound {
+    row-gap: 2px;
+  }
+
+  .rack .module .ctl-group.mix {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .rack .module .mix-switches .tgl {
+    height: 18px;
+  }
+
+  .rack .mod-window {
+    gap: 3px;
+    padding: 2px 8px 4px;
+  }
+
+  .rack .pattern-tools {
+    padding-bottom: 3px;
+  }
+
+  .rack .pattern-tools :is(.tool, .stepper) {
+    height: 22px;
+  }
+
+  .rack :is(.roll-key, .note-cell, .flag-cell, .roll-flag-label, .chord-cell) {
+    min-height: 8px;
+  }
+}
+
+/* A narrow phone: a narrower knob column, still wide enough for the mixer channel in one row. */
+/* The header on a phone up to 860 wide: with the notch's margins taken off (an iPhone 812 to 852
+   wide has some 700 to 750 left), Bar, Step, Tempo and Shuffle stand closer together and without
+   their units (the captions say what they are). */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 860px) {
+  .topbar .display :is(.scrub, .pos-cell) {
+    padding: 0 8px;
+  }
+
+  .topbar .display .scrub-value small {
+    display: none;
+  }
+}
+
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 760px) {
-  .rack .module:not(.module-fx) {
-    grid-template-columns: 236px minmax(0, 1fr);
+  .rack .module:not(.module-fx):not(.editor-full) {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .rack .module:not(.module-fx) > :is(.mod-head, .mod-controls) {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  .rack {
+    --gutter: 56px;
+  }
+
+  /* The pattern tools in one row, without scrolling sideways. */
+  .rack .module:not(.editor-full) .pattern-tools {
+    gap: 4px;
+  }
+
+  .rack .module:not(.editor-full) .icon-tool {
+    min-width: 24px;
+    padding: 0 4px;
+  }
+
+  .rack .module:not(.editor-full) .tool.full-tool {
+    margin-left: 0;
+  }
+
+  /* The effects' boxes closer together, and the output meter with fewer marks. */
+  .rack .module-fx > .mod-head {
+    padding-left: 6px;
+  }
+
+  .rack .module-fx > .units {
+    gap: 4px;
+    padding-left: 6px;
+  }
+
+  .rack .module-fx .unit {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  .rack .module-fx .unit-body > :is(.tgl, .pselect) {
+    right: 6px;
+  }
+
+  .rack .module-fx .unit-master .unit-body {
+    column-gap: 6px;
+  }
+
+  .rack .output-scale span:nth-child(even) {
+    display: none;
   }
 
   .topbar {
     gap: 6px;
-    padding: 5px max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left));
+    padding: 5px max(8px, var(--top-right)) 5px max(8px, var(--top-left));
   }
 
+  /* The readouts keep the width of their widest value: closer together here, so the header
+     still fits in one row. */
   .topbar .display :is(.scrub, .pos-cell) {
     min-width: 0;
+    padding: 0 6px;
+  }
+
+  /* Rec and Live as words only: lit, they change colour as a whole. */
+  .topbar .transport {
+    gap: 4px;
+  }
+
+  .topbar .rec {
     padding: 0 8px;
   }
 
-  .rack .module:not(.module-fx) > .mod-head {
-    gap: 6px 8px;
+  .topbar .rec-dot {
+    display: none;
+  }
+
+  .topbar .play {
+    padding: 0 10px;
+  }
+
+  .topbar .mode-switch button {
+    padding: 0 7px;
   }
 
   .rack .module .pattern-select .bank {
     min-width: 20px;
-  }
-
-  /* No room beside the bank buttons here: the presets take a line of their own under the slots. */
-  .rack .module .head-preset {
-    order: 5;
   }
 }
 

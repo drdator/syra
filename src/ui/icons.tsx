@@ -39,6 +39,16 @@ const PATHS = {
   stop: 'M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z',
 } as const;
 
+/* Not Phosphor's: drawn here in the same weight. Four corner marks, each a bar across and a bar
+   down (64 long, 24 thick, round ends); `inset` moves the corner where they meet in from the edge,
+   so 0 points the marks outwards and 40 inwards. */
+const across = (x: number, y: number) => `M${x + 12},${y}h40a12,12,0,0,1,0,24h-40a12,12,0,0,1,0-24Z`;
+const down = (x: number, y: number) => `M${x},${y + 12}v40a12,12,0,0,0,24,0v-40a12,12,0,0,0-24,0Z`;
+const cornerMarks = (inset: number) =>
+  [40, 152]
+    .flatMap((x, right) => [40, 152].flatMap((y, bottom) => [across(x, bottom ? y + 40 - inset : y + inset), down(right ? x + 40 - inset : x + inset, y)]))
+    .join('');
+
 /** A Phosphor icon, sized by font-size (1em), in the current text colour. */
 function Icon(props: { d: string; class?: string }) {
   return (
@@ -71,3 +81,5 @@ export const PlayIcon = icon(PATHS.play);
 export const FolderIcon = icon(PATHS.folder);
 export const QuestionIcon = icon(PATHS.question);
 export const StopIcon = icon(PATHS.stop);
+export const ExpandIcon = icon(cornerMarks(0));
+export const CollapseIcon = icon(cornerMarks(40));

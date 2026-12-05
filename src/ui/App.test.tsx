@@ -6,6 +6,7 @@ import { DEMO_SONGS } from '../model/demo';
 import { PARAMS, PARAM_IDS } from '../model/params';
 import { App } from './App';
 import { createFakeStore, type FakeStore } from './dev/fakeStore';
+import { closeEditorsFull, editorsFull } from './editorFull';
 
 let store: FakeStore;
 let root: HTMLDivElement;
@@ -42,6 +43,7 @@ afterEach(() => {
   dispose();
   root.remove();
   store.dispose();
+  closeEditorsFull();
   vi.restoreAllMocks();
 });
 
@@ -287,7 +289,7 @@ describe('integration hooks', () => {
       expect($$(`[data-track="${t}"][data-bank]`), t).toHaveLength(4);
       expect($$(`[data-track="${t}"][data-length]`), t).toHaveLength(1);
       const ops = $$(`[data-track="${t}"][data-op]`).map((e) => e.dataset.op).sort();
-      const expected = ['clear', 'copy', 'paste', 'randomize', 'shiftLeft', 'shiftRight'];
+      const expected = ['clear', 'copy', 'full', 'paste', 'randomize', 'shiftLeft', 'shiftRight'];
       if (t.startsWith('bass') || t === 'chord') expected.push('transposeDown', 'transposeUp');
       expect(ops, t).toEqual(expected.sort());
     }
@@ -322,6 +324,182 @@ describe('phone tabs', () => {
     $('[data-tab="song"]').click();
     expect($('.mob-tab.on').dataset.tab).toBe('song');
     expect($('[data-tab="song"]').getAttribute('aria-current')).toBe('page');
+  });
+
+  describe('while the rack scrolls', () => {
+    const PAGE_WIDTH = 800;
+    /** Longer than the rack must be still for a scroll to a tapped tab to count as over. */
+    const REST = 200;
+    const lit = () => $$('.mob-tab.on').map((t) => t.dataset.tab);
+    let scrollTo: ReturnType<typeof vi.fn>;
+    /** The rack at this scroll position: its scroll event, and the frame in which the tabs look. */
+    let scrollRackTo: (x: number) => void;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+      // The pages side by side, one screen each, as the phone layout has them.
+      const rack = $('.rack');
+      let scroll = 0;
+      Object.defineProperty(rack, 'scrollLeft', { configurable: true, get: () => scroll });
+      rack.getBoundingClientRect = () => ({ left: 0 }) as DOMRect;
+      $$('.mob-tab').forEach((t, i) => {
+        $(`.rack [data-page="${t.dataset.tab}"]`).getBoundingClientRect = () => ({ left: i * PAGE_WIDTH - scroll }) as DOMRect;
+      });
+      scrollTo = vi.fn();
+      rack.scrollTo = scrollTo as unknown as typeof rack.scrollTo;
+      scrollRackTo = (x) => {
+        scroll = x;
+        rack.dispatchEvent(new Event('scroll'));
+        vi.advanceTimersByTime(20);
+      };
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('a swipe lights the tab of the page that is most in view', () => {
+      scrollRackTo(PAGE_WIDTH * 0.4);
+      expect(lit()).toEqual(['bass1']);
+      scrollRackTo(PAGE_WIDTH * 0.6);
+      expect(lit()).toEqual(['bass2']);
+      scrollRackTo(PAGE_WIDTH);
+      expect(lit()).toEqual(['bass2']);
+    });
+
+    it('a tapped tab stays lit all the way there: no flicker over the pages in between', () => {
+      $('[data-tab="drumB"]').click();
+      expect(scrollTo).toHaveBeenCalledWith({ left: 3 * PAGE_WIDTH, behavior: 'smooth' });
+      expect(lit()).toEqual(['drumB']);
+      // The scroll sets out from Bass 1 and passes Bass 2 and Drum A.
+      for (const x of [10, 300, 800, 1300, 1700, 2100, 2390, 2400]) {
+        scrollRackTo(x);
+        expect(lit(), `at ${x}`).toEqual(['drumB']);
+      }
+      vi.advanceTimersByTime(REST);
+      expect(lit()).toEqual(['drumB']);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      // At rest there: a swipe from here is followed as usual.
+      scrollRackTo(3 * PAGE_WIDTH - 500);
+      expect(lit()).toEqual(['drumA']);
+    });
+
+    it('a tab tapped while the rack is still passing its page the other way stays lit', () => {
+      $('[data-tab="drumA"]').click();
+      scrollRackTo(2 * PAGE_WIDTH);
+      vi.advanceTimersByTime(REST);
+      // On the way back to Bass 1, with Bass 2 going by, Bass 2 is tapped.
+      $('[data-tab="bass1"]').click();
+      scrollRackTo(1200);
+      scrollRackTo(700);
+      $('[data-tab="bass2"]').click();
+      // The scroll under way carries the rack on towards Bass 1 for a moment before it turns.
+      for (const x of [450, 300, 280, 500, 800]) {
+        scrollRackTo(x);
+        expect(lit(), `at ${x}`).toEqual(['bass2']);
+      }
+      vi.advanceTimersByTime(REST);
+      expect(lit()).toEqual(['bass2']);
+    });
+
+    it('a finger on the rack takes over from the scroll to a tapped tab', () => {
+      $('[data-tab="song"]').click();
+      scrollRackTo(900);
+      expect(lit()).toEqual(['song']);
+      pointer('pointerdown', $('.rack'));
+      scrollRackTo(1000);
+      expect(lit()).toEqual(['bass2']);
+      // And that scroll is not taken up again once the rack is at rest.
+      vi.advanceTimersByTime(1000);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(lit()).toEqual(['bass2']);
+    });
+
+    it('a scroll to a tapped tab that stops short is asked for once more', () => {
+      $('[data-tab="pcf"]').click();
+      scrollRackTo(1500);
+      expect(lit()).toEqual(['pcf']);
+      vi.advanceTimersByTime(REST);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 5 * PAGE_WIDTH, behavior: 'smooth' });
+      expect(lit()).toEqual(['pcf']);
+      // This time it gets there.
+      for (const x of [2500, 3900, 5 * PAGE_WIDTH]) scrollRackTo(x);
+      vi.advanceTimersByTime(REST);
+      expect(lit()).toEqual(['pcf']);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+    });
+
+    it('a scroll to a tapped tab that stops a little off its page is asked for once more', () => {
+      $('[data-tab="chord"]').click();
+      // Nearest to Chords already, but not on it.
+      scrollRackTo(4 * PAGE_WIDTH - 40);
+      vi.advanceTimersByTime(REST);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 4 * PAGE_WIDTH, behavior: 'smooth' });
+      expect(lit()).toEqual(['chord']);
+    });
+
+    it('a scroll to a tapped tab that stops short twice leaves the tab of the page in view lit', () => {
+      $('[data-tab="pcf"]').click();
+      scrollRackTo(1500);
+      vi.advanceTimersByTime(REST);
+      scrollRackTo(1700);
+      vi.advanceTimersByTime(REST);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      expect(lit()).toEqual(['drumA']);
+    });
+
+    it('a scroll to a tapped tab that never sets out leaves the tab of the page in view lit', () => {
+      $('[data-tab="fx"]').click();
+      vi.advanceTimersByTime(500);
+      expect(lit()).toEqual(['fx']);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      // Asked for once more, and given as long again.
+      vi.advanceTimersByTime(200);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      expect(lit()).toEqual(['fx']);
+      vi.advanceTimersByTime(700);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      expect(lit()).toEqual(['bass1']);
+    });
+
+    it('a tab tapped just as the last scroll comes to rest stays lit', () => {
+      $('[data-tab="bass2"]').click();
+      for (const x of [200, 600, PAGE_WIDTH]) scrollRackTo(x);
+      expect(lit()).toEqual(['bass2']);
+      // The rack has only just stopped, and the scroll to the next tab is slow to set out.
+      vi.advanceTimersByTime(110);
+      $('[data-tab="pcf"]').click();
+      vi.advanceTimersByTime(120);
+      expect(lit()).toEqual(['pcf']);
+      for (const x of [900, 2000, 3200, 5 * PAGE_WIDTH]) {
+        scrollRackTo(x);
+        expect(lit(), `at ${x}`).toEqual(['pcf']);
+      }
+      vi.advanceTimersByTime(1000);
+      expect(lit()).toEqual(['pcf']);
+    });
+
+    it('scroll events held up behind a busy moment do not count as the rack being at rest', () => {
+      $('[data-tab="chord"]').click();
+      scrollRackTo(300);
+      // The wait for rest runs out before the next scroll event is handed out, but not by a frame.
+      vi.advanceTimersByTime(145);
+      $('.rack').dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(40);
+      expect(lit()).toEqual(['chord']);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      scrollRackTo(4 * PAGE_WIDTH);
+      expect(lit()).toEqual(['chord']);
+    });
+
+    it('a tap on the tab of the page in view does not hold up the next swipe', () => {
+      $('[data-tab="bass1"]').click();
+      expect(lit()).toEqual(['bass1']);
+      scrollRackTo(PAGE_WIDTH * 0.7);
+      expect(lit()).toEqual(['bass2']);
+    });
   });
 });
 
@@ -722,6 +900,68 @@ describe('knob', () => {
     expect(store.state.live['drumA.bd.decay']).toBeGreaterThan(0.4);
   });
 
+  describe('a drag sideways', () => {
+    const at = (x: number, y: number, pointerType: string) => ({ clientX: x, clientY: y, pointerType });
+    const cutoff = () => store.state.live['bass2.cutoff'];
+
+    it('turns a knob under a finger: to the right is up, and on a slant both directions count', () => {
+      const knob = $('[data-param="bass2.cutoff"]');
+      store.setState('live', 'bass2.cutoff', 0.5);
+      pointer('pointerdown', knob, at(100, 200, 'touch'));
+      pointer('pointermove', knob, at(136, 200, 'touch'));
+      expect(cutoff()).toBeCloseTo(0.5 + 36 / 180, 10);
+      pointer('pointermove', knob, at(64, 200, 'touch'));
+      expect(cutoff()).toBeCloseTo(0.5 - 36 / 180, 10);
+      // Up and to the right: 18 px of each is as much as 36 px of one.
+      pointer('pointermove', knob, at(118, 182, 'touch'));
+      expect(cutoff()).toBeCloseTo(0.5 + 36 / 180, 10);
+      // Up and to the left by as much: back where it started.
+      pointer('pointermove', knob, at(82, 182, 'touch'));
+      expect(cutoff()).toBeCloseTo(0.5, 10);
+      pointer('pointerup', knob, at(82, 182, 'touch'));
+      expect(spies.endGesture).toHaveBeenCalledWith('bass2.cutoff');
+    });
+
+    it('does nothing to a knob under a mouse, which turns it up and down only', () => {
+      const knob = $('[data-param="bass2.cutoff"]');
+      store.setState('live', 'bass2.cutoff', 0.5);
+      pointer('pointerdown', knob, at(100, 200, 'mouse'));
+      pointer('pointermove', knob, at(160, 200, 'mouse'));
+      expect(cutoff()).toBe(0.5);
+      pointer('pointermove', knob, at(160, 164, 'mouse'));
+      expect(cutoff()).toBeCloseTo(0.5 + 36 / 180, 10);
+      pointer('pointerup', knob, at(160, 164, 'mouse'));
+    });
+
+    it('sets the tempo and the shuffle under a finger, and not under a mouse', () => {
+      const tempo = $('[data-control="tempo"]');
+      const t0 = store.state.song.tempo;
+      pointer('pointerdown', tempo, at(300, 20, 'touch'));
+      pointer('pointermove', tempo, at(320, 20, 'touch'));
+      expect(spies.setTempo).toHaveBeenLastCalledWith(t0 + 10);
+      pointer('pointermove', tempo, at(290, 20, 'touch'));
+      expect(spies.setTempo).toHaveBeenLastCalledWith(t0 - 5);
+      pointer('pointermove', tempo, at(300, 8, 'touch'));
+      expect(spies.setTempo).toHaveBeenLastCalledWith(t0 + 6);
+      pointer('pointerup', tempo, at(300, 8, 'touch'));
+
+      const shuffle = $('[data-control="shuffle"]');
+      store.actions.setShuffle(0.2);
+      pointer('pointerdown', shuffle, at(400, 20, 'touch'));
+      pointer('pointermove', shuffle, at(440, 20, 'touch'));
+      expect(spies.setShuffle).toHaveBeenLastCalledWith(0.4);
+      pointer('pointerup', shuffle, at(440, 20, 'touch'));
+
+      spies.setTempo.mockClear();
+      pointer('pointerdown', tempo, at(300, 20, 'mouse'));
+      pointer('pointermove', tempo, at(340, 20, 'mouse'));
+      expect(spies.setTempo).not.toHaveBeenCalled();
+      pointer('pointermove', tempo, at(340, 10, 'mouse'));
+      expect(spies.setTempo).toHaveBeenCalledTimes(1);
+      pointer('pointerup', tempo, at(340, 10, 'mouse'));
+    });
+  });
+
   it('reads live values, not song params', () => {
     store.setState('live', 'pcf.freq', 0.9);
     expect($('[data-param="pcf.freq"]').getAttribute('aria-valuenow')).toBe('0.9');
@@ -1035,5 +1275,60 @@ describe('automation lane', () => {
     (document.querySelector('[data-menu="show-lane"]') as HTMLElement).click();
     expect($<HTMLSelectElement>('[data-lane-param]').value).toBe('bass2.reso');
     expect($('[data-lane-area]').getAttribute('aria-label')).toBe('Automation of Bass 2 Reso');
+  });
+});
+
+describe('the pattern editors over the whole width', () => {
+  const INSTRUMENTS = ['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord'];
+  const tool = (track: string) => $<HTMLButtonElement>(`[data-track="${track}"][data-op="full"]`);
+  const page = (track: string) => $(`.module[data-page="${track}"]`);
+  const tab = (id: string) => $<HTMLButtonElement>(`.mob-tab[data-tab="${id}"]`);
+
+  it('is one mode for every instrument, switched from any of their toolbars', () => {
+    expect(editorsFull()).toBe(false);
+    expect(tool('bass1').getAttribute('aria-pressed')).toBe('false');
+    expect(tool('bass1').getAttribute('aria-label')).toBe('Give the steps the whole width');
+
+    tool('bass1').click();
+    expect(editorsFull()).toBe(true);
+    for (const t of INSTRUMENTS) {
+      expect(page(t).classList.contains('editor-full'), t).toBe(true);
+      expect(tool(t).getAttribute('aria-pressed'), t).toBe('true');
+      expect(tool(t).getAttribute('aria-label'), t).toBe('Back to the knobs');
+    }
+    // The effects have no editor to widen.
+    expect($('.module-fx').classList.contains('editor-full')).toBe(false);
+
+    tool('chord').click();
+    expect(editorsFull()).toBe(false);
+    for (const t of INSTRUMENTS) expect(page(t).classList.contains('editor-full'), t).toBe(false);
+  });
+
+  it('keeps the transport bar and the instrument tabs, and stays on from one instrument to the next', () => {
+    tool('bass1').click();
+    // Still the one Play button, in the transport bar: the editors bring none of their own.
+    expect($$('[data-action="toggle-play"]')).toHaveLength(1);
+    expect($('.topbar [data-action="toggle-play"]')).toBeTruthy();
+    expect($$('.pattern-tools [data-op="play"]')).toHaveLength(0);
+    expect($$('.mob-tab')).toHaveLength(8);
+
+    tab('drumA').click();
+    expect(tab('drumA').getAttribute('aria-current')).toBe('page');
+    expect(editorsFull()).toBe(true);
+    expect(page('drumA').classList.contains('editor-full')).toBe(true);
+  });
+
+  it('names the pattern in each toolbar, the pattern choice being out of sight', () => {
+    expect($$('.full-name')).toHaveLength(0);
+    tool('drumB').click();
+    expect($$('.full-name')).toHaveLength(INSTRUMENTS.length);
+    for (const t of INSTRUMENTS) expect($(`.module[data-page="${t}"] .full-name`).textContent, t).toBe('A1');
+  });
+
+  it('closes on Escape', () => {
+    tool('pcf').click();
+    expect(editorsFull()).toBe(true);
+    key(window as unknown as Element, 'Escape');
+    expect(editorsFull()).toBe(false);
   });
 });

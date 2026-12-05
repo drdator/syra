@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { slideTauFor } from '../dsp/bass/BassVoice';
 import { rt60For } from '../dsp/fx/Reverb';
 import { duckDepthFor, duckReleaseBeatsFor } from '../engine/core/Ducker';
-import { formatParam, paramLabel, paramName } from './format';
+import type { HostMessage } from '../engine/native';
+import { copyText, formatParam, paramLabel, paramName, saveFile } from './format';
 
 describe('formatParam', () => {
   it('shows the reverb decay in seconds, on the same curve the reverb uses', () => {
@@ -97,5 +98,61 @@ describe('the chord synth in its modes', () => {
     expect(formatParam('chord.mode', 1)).toBe('VA');
     // The knobs read 0 to 100 in every mode.
     expect(formatParam('chord.fm', 0.4, 1)).toBe('40');
+  });
+});
+
+describe('files and the clipboard inside the iOS app', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function installApp(): HostMessage[] {
+    const messages: HostMessage[] = [];
+    vi.stubGlobal('window', {
+      webkit: { messageHandlers: { syraEngine: { postMessage() {} }, syraHost: { postMessage: (m: HostMessage) => messages.push(m) } } },
+    });
+    return messages;
+  }
+
+  it('hands a file to the app in pieces that add up to the file', async () => {
+    const messages = installApp();
+    // Larger than one piece, and not a multiple of 3 bytes.
+    const bytes = new Uint8Array(1_000_001);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + (i >> 8)) & 0xff;
+    await saveFile(new Blob([bytes], { type: 'audio/wav' }), 'song.wav');
+
+    const first = messages[0];
+    expect(first).toMatchObject({ op: 'file', name: 'song.wav', type: 'audio/wav' });
+    const id = (first as { id: string }).id;
+    expect(messages[messages.length - 1]).toEqual({ op: 'share', id });
+    const pieces = messages.slice(1, -1);
+    expect(pieces.length).toBe(3);
+    const back: number[] = [];
+    for (const m of pieces) {
+      expect(m).toMatchObject({ op: 'data', id });
+      // Each piece is whole base64 on its own: the app decodes them one by one.
+      const text = atob((m as { data: string }).data);
+      for (let i = 0; i < text.length; i++) back.push(text.charCodeAt(i));
+    }
+    expect(back.length).toBe(bytes.length);
+    expect(back.every((b, i) => b === bytes[i])).toBe(true);
+  });
+
+  it('hands an empty file over too', async () => {
+    const messages = installApp();
+    await saveFile(new Blob([]), 'empty.json');
+    expect(messages.map((m) => m.op)).toEqual(['file', 'share']);
+  });
+
+  it('copies text through the app', async () => {
+    const messages = installApp();
+    await copyText('https://dator.dev/syra/#s=abc');
+    expect(messages).toEqual([{ op: 'copy', text: 'https://dator.dev/syra/#s=abc' }]);
+  });
+
+  it('uses the browser clipboard outside the app', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await copyText('hello');
+    expect(writeText).toHaveBeenCalledWith('hello');
   });
 });

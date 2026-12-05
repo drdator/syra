@@ -1,36 +1,39 @@
 /**
- * Main-thread side of the engine: owns the AudioContext and the AudioWorkletNode and turns
- * Engine calls into messages (see protocol.ts). All timing lives in the worklet.
- *
- * Data sent to the worklet is copied field by field into fresh plain objects first. The store
- * keeps the song in a SolidJS store, whose proxies cannot be structured-cloned; copying also
- * means later mutations on the main thread can never race with what was sent.
+ * The engine in the browser: owns the AudioContext and an AudioWorkletNode, and passes the
+ * protocol messages of MessageEngine to the worklet. The worklet runs the Rust engine compiled to
+ * WebAssembly (wasmWorklet.ts), or, when asked to or when that cannot be loaded, the TypeScript
+ * engine it was ported from (worklet.ts). The two take the same messages and render the same
+ * samples.
  */
-import { DEVICE_IDS, DRUM_IDS, BASS_IDS, TRACK_IDS, type BassId, type DrumId, type TrackId } from '../model/ids';
-import { PARAM_IDS, isParamId, paramIndex, type ParamId } from '../model/params';
-import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
-import { IdleWatch } from './idle';
-import { PROCESSOR_NAME, type FromWorklet, type ToWorklet } from './protocol';
-import type { Engine, EnginePosition, MeterLevels, RenderOptions } from './types';
+import type { Song } from '../model/types';
+import { MessageEngine, plainSong } from './MessageEngine';
+import { PROCESSOR_NAME, PROCESSOR_NAME_WASM, type FromWorklet, type ToWorklet } from './protocol';
+import type { RenderOptions } from './types';
 import { renderWav } from './wav';
+import { loadWasm, renderWavWasm } from './wasm/render';
+import wasmWorkletUrl from './wasmWorklet.ts?worker&url';
 import workletUrl from './worklet.ts?worker&url';
 
-/** Messages that make a sound, and so wake a resting context. Others (knobs, patterns) only change
- *  state, which the worklet takes in when it runs again. */
-const WAKES = new Set<ToWorklet['t']>(['play', 'drum', 'bass', 'chord']);
+/** Which engine runs in the worklet: the Rust one (WebAssembly) or the TypeScript one. */
+export type EngineKind = 'wasm' | 'js';
 
-export class WorkletEngine implements Engine {
+export class WorkletEngine extends MessageEngine {
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private starting: Promise<void> | null = null;
   private isRunning = false;
   private disposed = false;
-  /** Stopped and silent for a while: the context is suspended until the next sound (idle.ts). */
-  private resting = false;
-  private readonly idle = new IdleWatch();
-  private readonly positionListeners = new Set<(pos: EnginePosition) => void>();
-  private readonly meterListeners = new Set<(levels: MeterLevels) => void>();
-  private readonly queuedListeners = new Set<(id: ParamId, value: number) => void>();
+  /** The engine in use; 'wasm' falls back to 'js' if the module cannot be loaded. */
+  private kind: EngineKind;
+  private readonly encoder = new TextEncoder();
+  private readonly decoder = new TextDecoder();
+
+  constructor(kind: EngineKind = 'wasm') {
+    super();
+    this.kind = kind;
+    // Fetch the module ahead of the first click, so that start() does not wait for the network.
+    if (kind === 'wasm') void loadWasm().catch(() => undefined);
+  }
 
   get running(): boolean {
     return this.isRunning;
@@ -41,8 +44,7 @@ export class WorkletEngine implements Engine {
     if (this.isRunning && this.ctx) {
       // Resume if the browser suspended us (e.g. a gesture-less resume earlier), or we rested.
       if (this.ctx.state === 'suspended') {
-        this.resting = false;
-        this.idle.reset();
+        this.awake();
         return this.ctx.resume();
       }
       return Promise.resolve();
@@ -62,14 +64,24 @@ export class WorkletEngine implements Engine {
     this.ctx = ctx;
     // Resume first, while we are still inside the user gesture's task.
     const resumed = ctx.state === 'suspended' ? ctx.resume() : Promise.resolve();
-    await ctx.audioWorklet.addModule(workletUrl);
+    let wasm: ArrayBuffer | null = null;
+    if (this.kind === 'wasm') {
+      try {
+        wasm = (await loadWasm()).bytes;
+      } catch (err) {
+        console.warn('[engine] the WebAssembly engine could not be loaded; using the JavaScript engine', err);
+        this.kind = 'js';
+      }
+    }
+    await ctx.audioWorklet.addModule(wasm ? wasmWorkletUrl : workletUrl);
     if (this.disposed || this.ctx !== ctx) throw new Error('engine disposed during start');
-    const node = new AudioWorkletNode(ctx, PROCESSOR_NAME, {
+    const node = new AudioWorkletNode(ctx, wasm ? PROCESSOR_NAME_WASM : PROCESSOR_NAME, {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
+      processorOptions: wasm ? { wasm } : undefined,
     });
-    node.port.onmessage = (e: MessageEvent<FromWorklet>) => this.onMessage(e.data);
+    node.port.onmessage = (e: MessageEvent<FromWorklet | ArrayBuffer>) => this.onMessage(e.data);
     node.onprocessorerror = () => console.error('[engine] audio worklet processor error');
     node.connect(ctx.destination);
     this.node = node;
@@ -78,210 +90,52 @@ export class WorkletEngine implements Engine {
     this.isRunning = true;
   }
 
-  private onMessage(m: FromWorklet): void {
-    if (!m || typeof m !== 'object') return;
-    if (m.t === 'pos') {
-      this.idle.setPlaying(m.playing);
-      const active = {} as Record<TrackId, number>;
-      for (let i = 0; i < TRACK_IDS.length; i++) active[TRACK_IDS[i]] = m.a[i] ?? -1;
-      const pos: EnginePosition = { playing: m.playing, mode: m.mode, step: m.step, bar: Math.floor(m.step / 16), tempo: m.bpm, active };
-      for (const cb of this.positionListeners) cb(pos);
-    } else if (m.t === 'meter') {
-      if (this.idle.report([...m.d, ...m.m])) this.rest();
-      const devices = {} as MeterLevels['devices'];
-      for (let i = 0; i < DEVICE_IDS.length; i++) devices[DEVICE_IDS[i]] = m.d[i] ?? 0;
-      const levels: MeterLevels = { devices, master: [m.m[0] ?? 0, m.m[1] ?? 0] };
-      for (const cb of this.meterListeners) cb(levels);
-    } else if (m.t === 'pq') {
-      const id = PARAM_IDS[m.i];
-      if (id !== undefined) for (const cb of this.queuedListeners) cb(id, m.v);
-    } else if (m.t === 'error') {
-      console.error('[engine worklet]', m.message);
-    }
-  }
-
-  /** Messages collected by atomically(), or null. */
-  private pending: ToWorklet[] | null = null;
-
-  private post(msg: ToWorklet): void {
-    if (!this.isRunning || !this.node) return;
-    if (this.pending) {
-      this.pending.push(msg);
+  /** The TypeScript worklet posts report objects; the WebAssembly one a JSON array of them, as bytes. */
+  private onMessage(data: FromWorklet | ArrayBuffer): void {
+    if (!(data instanceof ArrayBuffer)) {
+      this.receive(data);
       return;
     }
-    const all = msg.t === 'batch' ? msg.ms : [msg];
-    if (this.resting && all.some((m) => WAKES.has(m.t))) this.wake();
-    if (all.some((m) => m.t === 'play')) this.idle.setPlaying(true);
-    this.node.port.postMessage(msg);
-  }
-
-  atomically(fn: () => void): void {
-    if (this.pending) {
-      fn();
-      return;
-    }
-    const list: ToWorklet[] = [];
-    this.pending = list;
+    let list: unknown;
     try {
-      fn();
-    } finally {
-      this.pending = null;
+      list = JSON.parse(this.decoder.decode(data));
+    } catch (err) {
+      console.error('[engine] unreadable report from the worklet', err);
+      return;
     }
-    if (list.length === 1) this.post(list[0]);
-    else if (list.length > 1) this.post({ t: 'batch', ms: list });
+    if (Array.isArray(list)) for (const m of list) this.receive(m as FromWorklet);
   }
 
-  /** Suspend the context: nothing is playing and every tail has died away. */
-  private rest(): void {
+  protected send(msg: ToWorklet): void {
+    const port = this.node?.port;
+    if (!port) return;
+    if (this.kind === 'wasm') {
+      const bytes = this.encoder.encode(JSON.stringify(msg));
+      port.postMessage(bytes.buffer, [bytes.buffer]);
+    } else {
+      port.postMessage(msg);
+    }
+  }
+
+  protected suspend(): Promise<void> | null {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || this.resting) return;
-    this.resting = true;
-    void ctx.suspend().catch(() => {
-      this.resting = false;
-    });
+    return ctx && ctx.state === 'running' ? ctx.suspend() : null;
   }
 
-  /** Resume for a sound. Called in the same task as the click or key that asked for it, so a
-   *  browser that wants a user gesture for resume() gets one. */
-  private wake(): void {
-    this.resting = false;
-    this.idle.reset();
+  protected resume(): void {
     const ctx = this.ctx;
     if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => {});
   }
 
-  loadSong(song: Song): void {
-    if (!this.isRunning) return;
-    this.post({ t: 'load', song: plainSong(song) });
-  }
-
-  setParam(id: ParamId, value: number): void {
-    if (!this.isRunning || !isParamId(id)) return;
-    this.post({ t: 'p', i: paramIndex(id), v: +value });
-  }
-
-  queueParam(id: ParamId, value: number): void {
-    if (!this.isRunning || !isParamId(id)) return;
-    this.post({ t: 'pq', i: paramIndex(id), v: +value });
-  }
-
-  latchParam(id: ParamId, value: number): void {
-    if (!this.isRunning || !isParamId(id)) return;
-    this.post({ t: 'pl', i: paramIndex(id), v: +value });
-  }
-
-  releaseLatches(): void {
-    this.post({ t: 'unlatch' });
-  }
-
-  setLive(on: boolean): void {
-    this.post({ t: 'live', on: on === true });
-  }
-
-  setHold(on: boolean): void {
-    this.post({ t: 'hold', on: on === true });
-  }
-
-  setAdvance(on: boolean): void {
-    this.post({ t: 'adv', on: on === true });
-  }
-
-  skipSection(): void {
-    this.post({ t: 'skip' });
-  }
-
-  setTempoMap(points: TempoPoint[]): void {
-    this.post({ t: 'tm', p: Array.from(points ?? [], (p) => ({ t: p.t, bpm: p.bpm })) });
-  }
-
-  latchTempo(bpm: number): void {
-    this.post({ t: 'lt', v: bpm });
-  }
-
-  setTempo(bpm: number): void {
-    this.post({ t: 'tempo', v: +bpm });
-  }
-
-  setShuffle(amount: number): void {
-    this.post({ t: 'shuffle', v: +amount });
-  }
-
-  setPattern(track: TrackId, index: number, pattern: AnyPattern): void {
-    if (!this.isRunning) return;
-    const t = TRACK_IDS.indexOf(track);
-    if (t < 0) return;
-    this.post({ t: 'pat', track: t, index, pattern: plainPattern(pattern) });
-  }
-
-  selectPattern(track: TrackId, index: number): void {
-    const t = TRACK_IDS.indexOf(track);
-    if (t < 0) return;
-    this.post({ t: 'sel', track: t, index });
-  }
-
-  setMode(mode: PlayMode): void {
-    this.post({ t: 'mode', mode });
-  }
-
-  setArrangement(arrangement: Arrangement): void {
-    if (!this.isRunning) return;
-    this.post({ t: 'arr', arrangement: plainArrangement(arrangement) });
-  }
-
-  setAutomation(events: AutomationEvent[]): void {
-    if (!this.isRunning) return;
-    this.post({ t: 'auto', events: plainAutomation(events) });
-  }
-
-  play(fromBar = 0): void {
-    this.post({ t: 'play', bar: fromBar });
-  }
-
-  stop(): void {
-    this.post({ t: 'stop' });
-  }
-
-  triggerDrum(device: DrumId, voiceIndex: number, accent: boolean): void {
-    const d = DRUM_IDS.indexOf(device);
-    if (d < 0) return;
-    this.post({ t: 'drum', device: d, voice: voiceIndex, accent: !!accent });
-  }
-
-  auditionBass(device: BassId, midiNote: number, accent: boolean): void {
-    const d = BASS_IDS.indexOf(device);
-    if (d < 0) return;
-    this.post({ t: 'bass', device: d, note: midiNote, accent: !!accent });
-  }
-
-  auditionChord(midiRoot: number, chordType: number, accent: boolean): void {
-    this.post({ t: 'chord', note: midiRoot, type: chordType, accent: !!accent });
-  }
-
-  onPosition(cb: (pos: EnginePosition) => void): () => void {
-    this.positionListeners.add(cb);
-    return () => this.positionListeners.delete(cb);
-  }
-
-  onMeter(cb: (levels: MeterLevels) => void): () => void {
-    this.meterListeners.add(cb);
-    return () => this.meterListeners.delete(cb);
-  }
-
-  onQueuedParam(cb: (id: ParamId, value: number) => void): () => void {
-    this.queuedListeners.add(cb);
-    return () => this.queuedListeners.delete(cb);
-  }
-
   renderWav(song: Song, options: RenderOptions): Promise<Blob> {
     // Copy first: the render yields to the event loop and must not see later edits.
-    return renderWav(plainSong(song), options);
+    const copy = plainSong(song);
+    return this.kind === 'wasm' ? renderWavWasm(copy, options) : renderWav(copy, options);
   }
 
   dispose(): void {
     this.disposed = true;
-    this.positionListeners.clear();
-    this.meterListeners.clear();
-    this.queuedListeners.clear();
+    super.dispose();
     this.teardown();
   }
 
@@ -297,63 +151,4 @@ export class WorkletEngine implements Engine {
       this.ctx = null;
     }
   }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Plain copies (strip store proxies; only the fields the engine reads)
-// ---------------------------------------------------------------------------------------------
-
-function plainPattern(p: AnyPattern): AnyPattern {
-  const src = p as unknown as Record<string, unknown>;
-  if (Array.isArray(src.rows)) {
-    return { length: src.length as number, rows: (src.rows as unknown[][]).map((r) => Array.from(r ?? [])) } as AnyPattern;
-  }
-  const steps = (Array.isArray(src.steps) ? src.steps : []) as unknown[];
-  return {
-    length: src.length as number,
-    steps: steps.map((s) => {
-      if (s === null || typeof s !== 'object') return s; // pcf steps are booleans
-      const b = s as Record<string, unknown>;
-      if ('chord' in b) return { note: b.note, oct: b.oct, chord: b.chord, gate: b.gate, accent: b.accent, tie: b.tie };
-      return { note: b.note, oct: b.oct, gate: b.gate, accent: b.accent, slide: b.slide };
-    }),
-  } as AnyPattern;
-}
-
-function plainArrangement(a: Arrangement): Arrangement {
-  const tracks = {} as Record<TrackId, number[]>;
-  for (const t of TRACK_IDS) tracks[t] = Array.from(a.tracks?.[t] ?? []);
-  return {
-    length: a.length,
-    tracks,
-    loop: { enabled: a.loop?.enabled, start: a.loop?.start, end: a.loop?.end },
-    sections: Array.from(a.sections ?? [], (s) => ({ start: s.start, mode: s.mode, name: s.name })),
-  };
-}
-
-function plainAutomation(events: AutomationEvent[]): AutomationEvent[] {
-  return Array.from(events ?? [], (e) => ({ t: e.t, p: e.p, v: e.v }));
-}
-
-function plainSong(song: Song): Song {
-  const params = {} as Record<ParamId, number>;
-  for (const id of PARAM_IDS) params[id] = song.params?.[id];
-  const patterns = {} as Song['patterns'];
-  for (const t of TRACK_IDS) {
-    (patterns as Record<TrackId, AnyPattern[]>)[t] = Array.from((song.patterns?.[t] ?? []) as AnyPattern[], plainPattern);
-  }
-  const selected = {} as Record<TrackId, number>;
-  for (const t of TRACK_IDS) selected[t] = song.selected?.[t];
-  return {
-    version: song.version,
-    name: String(song.name ?? ''),
-    tempo: song.tempo,
-    shuffle: song.shuffle,
-    params,
-    patterns,
-    selected,
-    arrangement: plainArrangement(song.arrangement),
-    automation: plainAutomation(song.automation),
-    tempoMap: Array.from(song.tempoMap ?? [], (p) => ({ t: p.t, bpm: p.bpm })),
-  };
 }

@@ -4,6 +4,8 @@ import { Show, onCleanup, onMount } from 'solid-js';
 import type { AppStore } from '../app/types';
 import { ParamMenu } from './controls/paramMenu';
 import { StoreProvider } from './ctx';
+import { cameraSide, watchCameraSide } from './cameraSide';
+import { closeEditorsFull, closeEditorsFullOutsidePhoneLayout, editorsFull } from './editorFull';
 import { isTyping } from './format';
 import { AudioAlert, Header } from './Header';
 import { Arrangement } from './modules/Arrangement';
@@ -56,6 +58,10 @@ export function App(props: { store: AppStore }) {
         store.actions.redo();
         return;
       }
+      if (e.key === 'Escape' && editorsFull() && !e.defaultPrevented) {
+        closeEditorsFull();
+        return;
+      }
       if (isTransportSpace(e)) {
         // A control that used Space itself (an arrangement cell) has already handled it.
         if (e.defaultPrevented) return;
@@ -72,15 +78,26 @@ export function App(props: { store: AppStore }) {
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
+    const stopWatchingLayout = closeEditorsFullOutsidePhoneLayout();
+    const stopWatchingCamera = watchCameraSide();
     onCleanup(() => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
+      stopWatchingLayout();
+      stopWatchingCamera();
     });
   });
 
   return (
     <StoreProvider value={store}>
-      <div class="syra" classList={{ 'is-song': store.state.transport.mode === 'song', 'is-playing': store.state.transport.playing }}>
+      <div
+        class="syra"
+        classList={{
+          'is-song': store.state.transport.mode === 'song',
+          'is-playing': store.state.transport.playing,
+        }}
+        data-camera={cameraSide() ?? undefined}
+      >
         <KnobDefs />
         <Header />
         <AudioAlert />

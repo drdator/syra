@@ -14,6 +14,7 @@
  */
 import { batch } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
+import { nativeHost } from '../engine/native';
 import type { Engine, EnginePosition, MeterLevels } from '../engine/types';
 import {
   BASS_BASE_NOTE,
@@ -96,6 +97,8 @@ export interface StoreOptions {
 /** localStorage key of the autosaved song. */
 export const AUTOSAVE_KEY = 'syra.song.v1';
 export const AUTOSAVE_DELAY_MS = 500;
+/** Where the web app lives: what a share link made inside the iOS app points to. */
+export const PUBLIC_URL = 'https://dator.dev/syra/';
 /** Un-gestured edits of the same control within this window are one undo step. */
 export const COALESCE_MS = 500;
 export const HISTORY_LIMIT = 100;
@@ -281,13 +284,17 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
 
   /**
    * Display: every automated param shows its value at song time t (on a ramp, the point on it),
-   * except a knob held while recording, which shows the hand.
+   * except a knob a hand is on (one held while recording, or one whose automation the hand has
+   * set aside), which shows the hand.
    */
   function chaseLive(t: number) {
     const values = chaseAt(rawEvents(), t);
     const holding = recordingActive();
     batch(() => {
-      for (const [p, v] of values) if (!(holding && gestures.has(p)) && !latched.has(p) && state.live[p] !== v) setState('live', p, v);
+      for (const [p, v] of values) {
+        if (held.has(p) || latched.has(p) || (holding && gestures.has(p))) continue;
+        if (state.live[p] !== v) setState('live', p, v);
+      }
     });
   }
 
@@ -320,6 +327,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         if (from !== null) events = events.filter((e) => e.p !== p || e.t <= from);
       }
     }
+    // A control a hand has taken from its automation: the engine plays on without its curve.
+    if (held.size > 0) events = events.filter((e) => !held.has(e.p));
     engine.setAutomation(events);
   }
   function scheduleAutomationPush() {
@@ -334,6 +343,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       for (const p of Object.keys(state.automated) as ParamId[]) if (!next[p]) setState('automated', p, undefined);
       for (const p of Object.keys(next) as ParamId[]) if (!state.automated[p]) setState('automated', p, true);
     });
+    // A held control whose automation is gone has nothing left to be held against.
+    for (const p of held) if (!next[p]) held.delete(p);
   }
 
   // --- recording ---------------------------------------------------------------------------------
@@ -346,6 +357,30 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   const recLast = new Map<ParamId, { v: number; wall: number; pending: AutomationEvent | null }>();
   /** Open gestures; while recording, startT/prevT track the region being overwritten. */
   const gestures = new Map<ParamId, { startT: number | null; prevT: number | null; base: AutomationEvent[] | null }>();
+  /**
+   * Automated controls that a hand has taken from their automation: the hand moved them while the
+   * song played and nothing was recorded. Until it lets go, such a control stays where the hand
+   * puts it (the engine gets the automation without its curve, the display does not follow the
+   * curve), and none of that is written into the song. Then its automation takes over again.
+   * With Live on it is not held but latched (see `latched`): it stays after the hand lets go.
+   */
+  const held = new Set<ParamId>();
+
+  /** Whether a hand moving this control now takes it from its automation (see `held`). */
+  const handTakesOver = (id: ParamId) =>
+    gestures.has(id) &&
+    state.automated[id] === true &&
+    state.transport.playing &&
+    state.transport.mode === 'song' &&
+    !state.transport.recording &&
+    !state.transport.live;
+
+  /** The song stopped, or left song mode, under a held control: the engine gets its curve back. */
+  function dropHeld() {
+    if (held.size === 0) return;
+    held.clear();
+    pushAutomationNow();
+  }
 
   function ensurePass() {
     if (!pass) pass = { touched: new Map() };
@@ -498,6 +533,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         if (wasPlaying) {
           latched.clear(); // the engine lets go of them when it stops
           setState('transport', 'advance', false);
+          dropHeld();
           endPass();
           if (pos.mode === 'song' || state.transport.mode === 'song') restoreLive();
         }
@@ -601,6 +637,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     needChase = true;
     showHome();
     if (wasSong) {
+      dropHeld();
       endPass();
       restoreLive();
     }
@@ -791,7 +828,23 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     // engine has to hear of it even when the value stays the same, to drop its waiting change.
     const waiting = state.queued[id] !== undefined;
     if (waiting) setState('queued', id, undefined);
-    changeParam(id, v, waiting ? 'always' : 'changed');
+    if (handTakesOver(id)) holdParam(id, v, waiting);
+    else changeParam(id, v, waiting ? 'always' : 'changed');
+  }
+
+  /**
+   * A hand moves an automated control while the song plays and nothing is recorded: the control
+   * goes where the hand puts it, and its automation is set aside until the hand lets go (see
+   * `held`). The song is not changed: this is no edit and no undo step.
+   */
+  function holdParam(id: ParamId, v: number, always: boolean) {
+    if (!held.has(id)) {
+      held.add(id);
+      pushAutomationNow();
+    }
+    const changed = v !== state.live[id];
+    if (changed) setState('live', id, v);
+    if (changed || always) engine.setParam(id, v);
   }
 
   /**
@@ -901,6 +954,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   function endGesture(id: ParamId) {
     const g = gestures.get(id);
     gestures.delete(id);
+    const wasHeld = held.delete(id);
     if (g && g.prevT !== null && g.base && isRamped(id) && recordingActive()) {
       // Let go: from here the old curve goes on, so jump back to it (if it has more to say).
       flushPendingRecords();
@@ -918,7 +972,17 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       }
     }
     closeGroup(`gesture:${id}`);
-    if (g && g.startT !== null) pushAutomationNow(); // recorded during this gesture
+    // Recorded during this gesture, or held against its automation: the engine gets the curve.
+    if (wasHeld || (g && g.startT !== null)) pushAutomationNow();
+    // (Live was turned on under the hand, and the hand moved on: the control is latched, and stays.)
+    if (wasHeld && !recordingActive() && !latched.has(id)) {
+      // Let go: the control is back where its automation has it by now.
+      const home = state.song.params[id];
+      const playing = state.transport.playing && state.transport.mode === 'song';
+      const v = playing ? valueAt(rawEvents(), id, songTimeNow(), home) : home;
+      if (state.live[id] !== v) setState('live', id, v);
+      engine.setParam(id, v);
+    }
   }
 
   function clearAutomation(id?: ParamId) {
@@ -1279,6 +1343,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   function installSong(song: Song) {
     gestures.clear();
     latched.clear(); // loadSong makes the engine let go of them
+    held.clear();
     endPass();
     batch(() => {
       setState('song', reconcile(song));
@@ -1328,7 +1393,10 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   async function shareUrl(): Promise<string> {
     const encoded = await encodeShare(snapshot());
     let base = '';
-    if (typeof window !== 'undefined' && window.location) {
+    if (nativeHost()) {
+      // The iOS app's own address means nothing to anyone else: link to the web app.
+      base = PUBLIC_URL;
+    } else if (typeof window !== 'undefined' && window.location) {
       const { origin, pathname, search } = window.location;
       base = (origin && origin !== 'null' ? origin : '') + pathname + search;
     }
