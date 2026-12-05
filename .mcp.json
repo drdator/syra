@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "syra-live": {
+      "command": "node",
+      "args": ["tools/live-bridge/server.mjs"]
+    }
+  }
+}
