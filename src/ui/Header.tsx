@@ -1,4 +1,4 @@
-import { For, Index, Show, createMemo, createSelector, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Index, Show, createEffect, createMemo, createSelector, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { DEMO_SONGS } from '../model/demo';
 import { MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids';
 import { NumberScrub } from './controls/Stepper';
@@ -166,11 +166,40 @@ function Tempo() {
   );
 }
 
+/** How close to the sides of the screen a popup may come. */
+const SCREEN_MARGIN = 12;
+
+/**
+ * Keeps a popup that hangs from a header button on the screen. The popup lines up with its
+ * button's right edge, and when the header wraps the button can sit anywhere, so while it is
+ * open the popup is shifted sideways by as much as it would stick out past either side.
+ */
+function keepOnScreen(popup: () => HTMLElement, open: () => boolean) {
+  const place = () => {
+    if (!open()) return;
+    const el = popup();
+    el.style.translate = '';
+    const r = el.getBoundingClientRect();
+    const maxRight = document.documentElement.clientWidth - SCREEN_MARGIN;
+    let shift = 0;
+    if (r.left < SCREEN_MARGIN) shift = SCREEN_MARGIN - r.left;
+    else if (r.right > maxRight) shift = maxRight - r.right;
+    if (shift) el.style.translate = `${Math.round(shift)}px 0`;
+  };
+  createEffect(on(open, place));
+  onMount(() => {
+    window.addEventListener('resize', place);
+    onCleanup(() => window.removeEventListener('resize', place));
+  });
+}
+
 function DocMenu() {
   const { state, actions } = useStore();
   const [open, setOpen] = createSignal(false);
   let root!: HTMLDivElement;
+  let items!: HTMLDivElement;
   let fileInput!: HTMLInputElement;
+  keepOnScreen(() => items, open);
 
   onMount(() => {
     const onDown = (e: PointerEvent) => {
@@ -237,7 +266,7 @@ function DocMenu() {
         <FolderIcon class="bar-icon" />
         <span class="bar-label">File</span>
       </button>
-      <div class="doc-items" role="menu" classList={{ open: open() }} aria-label="File">
+      <div class="doc-items" ref={items} role="menu" classList={{ open: open() }} aria-label="File">
         <button type="button" role="menuitem" data-action="new" onClick={run(() => actions.newSong())}>
           New empty song
         </button>
@@ -249,7 +278,7 @@ function DocMenu() {
           <For each={DEMO_SONGS}>
             {(demo) => (
               <button type="button" role="menuitem" data-action="demo" data-demo={demo.id} title={`Load the demo song "${demo.name}"`} onClick={run(() => actions.loadDemo(demo.id))}>
-                {demo.name}
+                <span class="doc-name">{demo.name}</span>
                 <small>{demo.style}</small>
               </button>
             )}
@@ -336,6 +365,8 @@ const HELP: { head: string; body: string }[] = [
 function HelpButton() {
   const [open, setOpen] = createSignal(false);
   let root!: HTMLDivElement;
+  let sheet!: HTMLDivElement;
+  keepOnScreen(() => sheet, open);
   onMount(() => {
     const onDown = (e: PointerEvent) => {
       if (open() && !root.contains(e.target as Node)) setOpen(false);
@@ -357,7 +388,7 @@ function HelpButton() {
         <span class="bar-label">Help</span>
       </button>
       <Show when={open()}>
-        <div class="help-sheet" role="dialog" aria-label="How it works">
+        <div class="help-sheet" ref={sheet} role="dialog" aria-label="How it works">
           <dl>
             <Index each={HELP}>
               {(h) => (

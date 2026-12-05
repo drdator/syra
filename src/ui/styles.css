@@ -526,7 +526,10 @@ button.audio-chip:hover:not(:disabled) {
   top: calc(100% + 7px);
   right: 0;
   z-index: 40;
+  /* As wide as its widest item, within the screen. */
+  width: max-content;
   min-width: 232px;
+  max-width: calc(100vw - 24px);
   padding: 6px;
 }
 
@@ -562,7 +565,19 @@ button.audio-chip:hover:not(:disabled) {
   color: var(--ink-4);
 }
 
+.doc-items button {
+  white-space: nowrap;
+}
+
+/* A name too long for the screen ends in an ellipsis; the tooltip has it whole. */
+.doc-items .doc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .doc-items button small {
+  flex-shrink: 0;
   font-size: 11px;
   color: var(--ink-3);
 }
@@ -584,6 +599,8 @@ button.audio-chip:hover:not(:disabled) {
 }
 
 .doc-note {
+  /* Wraps to the menu's width instead of setting it. */
+  contain: inline-size;
   margin: 6px 10px 4px;
   font-size: 11.5px;
   line-height: 1.4;
