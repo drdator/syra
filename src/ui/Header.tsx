@@ -105,6 +105,22 @@ function Transport() {
         <span class="rec-dot" aria-hidden="true" />
         Rec
       </button>
+      <button
+        type="button"
+        class="rec live"
+        classList={{ armed: t().live, inert: !songMode() }}
+        data-action="live"
+        aria-pressed={t().live}
+        title={
+          songMode()
+            ? 'Live: while the song plays, a knob you move stays where you put it, over its automation, until you stop or turn Live off. Rec takes precedence.'
+            : 'Live works in song mode only: switch to Song to play over the automation'
+        }
+        onClick={() => actions.setLive(!t().live)}
+      >
+        <span class="rec-dot" aria-hidden="true" />
+        Live
+      </button>
     </div>
   );
 }
@@ -132,7 +148,7 @@ function Tempo() {
   return (
     <>
       <NumberScrub
-        value={state.song.tempo}
+        value={Math.round(state.transport.tempo * 10) / 10}
         min={MIN_TEMPO}
         max={MAX_TEMPO}
         perPixel={0.5}
@@ -328,7 +344,7 @@ const HELP: { head: string; body: string }[] = [
   { head: 'Mute and solo', body: 'Hold Option (Alt) while clicking Solo or Mute to switch that instrument only and clear the others; Option-click one that is lit to clear them all. Hold Shift and the switch waits until that instrument\'s pattern ends. Its lamp blinks meanwhile; Shift-click again to take it back.' },
   { head: 'Duck', body: 'Turn up Duck on an instrument and it dips and swells back, like a side chain from a kick drum. The knob sets how far it dips. Under Effects, Ducker picks what sets it off (every beat, or the bass drum of Drum A or Drum B), how much of every Duck knob is used (Amount), how long it takes to come back up (Release), and how (Shape: soft eases back at once, hard stays down and snaps back).' },
   { head: 'Arrangement', body: 'Click a bar, then a pattern above to put it there. Drag across bars (and tracks) to select a block, or Shift-click to add bars; a pattern or key then changes them all. Option-drag from a bar repeats its pattern along the track.' },
-  { head: 'Song', body: 'Switch to Song to play the arrangement bar by bar. With Rec on, knob moves and pattern picks are recorded while the song plays.' },
+  { head: 'Song', body: 'Switch to Song to play the arrangement bar by bar. With Rec on, knob moves and pattern picks are recorded while the song plays. With Live on, a knob you move stays where you put it, over its automation, until you stop; the song is not changed.' },
   { head: 'Automation lane', body: 'Under the arrangement: it shows the knob, switch or menu you last touched (or pick one in its menu). Knobs glide from point to point; switches and menus jump. Click on the line to add a point and drag it; drag from empty space to select points, then drag them together or press Delete. Option-drag draws freehand. Shift places points between steps. Double-click a point to delete it. The first point is where the song starts.' },
   { head: 'Keys', body: 'Space plays and stops. Ctrl or Cmd + Z undoes, with Shift it redoes.' },
 ];

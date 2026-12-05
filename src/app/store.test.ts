@@ -7,6 +7,7 @@ import { DEMO_SONGS, createDemoSong } from '../model/demo';
 import { createEmptySong } from '../model/factory';
 import { songProblems, songToJson } from '../model/serialize';
 import { encodeShare } from '../model/share';
+import { parseBass, parseDrums } from '../model/notation';
 import type { AutomationEvent, Song } from '../model/types';
 
 function setup(opts: StoreOptions & { song?: Song } = {}) {
@@ -94,7 +95,7 @@ describe('audio', () => {
     const p2 = a.startAudio();
     await Promise.all([p, p2]);
     expect(s.audio).toBe('on');
-    expect(engine.names()).toEqual(['start', 'loadSong', 'setMode']);
+    expect(engine.names()).toEqual(['start', 'loadSong', 'setMode', 'setLive', 'setHold']);
     expect(engine.callsOf('loadSong')[0][0]).toEqual(unwrap(s.song));
     expect(engine.callsOf('loadSong')[0][0]).not.toBe(unwrap(s.song));
     await a.startAudio();
@@ -119,7 +120,7 @@ describe('audio', () => {
     const { a, engine } = setup();
     a.play();
     await vi.waitFor(() => expect(engine.callsOf('play')).toHaveLength(1));
-    expect(engine.names().slice(0, 4)).toEqual(['start', 'loadSong', 'setMode', 'play']);
+    expect(engine.names().slice(0, 6)).toEqual(['start', 'loadSong', 'setMode', 'setLive', 'setHold', 'play']);
     expect(engine.callsOf('play')[0]).toEqual([]);
     a.setMode('song');
     a.locate(5);
@@ -924,6 +925,123 @@ describe('live and automation playback', () => {
     expect(songProblems(unwrap(ctx.s.song))).toEqual([]);
     vi.advanceTimersByTime(300);
     expect(ctx.engine.callsOf('setAutomation')).toHaveLength(1);
+  });
+
+  it('Live: an automated knob the user moves is latched and stays put; the song is not changed; stop lets go', async () => {
+    const ctx = setup({ song: automatedSong() });
+    const before = structuredClone(unwrap(ctx.s.song));
+    ctx.a.setLive(true);
+    await playSong(ctx);
+    advance(ctx, 1, 4);
+    ctx.engine.reset();
+    ctx.a.setParam('bass1.cutoff', 0.9);
+    expect(ctx.engine.calls).toEqual([{ name: 'latchParam', args: ['bass1.cutoff', 0.9] }]);
+    advance(ctx, 5, 21);
+    expect(ctx.s.live['bass1.cutoff']).toBe(0.9);
+    vi.advanceTimersByTime(1000);
+    expect(unwrap(ctx.s.song)).toEqual(before);
+    expect(ctx.s.canUndo).toBe(false);
+    // A knob without automation is set as always.
+    ctx.engine.reset();
+    ctx.a.setParam('bass1.reso', 0.1);
+    expect(ctx.engine.callsOf('setParam')).toEqual([['bass1.reso', 0.1]]);
+    expect(ctx.s.song.params['bass1.reso']).toBe(0.1);
+
+    ctx.engine.emitPosition(21, { playing: false, mode: 'song' });
+    expect(ctx.s.live['bass1.cutoff']).toBe(0.2);
+    await playSong(ctx);
+    advance(ctx, 1, 8);
+    expect(ctx.s.live['bass1.cutoff']).toBe(0.5);
+  });
+
+  it('Live: turning it off, or arming Rec, hands the knobs back to their automation', async () => {
+    const ctx = setup({ song: automatedSong() });
+    ctx.a.setLive(true);
+    await playSong(ctx);
+    ctx.a.setParam('bass1.cutoff', 0.9);
+    ctx.engine.reset();
+    ctx.a.setLive(false);
+    expect(ctx.engine.calls).toEqual([{ name: 'setLive', args: [false] }, { name: 'releaseLatches', args: [] }]);
+    advance(ctx, 1, 8);
+    expect(ctx.s.live['bass1.cutoff']).toBe(0.5);
+
+    ctx.a.setLive(true);
+    ctx.a.setParam('bass1.cutoff', 0.9);
+    ctx.engine.reset();
+    ctx.a.setRecording(true);
+    expect(ctx.engine.callsOf('releaseLatches')).toHaveLength(1);
+    ctx.a.setParam('bass1.cutoff', 0.7);
+    expect(ctx.engine.callsOf('latchParam')).toEqual([]);
+    expect(ctx.s.song.automation.some((e) => e.p === 'bass1.cutoff' && e.v === 0.7)).toBe(true);
+  });
+
+  it('Live sections: a set grows by sections appended in one undo step and one engine update', async () => {
+    const ctx = setup();
+    ctx.a.startLiveSet('Friday', 134);
+    expect(ctx.s.song.tempo).toBe(134);
+    expect(ctx.s.transport.mode).toBe('song');
+    expect(ctx.s.transport.live).toBe(true);
+    expect(ctx.engine.callsOf('setLive')).toEqual([[true]]);
+    await playSong(ctx);
+    ctx.engine.reset();
+
+    const kick = parseDrums('drumB', { bd: 'x...x...x...x...' });
+    const riff = parseBass('A1^ - A1 C2');
+    ctx.a.appendSections([
+      { name: 'Groove', mode: 'loop', bars: 2, tracks: { drumB: [kick, kick] }, automation: [] },
+      { name: 'Riff', mode: 'loop', bars: 2, tracks: { drumB: [kick, kick], bass1: [riff, riff] }, automation: [{ t: 0, p: 'bass1.cutoff', v: 0.7 }] },
+    ]);
+    expect(ctx.s.song.arrangement.sections.map((x) => x.name)).toEqual(['Groove', 'Riff']);
+    expect(ctx.s.automated['bass1.cutoff']).toBe(true);
+    expect(songProblems(unwrap(ctx.s.song))).toEqual([]);
+    // Everything reaches the engine together, so playback never sees half of it.
+    const names = ctx.engine.names();
+    expect(names[0]).toBe('atomically');
+    expect(names[names.length - 1]).toBe('atomically-end');
+    expect(new Set(names.slice(1, -1))).toEqual(new Set(['setTempo', 'setTempoMap', 'setPattern', 'setArrangement', 'setAutomation']));
+
+    // A batch that does not add up changes nothing.
+    const before = structuredClone(unwrap(ctx.s.song));
+    expect(() => ctx.a.appendSections([{ name: 'Bad', mode: 'loop', bars: 2, tracks: { bass1: [riff] }, automation: [] }])).toThrow(/bass1 has 1 bars/);
+    expect(unwrap(ctx.s.song)).toEqual(before);
+
+    // Playing Groove: Riff has not played yet and can be taken back; undo brings it back.
+    ctx.a.dropPendingSections();
+    expect(ctx.s.song.arrangement.sections.map((x) => x.name)).toEqual(['Groove']);
+    expect(ctx.s.song.arrangement.length).toBe(2);
+    ctx.a.undo();
+    expect(ctx.s.song.arrangement.sections.map((x) => x.name)).toEqual(['Groove', 'Riff']);
+    ctx.a.undo();
+    expect(ctx.s.song.arrangement.sections).toEqual([]);
+  });
+
+  it('tempo: Live glides to it without changing the song, Rec writes a ramp, otherwise it is the song\'s tempo', async () => {
+    const ctx = setup({ song: testSong() });
+    ctx.a.setLive(true);
+    await playSong(ctx);
+    advance(ctx, 1, 20);
+    const base = ctx.s.song.tempo;
+    ctx.engine.reset();
+    ctx.a.setTempo(131);
+    expect(ctx.engine.calls).toEqual([{ name: 'latchTempo', args: [131] }]);
+    expect(ctx.s.song.tempo).toBe(base);
+    expect(ctx.s.song.tempoMap).toEqual([]);
+    expect(ctx.s.canUndo).toBe(false);
+
+    ctx.a.setRecording(true);
+    ctx.a.setTempo(140);
+    // From where playback is (step 20, still the song's tempo) to 140 a bar later.
+    expect(unwrap(ctx.s.song.tempoMap)).toEqual([{ t: 0, bpm: base }, { t: 20, bpm: base }, { t: 36, bpm: 140 }]);
+    expect(ctx.engine.callsOf('setTempoMap').at(-1)).toEqual([unwrap(ctx.s.song.tempoMap)]);
+    expect(songProblems(unwrap(ctx.s.song))).toEqual([]);
+
+    ctx.engine.emitPosition(40, { playing: false, mode: 'song' });
+    ctx.a.setRecording(false);
+    ctx.a.setTempo(100);
+    expect(ctx.s.song.tempo).toBe(100);
+    expect(ctx.s.transport.tempo).toBe(100);
+    expect(ctx.s.song.tempoMap[0]).toEqual({ t: 0, bpm: 100 });
+    expect(songProblems(unwrap(ctx.s.song))).toEqual([]);
   });
 
   it('clearAutomation removes events, refreshes automated, restores live', async () => {

@@ -46,6 +46,33 @@ class SyraProcessor extends AudioWorkletProcessor {
       case 'pq':
         core.queueParam(m.i, m.v);
         break;
+      case 'pl':
+        core.latchParam(m.i, m.v);
+        break;
+      case 'unlatch':
+        core.releaseLatches();
+        break;
+      case 'live':
+        core.setLive(m.on);
+        break;
+      case 'hold':
+        core.setHold(m.on);
+        break;
+      case 'adv':
+        core.setAdvance(m.on);
+        break;
+      case 'skip':
+        core.skipSection();
+        break;
+      case 'tm':
+        core.setTempoMap(m.p);
+        break;
+      case 'lt':
+        core.latchTempo(m.v);
+        break;
+      case 'batch':
+        for (const x of m.ms) this.handle(x);
+        break;
       case 'load':
         core.loadSong(m.song);
         break;
@@ -124,6 +151,7 @@ class SyraProcessor extends AudioWorkletProcessor {
           playing: p.playing,
           mode: p.mode === 1 ? 'song' : 'pattern',
           step: p.step,
+          bpm: p.tempo,
           a: Array.from(p.active),
         };
         this.port.postMessage(msg);

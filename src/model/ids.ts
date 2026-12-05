@@ -16,6 +16,11 @@ export const BANK_NAMES = ['A', 'B', 'C', 'D'] as const;
 export const MIN_TEMPO = 40;
 export const MAX_TEMPO = 250;
 export const MAX_SONG_BARS = 512;
+/** Sections an arrangement may be cut into (see Section), and the length of a section's name. */
+export const MAX_SECTIONS = 128;
+export const MAX_SECTION_NAME = 40;
+/** Most points the tempo track keeps. */
+export const MAX_TEMPO_POINTS = 4096;
 
 export const BASS_IDS = ['bass1', 'bass2'] as const;
 export const DRUM_IDS = ['drumA', 'drumB'] as const;

@@ -5,7 +5,7 @@
  * garbage becomes a rest / silence, so a malformed message can never make playback throw.
  */
 import { CHORD_COUNT, DEFAULT_CHORD } from '../../model/chords';
-import { CHORD_BASE_NOTE, KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type TrackId } from '../../model/ids';
+import { CHORD_BASE_NOTE, KIT_VOICES, MAX_SECTIONS, MAX_SONG_BARS, MAX_STEPS, MAX_TEMPO, MAX_TEMPO_POINTS, MIN_TEMPO, PATTERN_COUNT, TRACK_IDS, type TrackId } from '../../model/ids';
 import { expandRamps } from '../../model/automation';
 import { PARAMS, PARAM_COUNT, PARAM_IDS, isParamId, paramIndex } from '../../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent } from '../../model/types';
@@ -87,6 +87,15 @@ export class SongState {
   loopEnabled = false;
   loopStart = 0;
   loopEnd = 1;
+  /** Sections: first bar and whether it loops, `secCount` of them, sorted by start. */
+  secCount = 0;
+  readonly secStart = new Int16Array(MAX_SECTIONS);
+  readonly secLoop = new Uint8Array(MAX_SECTIONS);
+
+  /** Tempo track: time (steps) and bpm of each point, sorted by time; none = the base tempo. */
+  tempoCount = 0;
+  readonly tempoT = new Float64Array(MAX_TEMPO_POINTS);
+  readonly tempoV = new Float64Array(MAX_TEMPO_POINTS);
 
   autoCount = 0;
   autoT = new Float64Array(0);
@@ -163,6 +172,78 @@ export class SongState {
     this.loopEnabled = loop.enabled === true;
     this.loopStart = clampInt(loop.start, 0, len - 1, 0);
     this.loopEnd = clampInt(loop.end, this.loopStart + 1, len, len);
+    this.secCount = 0;
+    for (const s of arr(src.sections)) {
+      const sec = (s ?? {}) as Record<string, unknown>;
+      const start = clampInt(sec.start, 0, len - 1, -1);
+      const prev = this.secCount > 0 ? this.secStart[this.secCount - 1] : -1;
+      if (start <= prev || this.secCount === MAX_SECTIONS) continue;
+      this.secStart[this.secCount] = start;
+      this.secLoop[this.secCount] = sec.mode === 'once' ? 0 : 1;
+      this.secCount++;
+    }
+  }
+
+  /** Replace the tempo track (see Song.tempoMap). Points out of order are dropped. Allocates nothing. */
+  setTempoMap(points: unknown): void {
+    this.tempoCount = 0;
+    let prev = 0;
+    for (const x of arr(points)) {
+      const p = (x ?? {}) as Record<string, unknown>;
+      const t = p.t;
+      const v = p.bpm;
+      if (typeof t !== 'number' || typeof v !== 'number' || !Number.isFinite(t) || !Number.isFinite(v) || t < prev) continue;
+      if (this.tempoCount === MAX_TEMPO_POINTS) break;
+      this.tempoT[this.tempoCount] = t;
+      this.tempoV[this.tempoCount] = v < MIN_TEMPO ? MIN_TEMPO : v > MAX_TEMPO ? MAX_TEMPO : v;
+      this.tempoCount++;
+      prev = t;
+    }
+  }
+
+  /** Tempo at step `t` (as model/tempo.ts tempoAt): ramps between points, `base` before the first. */
+  tempoAt(t: number, base: number): number {
+    const n = this.tempoCount;
+    const T = this.tempoT;
+    let lo = 0;
+    let hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (T[mid] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    const i = lo - 1;
+    if (i < 0) return base;
+    if (i + 1 >= n || T[i + 1] === T[i]) return this.tempoV[i];
+    return this.tempoV[i] + ((this.tempoV[i + 1] - this.tempoV[i]) * (t - T[i])) / (T[i + 1] - T[i]);
+  }
+
+  /** Whether a tempo point lies in steps [from, to). */
+  tempoPointIn(from: number, to: number): boolean {
+    for (let i = 0; i < this.tempoCount; i++) if (this.tempoT[i] >= from && this.tempoT[i] < to) return true;
+    return false;
+  }
+
+  /** The section `bar` is in, or -1 for the bars before the first section (all of them if there is none). */
+  sectionOf(bar: number): number {
+    let i = -1;
+    while (i + 1 < this.secCount && this.secStart[i + 1] <= bar) i++;
+    return i;
+  }
+
+  /** First bar of section `i` (-1: the bars before the first section). */
+  sectionStart(i: number): number {
+    return i < 0 ? 0 : this.secStart[i];
+  }
+
+  /** The bar after section `i`: the next section's first bar, or the end of the song. */
+  sectionEnd(i: number): number {
+    return i + 1 < this.secCount ? this.secStart[i + 1] : this.arrLength;
+  }
+
+  /** Whether section `i` repeats; the bars before the first section play once. */
+  sectionLoops(i: number): boolean {
+    return i >= 0 && this.secLoop[i] === 1;
   }
 
   /** Pattern of `track` in `bar` of the arrangement, -1 = silent or out of range. */

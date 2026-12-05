@@ -98,6 +98,22 @@ export interface LoopRegion {
   end: number;
 }
 
+export type SectionMode = 'loop' | 'once';
+
+/**
+ * A part of the arrangement, from its first bar up to the next section's first bar (or the end of
+ * the song). Sections only matter when playing live: a 'loop' section repeats until playback is
+ * told to move on, a 'once' section plays through into what follows. Bars before the first
+ * section play once.
+ */
+export interface Section {
+  /** First bar, 0..length-1. */
+  start: number;
+  mode: SectionMode;
+  /** Shown on the section's marker; may be empty. At most MAX_SECTION_NAME characters. */
+  name: string;
+}
+
 /** Song mode: which pattern each track plays in each bar. */
 export interface Arrangement {
   /** Song length in bars, 1..MAX_SONG_BARS. */
@@ -105,6 +121,8 @@ export interface Arrangement {
   /** Per track, exactly `length` entries: pattern index 0..PATTERN_COUNT-1, or -1 for silence. */
   tracks: Record<TrackId, number[]>;
   loop: LoopRegion;
+  /** Sorted by start, at most one per bar and MAX_SECTIONS in all. Usually empty. */
+  sections: Section[];
 }
 
 export interface AutomationEvent {
@@ -136,4 +154,18 @@ export interface Song {
    * params[p] (its starting value), so playback from any bar can be reconstructed from events alone.
    */
   automation: AutomationEvent[];
+  /**
+   * Tempo over song time (song mode only), sorted by `t`. Empty: the song plays at `tempo`
+   * throughout. Otherwise its first point is at t = 0 with bpm === tempo; the tempo ramps in a
+   * straight line from point to point, jumps where two points share a time, and holds after the
+   * last one.
+   */
+  tempoMap: TempoPoint[];
+}
+
+export interface TempoPoint {
+  /** Song time in steps (bar * 16 + step), 0 <= t < length * 16. */
+  t: number;
+  /** MIN_TEMPO..MAX_TEMPO. */
+  bpm: number;
 }

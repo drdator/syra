@@ -212,7 +212,7 @@ describe('song mode', () => {
     expect(pos[32].active[2]).toBe(-1);
     expect(Math.floor(pos[32].step / 16)).toBe(2);
     const last = pos[64];
-    expect(last).toEqual({ frame: 4 * BAR, playing: false, mode: 1, step: 63, active: [0, 0, 0, 0, 0, 0] });
+    expect(last).toEqual({ frame: 4 * BAR, playing: false, mode: 1, step: 63, tempo: 120, active: [0, 0, 0, 0, 0, 0] });
     expect(s.core.playing).toBe(false);
   });
 
@@ -396,6 +396,54 @@ describe('automation (song mode)', () => {
       [4 * S, 0.1],
       [4 * S, 0.5],
     ]);
+  });
+
+  it('latchParam keeps an automated param where it is put: its events and loop jumps pass it by', () => {
+    const sg = autoSong();
+    sg.arrangement.loop = { enabled: true, start: 1, end: 3 };
+    const s = setup(sg);
+    s.core.setMode('song');
+    s.core.play(0);
+    render(s, 2 * S, 128);
+    s.core.latchParam('bass1.cutoff', 0.77);
+    render(s, 16 * S * 5, 128);
+    expect(cutoff(s)).toEqual([
+      [0, 0.1],
+      [2 * S, 0.77],
+    ]);
+    // The params nobody holds still follow their automation, loop jumps included.
+    expect(changes(s.rig.log.find('delay', 'setParam')).map(([f, v]) => [f / S, v])).toEqual([
+      [0, 0.2],
+      [33.25, 0.6],
+      [48, 0.2],
+      [65.25, 0.6],
+      [80, 0.2],
+    ]);
+  });
+
+  it('releaseLatches hands a latched param back to its automation from its next event; stop releases too', () => {
+    const s = setup(autoSong());
+    s.core.setMode('song');
+    s.core.play(0);
+    render(s, 2 * S, 128);
+    s.core.latchParam('bass1.cutoff', 0.77);
+    render(s, 3 * S, 128);
+    s.core.releaseLatches();
+    render(s, 2 * S, 128);
+    expect(cutoff(s)).toEqual([
+      [0, 0.1],
+      [2 * S, 0.77],
+      [6.5 * S, 0.5],
+      [6.5 * S, 0.9],
+    ]);
+
+    // Stopped, the latch is gone: playing again chases the knob back onto its automation.
+    s.core.latchParam('bass1.cutoff', 0.33);
+    s.core.stop();
+    const before = cutoff(s).length;
+    s.core.play(0);
+    render(s, S, 128);
+    expect(cutoff(s).slice(before).map(([, v]) => v)).toEqual([0.1]);
   });
 
   it('setAutomation while playing continues from the current step without chasing', () => {

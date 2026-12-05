@@ -47,8 +47,12 @@ function plan(song: Song, options: RenderOptions, dsp: DspFactory): RenderPlan {
     core.song.loopEnabled = false;
   }
   core.settle();
-  const stepSamples = StepClock.samplesPerStep(sampleRate, core.tempo);
-  const musicFrames = ceilFrame(bars * MAX_STEPS * stepSamples);
+  let music = 0;
+  for (let s = 0; s < bars * MAX_STEPS; s++) {
+    const bpm = patternMode ? core.tempo : core.song.tempoAt(s, core.tempo);
+    music += StepClock.samplesPerStep(sampleRate, bpm);
+  }
+  const musicFrames = ceilFrame(music);
   const totalFrames = musicFrames + Math.round(tail * sampleRate);
   core.play(0);
   return { core, sampleRate, musicFrames, totalFrames, patternMode };

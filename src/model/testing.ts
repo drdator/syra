@@ -56,5 +56,7 @@ export function randomSong(rnd: () => number): Song {
     events.push({ t: rnd() * len * 16, p: p.id, v: p.kind === 'knob' ? rnd() : int(paramMax(p) + 1) });
   }
   s.automation = events;
+  s.tempoMap = Array.from({ length: int(3) * 2 }, () => ({ t: rnd() * len * 16, bpm: 60 + int(140) }));
+  s.arrangement.sections = Array.from({ length: int(4) }, (_, k) => ({ start: int(len), mode: rnd() < 0.5 ? 'loop' : 'once', name: `part ${k}` }));
   return normalizeSong(s);
 }

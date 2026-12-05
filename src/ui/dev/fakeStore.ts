@@ -18,6 +18,7 @@ import {
   TRACK_IDS,
   type TrackId,
 } from '../../model/ids';
+import { appendSections, blankLiveSong, dropSections, sectionAt } from '../../model/live';
 import { randomChordPattern } from '../../model/ops';
 import { PARAMS, clampParam, paramSpec, type ParamId } from '../../model/params';
 import type { BassPattern, ChordPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
@@ -51,7 +52,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
   const [state, setState] = createStore<AppState>({
     song,
     live: { ...song.params },
-    transport: { playing: false, mode: 'pattern', recording: false, step: 0, bar: 0, startBar: 0 },
+    transport: { playing: false, mode: 'pattern', recording: false, live: false, hold: false, advance: false, tempo: song.tempo, step: 0, bar: 0, startBar: 0 },
     audio: 'off',
     audioError: null,
     active: { ...song.selected },
@@ -309,6 +310,36 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       if (state.transport.playing) play();
     },
     setRecording: (on) => setState('transport', 'recording', on),
+    setLive: (on) => setState('transport', 'live', on),
+    setHold: (on) => setState('transport', 'hold', on),
+    nextSection: () => setState('transport', 'advance', true),
+    skipSection: () => {},
+    appendSections: (list) => {
+      const r = appendSections(clone(state.song), list);
+      batch(() => {
+        for (const w of r.patterns) setState('song', 'patterns', w.track, w.index, reconcile(w.pattern) as never);
+        for (const [p, v] of Object.entries(r.params) as [ParamId, number][]) setState('song', 'params', p, v);
+        setState('song', 'arrangement', reconcile(r.arrangement));
+        setState('song', 'automation', reconcile(r.automation));
+        setState('song', { tempo: r.tempo, tempoMap: r.tempoMap });
+      });
+      return r;
+    },
+    dropPendingSections: (index) => {
+      const from = index ?? sectionAt(state.song.arrangement, state.transport.bar) + 1;
+      if (from < 1 || from >= state.song.arrangement.sections.length) return;
+      const r = dropSections(clone(state.song), from);
+      setState('song', 'arrangement', reconcile(r.arrangement));
+      setState('song', 'automation', reconcile(r.automation));
+      setState('song', 'tempoMap', reconcile(r.tempoMap));
+    },
+    updateSection: (index, patch) => {
+      if (state.song.arrangement.sections[index]) setState('song', 'arrangement', 'sections', index, patch);
+    },
+    startLiveSet: (name, tempo) => {
+      setState('song', reconcile(blankLiveSong(name, tempo)));
+      setState('transport', { mode: 'song', live: true });
+    },
     locate: (bar) => {
       setState('transport', { startBar: bar });
       if (!state.transport.playing) setState('transport', { step: bar * STEPS_PER_BAR, bar });
@@ -316,7 +347,9 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     },
     setTempo: (bpm) => {
       snapshot();
-      setState('song', 'tempo', Math.min(MAX_TEMPO, Math.max(MIN_TEMPO, bpm)));
+      const v = Math.min(MAX_TEMPO, Math.max(MIN_TEMPO, bpm));
+      setState('song', 'tempo', v);
+      setState('transport', 'tempo', v);
     },
     setShuffle: (a) => {
       snapshot();
