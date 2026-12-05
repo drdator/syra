@@ -55,8 +55,15 @@ export interface BassVoiceDsp {
 /** The polyphonic synth of the chord track: all the notes of a chord are struck and let go together. */
 export interface ChordSynthDsp {
   /**
-   * ratio: index into CHORD_RATIOS (model/chords.ts), the modulator's frequency as a multiple of
-   * the note's. fm / decay / attack / release / detune / accent: normalized knobs.
+   * mode: index into CHORD_MODES (model/chords.ts), how the sound is made: 0 = FM, 1 = VA
+   * (virtual analog). It counts for the chords struck after it was set; what sounds already goes
+   * on as it was struck, and rings out under the next chord.
+   * ratio: a selector of eight positions. FM: index into CHORD_RATIOS, the modulator's frequency
+   * as a multiple of the note's. VA: index into CHORD_WAVES, what the oscillators play.
+   * fm: the brightness. FM: how far the modulator bends the carrier. VA: the filter's cutoff.
+   * decay: how long the brightness of a strike takes to fall away (the FM amount, or the
+   * filter's envelope). attack / release / detune / accent: normalized knobs, the same in every
+   * mode. Every knob is heard in every mode, whichever is on.
    */
   setParam(name: ChordSynthParam, value: number): void;
   /**

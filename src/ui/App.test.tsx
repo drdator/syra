@@ -47,7 +47,7 @@ afterEach(() => {
 
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params', () => {
-    expect(PARAMS.length).toBe(138);
+    expect(PARAMS.length).toBe(139);
     const counts = new Map<string, number>();
     for (const el of $$('[data-param]')) {
       const id = el.dataset.param!;
@@ -55,6 +55,216 @@ describe('param coverage', () => {
     }
     for (const id of PARAM_IDS) expect(counts.get(id), id).toBe(1);
     expect([...counts.keys()].sort()).toEqual([...PARAM_IDS].sort());
+  });
+});
+
+describe('chord synth: mode', () => {
+  it('Mode picks how the synth makes its sound, and the first two controls are named after what they do in it', () => {
+    store.actions.setParams({ 'chord.mode': 0, 'chord.ratio': 2, 'chord.fm': 0.4 });
+    // A switch with both names printed on it, like Wave on the basses.
+    const mode = $('[data-param="chord.mode"]');
+    expect(mode.tagName).toBe('BUTTON');
+    expect(mode.getAttribute('role')).toBe('switch');
+    expect(mode.closest('.ctl-group.sound')).not.toBeNull();
+    expect(mode.getAttribute('aria-label')).toBe('Chords Mode: FM');
+    expect(mode.getAttribute('aria-checked')).toBe('false');
+    const names = () => Array.from(mode.querySelectorAll('.choice-opt')).map((o) => [o.textContent, o.classList.contains('sel')]);
+    expect(names()).toEqual([['FM', true], ['VA', false]]);
+    expect(mode.closest('.ctl')!.querySelector('.ctl-label')!.textContent).toBe('Mode');
+    const selector = $('[data-param="chord.ratio"]');
+    const bright = $('[data-param="chord.fm"]');
+    expect(selector.getAttribute('aria-label')).toBe('Chords Ratio');
+    expect(selector.getAttribute('aria-valuetext')).toBe('2');
+    expect(selector.textContent).toContain('Ratio');
+    expect(bright.getAttribute('aria-label')).toBe('Chords FM');
+    expect(bright.textContent).toContain('FM');
+
+    mode.click();
+    expect(spies.setParam).toHaveBeenLastCalledWith('chord.mode', 1);
+    expect(mode.getAttribute('aria-label')).toBe('Chords Mode: VA');
+    expect(mode.getAttribute('aria-checked')).toBe('true');
+    expect(names()).toEqual([['FM', false], ['VA', true]]);
+    expect(mode.getAttribute('title')).toContain('virtual analog');
+    expect(selector.getAttribute('aria-label')).toBe('Chords Wave');
+    expect(selector.getAttribute('aria-valuetext')).toBe('Square');
+    expect(selector.getAttribute('title')).toContain('Chords Wave: Square');
+    expect(selector.textContent).toContain('Wave');
+    expect(selector.textContent).not.toContain('Ratio');
+    expect(bright.getAttribute('aria-label')).toBe('Chords Cutoff');
+    expect(bright.textContent).toContain('Cutoff');
+    // The value of the knob is the same; so are the other controls.
+    expect(bright.getAttribute('aria-valuetext')).toBe('40');
+    expect($('[data-param="chord.decay"]').getAttribute('aria-label')).toBe('Chords Decay');
+    expect($('[data-param="bass1.cutoff"]').getAttribute('aria-label')).toBe('Bass 1 Cutoff');
+    // The selector steps through the waves.
+    key(selector, 'ArrowUp');
+    expect(spies.setParam).toHaveBeenLastCalledWith('chord.ratio', 3);
+    expect(selector.getAttribute('aria-valuetext')).toBe('Pulse');
+    // And back.
+    mode.click();
+    expect(spies.setParam).toHaveBeenLastCalledWith('chord.mode', 0);
+    expect(selector.getAttribute('aria-label')).toBe('Chords Ratio');
+    expect(bright.getAttribute('aria-label')).toBe('Chords FM');
+  });
+
+  it('the automation lane and the control menu call them the same', () => {
+    const option = () => $<HTMLOptionElement>('[data-lane-param] optgroup[label="Chords"] option[value="chord.fm"]').textContent!.trim();
+    store.actions.setParam('chord.mode', 0);
+    expect(option()).toBe('Chords FM');
+    store.actions.setParam('chord.mode', 1);
+    expect(option()).toBe('Chords Cutoff');
+    expect($<HTMLOptionElement>('[data-lane-param] option[value="chord.ratio"]').textContent!.trim()).toBe('Chords Wave');
+    $('[data-param="chord.fm"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect($('.ctx-menu .ctx-title').textContent).toBe('Chords Cutoff');
+  });
+});
+
+describe('presets', () => {
+  const change = (sel: HTMLSelectElement, value: string) => {
+    sel.value = value;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const menu = (device: string) => $<HTMLSelectElement>(`[data-preset="${device}"]`);
+  const shown = (device: string) => menu(device).selectedOptions[0].textContent!.trim();
+  const option = (device: string, name: string, group?: string) =>
+    Array.from(menu(device).querySelectorAll<HTMLOptionElement>(group ? `optgroup[label="${group}"] option` : 'option')).find(
+      (o) => o.textContent!.trim() === name,
+    )!;
+
+  it('every instrument has its presets in the corner of its head, where the pattern label was', () => {
+    const names: Record<string, string> = { bass1: 'Bass 1', bass2: 'Bass 2', drumA: 'Drum A', drumB: 'Drum B', chord: 'Chords' };
+    expect($$('[data-preset]').map((m) => m.dataset.preset)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord']);
+    for (const [device, name] of Object.entries(names)) {
+      const select = menu(device);
+      expect(select.getAttribute('aria-label')).toBe(`${name} preset`);
+      const head = select.closest('.mod-head')!;
+      expect(head.closest('.module')!.getAttribute('data-page')).toBe(device);
+      // Straight after the pattern choice, and the last thing to be seen in the head.
+      const box = select.closest('.head-preset')!;
+      expect(box.previousElementSibling!.classList.contains('pattern-select')).toBe(true);
+      expect(Array.from(head.children).filter((c) => !c.classList.contains('visually-hidden')).at(-1)).toBe(box);
+      expect(box.getAttribute('title')).toContain('leaves the mixer as it is');
+      // What an empty song starts with is the first of them.
+      expect(select.querySelector('option:not([disabled])')!.textContent!.trim()).toBe(device === 'chord' ? 'E-Piano' : 'Classic');
+    }
+    // The filter is no instrument: no presets, and no label either.
+    const filter = $('[data-page="pcf"] .mod-head');
+    expect(filter.querySelector('[data-preset]')).toBeNull();
+    expect(Array.from(filter.children).filter((c) => !c.classList.contains('visually-hidden')).map((c) => c.className)).toEqual(['mod-title', 'pattern-select']);
+    // The name of the pattern is no longer printed; a screen reader still hears of it.
+    expect($$('.pattern-name')).toHaveLength(0);
+    for (const status of $$('.pattern-status')) {
+      expect(status.classList.contains('visually-hidden')).toBe(true);
+      expect(status.getAttribute('aria-live')).toBe('polite');
+    }
+    expect($('[data-page="bass1"] .pattern-status').textContent).toBe('A1');
+    store.actions.selectPattern('bass1', 10);
+    expect($('[data-page="bass1"] .pattern-status').textContent).toBe('B3');
+  });
+
+  it('a bass preset sets the knobs of that bass, all but Tune, in one go', () => {
+    store.actions.setParams({ 'bass1.tune': 0.3, 'bass1.level': 0.5, 'bass1.dist': 1 });
+    const before = { ...store.state.live };
+    expect(Array.from(menu('bass1').querySelectorAll('option')).map((o) => o.textContent!.trim())).toEqual([
+      'Custom', 'Classic', 'Acid', 'Squelch', 'Scream', 'Hollow', 'Electro', 'Round', 'Roll', 'Warm', 'Pluck', 'Sub',
+    ]);
+    expect(menu('bass1').querySelector('optgroup')).toBeNull();
+    change(menu('bass1'), option('bass1', 'Round').value);
+    expect(spies.setParams).toHaveBeenLastCalledWith({
+      'bass1.wave': 1, 'bass1.cutoff': 0.08, 'bass1.reso': 0.25, 'bass1.envmod': 0.22, 'bass1.decay': 0.55, 'bass1.accent': 0.45, 'bass1.slide': 0.55,
+    });
+    expect(shown('bass1')).toBe('Round');
+    expect($('[data-param="bass1.wave"]').getAttribute('aria-label')).toBe('Bass 1 Wave: Square');
+    expect($('[data-param="bass1.cutoff"]').getAttribute('aria-valuetext')).toBe('8');
+    // Tune and the mixer are the song's, and the other bass is another instrument.
+    for (const id of ['bass1.tune', 'bass1.level', 'bass1.dist', 'bass2.cutoff', 'bass2.wave'] as const) expect(store.state.live[id], id).toBe(before[id]);
+    expect(shown('bass2')).not.toBe('Round');
+    // One step back is the whole preset.
+    store.actions.undo();
+    expect(store.state.live['bass1.cutoff']).toBe(before['bass1.cutoff']);
+    expect(store.state.live['bass1.wave']).toBe(before['bass1.wave']);
+  });
+
+  it('a kit preset sets every voice of that kit', () => {
+    expect(Array.from(menu('drumA').querySelectorAll('option:not([disabled])')).map((o) => o.textContent!.trim())).toEqual(['Classic', 'House', 'Electro', 'Boom', 'Tight']);
+    expect(Array.from(menu('drumB').querySelectorAll('option:not([disabled])')).map((o) => o.textContent!.trim())).toEqual(['Classic', 'Techno', 'Deep', 'Crisp', 'Hard']);
+    change(menu('drumA'), option('drumA', 'Classic').value);
+    change(menu('drumB'), option('drumB', 'Classic').value);
+    const level = store.state.live['drumB.level'];
+    change(menu('drumB'), option('drumB', 'Techno').value);
+    const sent = spies.setParams.mock.calls.at(-1)![0] as Record<string, number>;
+    expect(Object.keys(sent).every((id) => id.startsWith('drumB.'))).toBe(true);
+    expect(sent).toMatchObject({ 'drumB.bd.level': 1, 'drumB.bd.attack': 0.7, 'drumB.ch.decay': 0.3, 'drumB.accent': 0.6 });
+    expect(sent['drumB.level']).toBeUndefined();
+    expect(shown('drumB')).toBe('Techno');
+    expect(shown('drumA')).toBe('Classic');
+    expect(store.state.live['drumB.bd.attack']).toBe(0.7);
+    expect(store.state.live['drumB.level']).toBe(level);
+    // The knobs of the voice on the panel show it.
+    expect($('[data-param="drumB.bd.attack"]').getAttribute('aria-valuetext')).toBe('70');
+    // One knob of one voice turned, and it is no preset any more.
+    store.actions.setParam('drumB.rd.tune', 0.2);
+    expect(shown('drumB')).toBe('Custom');
+    store.actions.resetParam('drumB.rd.tune');
+    expect(shown('drumB')).toBe('Techno');
+  });
+
+  it('a chord preset sets the mode and the seven controls after it; they are listed by mode', () => {
+    store.actions.setParams({ 'chord.level': 0.5, 'chord.pan': 0.3 });
+    const preset = menu('chord');
+    expect(Array.from(preset.querySelectorAll('optgroup')).map((g) => g.label)).toEqual(['FM', 'VA']);
+    expect(option('chord', 'E-Piano', 'FM')).toBeDefined();
+    expect(option('chord', 'E-Piano', 'VA')).toBeUndefined();
+
+    change(preset, option('chord', 'Strings', 'VA').value);
+    expect(spies.setParams).toHaveBeenLastCalledWith({
+      'chord.mode': 1, 'chord.ratio': 1, 'chord.fm': 0.72, 'chord.decay': 0.9, 'chord.attack': 0.8, 'chord.release': 0.72, 'chord.detune': 0.85, 'chord.accent': 0.6,
+    });
+    expect(store.state.live['chord.mode']).toBe(1);
+    expect(store.state.live['chord.fm']).toBe(0.72);
+    expect($('[data-param="chord.mode"]').getAttribute('aria-label')).toBe('Chords Mode: VA');
+    expect($('[data-param="chord.ratio"]').getAttribute('aria-valuetext')).toBe('Saw');
+    expect(shown('chord')).toBe('Strings');
+    // The mixer is the song's.
+    expect(store.state.live['chord.level']).toBe(0.5);
+    expect(store.state.live['chord.pan']).toBe(0.3);
+
+    // The same name in the other mode is another preset.
+    change(preset, option('chord', 'Pad', 'FM').value);
+    expect(store.state.live['chord.mode']).toBe(0);
+    expect(preset.selectedOptions[0]).toBe(option('chord', 'Pad', 'FM'));
+    // One step back is the whole preset before it.
+    store.actions.undo();
+    expect(store.state.live['chord.mode']).toBe(1);
+    expect(store.state.live['chord.fm']).toBe(0.72);
+    expect(shown('chord')).toBe('Strings');
+  });
+
+  it('the menu reads Custom once a control has been turned, and the name again when it is back', () => {
+    const preset = menu('chord');
+    change(preset, option('chord', 'E-Piano').value);
+    expect(shown('chord')).toBe('E-Piano');
+    store.actions.setParam('chord.decay', 0.33);
+    expect(preset.value).toBe('-1');
+    expect(shown('chord')).toBe('Custom');
+    expect(preset.selectedOptions[0].disabled).toBe(true);
+    store.actions.resetParam('chord.decay');
+    expect(shown('chord')).toBe('E-Piano');
+    // The mixer is no part of a preset; Accent is.
+    store.actions.setParam('chord.reverbSend', 0.9);
+    expect(shown('chord')).toBe('E-Piano');
+    store.actions.setParam('chord.accent', 0.2);
+    expect(shown('chord')).toBe('Custom');
+    store.actions.resetParam('chord.accent');
+    // Changing the mode alone leaves every preset.
+    store.actions.setParam('chord.mode', 1);
+    expect(shown('chord')).toBe('Custom');
+    // A bass: its Tune is no part of a preset.
+    change(menu('bass2'), option('bass2', 'Acid').value);
+    store.actions.setParam('bass2.tune', 0.9);
+    expect(shown('bass2')).toBe('Acid');
+    store.actions.setParam('bass2.reso', 0.1);
+    expect(shown('bass2')).toBe('Custom');
   });
 });
 

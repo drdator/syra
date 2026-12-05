@@ -21,8 +21,8 @@ import { CaretDown } from '../icons';
 import { STEPS_PER_BAR } from '../../model/ids';
 import { collapseRuns, isRamped, paramPoints, simplifyPoints, valueAt } from '../../model/automation';
 import { PARAMS, paramMax, paramSpec, type ParamId } from '../../model/params';
-import { useStore } from '../ctx';
-import { formatParam, paramName } from '../format';
+import { useParamText, useStore } from '../ctx';
+import { paramName } from '../format';
 import { laneParam, pickLaneParam } from '../laneFocus';
 
 export type Point = { t: number; v: number };
@@ -71,9 +71,11 @@ export function groupLabel(id: ParamId): string {
   return GROUPS.find((g) => g.head === head)?.label ?? head;
 }
 
-/** The control's name without its instrument ("Closed Hat Decay" for Drum B Closed Hat Decay). */
-export function shortName(id: ParamId): string {
-  const full = paramName(id);
+/**
+ * The control's name without its instrument ("Closed Hat Decay" for Drum B Closed Hat Decay).
+ * `full` is its whole name, when that is not the plain one (the chord synth's follow its mode).
+ */
+export function shortName(id: ParamId, full = paramName(id)): string {
   const group = groupLabel(id);
   return full.startsWith(`${group} `) ? full.slice(group.length + 1) : full;
 }
@@ -175,6 +177,7 @@ export function movePoints(base: readonly Point[], sel: ReadonlySet<number>, dt:
 
 export function AutomationLane() {
   const { state, actions } = useStore();
+  const names = useParamText();
 
   /** The control shown: the one touched or asked for, else the first automated one, else Bass 1 Cutoff. */
   const param = createMemo<ParamId>(() => {
@@ -454,20 +457,20 @@ export function AutomationLane() {
         {/* The sidebar cell: which control (instrument above, control below; the menu lies over
             both, invisible), its value at the play position, and Clear at the bottom. */}
         <div class="arr-track lane-side">
-          <label class="lane-pick" title={`${paramName(param())}: pick the control shown in the lane`}>
+          <label class="lane-pick" title={`${names.name(param())}: pick the control shown in the lane`}>
             <span class="lane-pick-group" aria-hidden="true">
               {groupLabel(param())}
               <CaretDown class="lane-pick-arrow" />
             </span>
             <span class="lane-pick-name" aria-hidden="true">
-              {shortName(param())}
+              {shortName(param(), names.name(param()))}
             </span>
             <select ref={picker} data-lane-param aria-label="Control shown in the automation lane" onChange={(e) => pickLaneParam(e.currentTarget.value.replace(/^auto:/, '') as ParamId)}>
               <Show when={automatedList().length > 0}>
                 <optgroup label="Automated">
                   {automatedList().map((p) => (
                     // A value of its own, so the browser never takes this copy for the one below.
-                    <option value={`auto:${p.id}`}>{paramName(p.id)}</option>
+                    <option value={`auto:${p.id}`}>{names.name(p.id)}</option>
                   ))}
                 </optgroup>
               </Show>
@@ -475,7 +478,7 @@ export function AutomationLane() {
                 <optgroup label={g.label}>
                   {g.params.map((p) => (
                     <option value={p.id}>
-                      {paramName(p.id)}
+                      {names.name(p.id)}
                       {state.automated[p.id] ? ' •' : ''}
                     </option>
                   ))}
@@ -484,7 +487,7 @@ export function AutomationLane() {
             </select>
           </label>
           <span class="lane-now" title="The value at the play position">
-            {formatParam(param(), nowValue())}
+            {names.text(param(), nowValue())}
             <Show when={sel().size > 1}>
               <span class="lane-sel">{sel().size} selected</span>
             </Show>
@@ -501,17 +504,17 @@ export function AutomationLane() {
           classList={{ empty: recorded().length === 0, dense: points().length > state.song.arrangement.length * 3 }}
           role="group"
           tabIndex={0}
-          aria-label={`Automation of ${paramName(param())}`}
+          aria-label={`Automation of ${names.name(param())}`}
           data-lane-area
           onPointerDown={onAreaDown}
           onKeyDown={onAreaKey}
           onContextMenu={(e) => e.preventDefault()}
         >
           <span class="lane-scale lane-scale-top" aria-hidden="true">
-            {formatParam(param(), max())}
+            {names.text(param(), max())}
           </span>
           <span class="lane-scale lane-scale-bottom" aria-hidden="true">
-            {formatParam(param(), 0)}
+            {names.text(param(), 0)}
           </span>
           <svg class="lane-svg" viewBox={`0 0 ${total()} 100`} preserveAspectRatio="none" aria-hidden="true">
             <path class="lane-fill" d={`${path()} V 100 H 0 Z`} />
@@ -526,8 +529,8 @@ export function AutomationLane() {
                 data-lane-point={i}
                 aria-pressed={sel().has(i)}
                 style={{ left: `calc(${p().t / STEPS_PER_BAR} * var(--bar-w))`, top: `${(1 - frac(p().v)) * 100}%` }}
-                aria-label={`${i === 0 ? 'Start value' : whereText(p().t)}: ${formatParam(param(), p().v)}`}
-                title={`${i === 0 ? 'Where the song starts' : whereText(p().t)}: ${formatParam(param(), p().v)}${i === 0 ? '' : '\nDouble-click or right-click to delete'}`}
+                aria-label={`${i === 0 ? 'Start value' : whereText(p().t)}: ${names.text(param(), p().v)}`}
+                title={`${i === 0 ? 'Where the song starts' : whereText(p().t)}: ${names.text(param(), p().v)}${i === 0 ? '' : '\nDouble-click or right-click to delete'}`}
                 onPointerDown={(e) => onPointDown(e, i)}
                 onDblClick={(e) => {
                   e.stopPropagation();

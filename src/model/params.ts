@@ -9,7 +9,7 @@
  *
  * Tempo and shuffle are song-level properties, not params (they are not automated).
  */
-import { CHORD_RATIOS } from './chords';
+import { CHORD_MODES, CHORD_RATIOS } from './chords';
 import {
   BASS_IDS,
   CHORD_ID,
@@ -86,8 +86,13 @@ export const PCF_MODES = ['lp', 'bp'] as const;
  */
 export const DUCK_SOURCES = ['beat', 'drumA', 'drumB'] as const;
 export const BASS_WAVES = ['saw', 'square'] as const;
-/** `chord.ratio` options: CHORD_RATIOS as text. */
+/**
+ * `chord.ratio` options: CHORD_RATIOS as text. They are what the control reads in FM mode; in
+ * another mode its positions read as that mode's options (CHORD_MODES).
+ */
 export const CHORD_RATIO_OPTIONS = CHORD_RATIOS.map(String);
+/** `chord.mode` options: the names of CHORD_MODES. */
+export const CHORD_MODE_OPTIONS = CHORD_MODES.map((m) => m.name);
 /** `delay.steps` options: value index i means a delay of (i + 1) steps. */
 export const DELAY_STEP_OPTIONS = Array.from({ length: 16 }, (_, i) => String(i + 1));
 
@@ -193,6 +198,8 @@ function buildParams(): ParamSpec[] {
   knob(`${CHORD_ID}.release`, 0.45);
   knob(`${CHORD_ID}.detune`, 0.3);
   knob(`${CHORD_ID}.accent`);
+  // FM first: it is what a song from before the choice existed was made with.
+  add(`${CHORD_ID}.mode`, 'select', 0, { options: CHORD_MODE_OPTIONS });
 
   for (const d of DEVICE_IDS) {
     knob(`${d}.level`);

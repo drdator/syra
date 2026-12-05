@@ -101,6 +101,8 @@ export function PatternSelect(props: { track: TrackId }) {
 /**
  * The name of the pattern on the panel (the one being edited) and, while playing, how it relates
  * to what is heard: the same pattern, one that starts at the next bar, or another one entirely.
+ * It is not shown: the bank and slot buttons say the same to the eye (the lit slot, the ringed
+ * one, the blinking one). This is how a screen reader hears of it.
  */
 export function PatternStatus(props: { track: TrackId }) {
   const { state } = useStore();
@@ -115,9 +117,8 @@ export function PatternStatus(props: { track: TrackId }) {
     return queued() ? 'Starts next bar' : 'Playing';
   };
   return (
-    <div class="pattern-status" classList={{ queued: queued() }} aria-live="polite">
-      <span class="pattern-name">{patternName(selected())}</span>
-      <span class="pattern-status-text">{status()}</span>
+    <div class="pattern-status visually-hidden" aria-live="polite">
+      {`${status()} ${patternName(selected())}`.trim()}
     </div>
   );
 }

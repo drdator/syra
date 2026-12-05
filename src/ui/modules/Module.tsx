@@ -1,12 +1,14 @@
 import type { JSX } from 'solid-js';
 import type { TrackId } from '../../model/ids';
 import { HScrollbar } from '../controls/HScrollbar';
-import { TRACK_HUES } from '../ctx';
+import { TRACK_HUES, isDevice } from '../ctx';
 import { PatternSelect, PatternStatus, PatternTools } from './PatternBar';
+import { PresetSelect } from './PresetSelect';
 
 /**
  * The frame every pattern-playing module shares, always in the same order so the eye learns it
- * once: identity and pattern choice, then the controls, then the editing window (tools + grid).
+ * once: identity and pattern choice, with an instrument's presets in the corner, then the
+ * controls, then the editing window (tools + grid).
  */
 export function ModuleFrame(props: {
   track: TrackId;
@@ -17,6 +19,7 @@ export function ModuleFrame(props: {
   children: JSX.Element;
 }) {
   let win: HTMLDivElement | undefined;
+  const track = props.track;
   return (
     <section
       class={`module module-${props.kind}`}
@@ -30,6 +33,7 @@ export function ModuleFrame(props: {
           {props.title}
         </h2>
         <PatternSelect track={props.track} />
+        {isDevice(track) && <PresetSelect device={track} />}
         <PatternStatus track={props.track} />
       </header>
       <div class="mod-controls">{props.controls}</div>

@@ -649,7 +649,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     if (tell === 'always' || (changed && tell === 'changed')) engine.setParam(id, v);
   }
 
-  /** While set, every param change belongs to this one undo step (see exclusiveSwitch). */
+  /** While set, every param change belongs to this one undo step (see exclusiveSwitch and setParams). */
   let paramBatch: string | null = null;
 
   function exclusiveSwitch(id: ParamId, queue = false) {
@@ -673,6 +673,25 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
           // A switch that is in place already is left alone (while recording, setParam would
           // write it into the automation), unless a change waits on it that has to be taken back.
           else if (state.live[p] !== v || state.queued[p] !== undefined) setParam(p, v);
+        }
+      });
+    } finally {
+      paramBatch = null;
+      closeGroup(key);
+    }
+  }
+
+  function setParams(values: Partial<Record<ParamId, number>>) {
+    if (!values || typeof values !== 'object') return;
+    const key = `params:${++editCounter}`;
+    paramBatch = key;
+    try {
+      batch(() => {
+        for (const id of Object.keys(values) as ParamId[]) {
+          const v = values[id];
+          if (!isParamId(id) || typeof v !== 'number') continue;
+          // One that is in place already is left alone, unless a change waits on it that has to be taken back.
+          if (state.live[id] !== clampParam(id, v) || state.queued[id] !== undefined) setParam(id, v);
         }
       });
     } finally {
@@ -1217,6 +1236,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     setParam,
     queueParam,
     exclusiveSwitch,
+    setParams,
     resetParam: (id) => {
       if (!isParamId(id)) return;
       closeGroup(`param:${id}`); // a reset is its own undo step

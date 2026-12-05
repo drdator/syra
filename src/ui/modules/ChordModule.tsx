@@ -3,6 +3,7 @@ import { CHORD_TYPES, DEFAULT_CHORD } from '../../model/chords';
 import { MAX_STEPS, NOTE_NAMES } from '../../model/ids';
 import type { ChordStep } from '../../model/types';
 import { Knob } from '../controls/Knob';
+import { ParamToggle } from '../controls/Switches';
 import { TRACK_LABELS, usePlayStep, useStore } from '../ctx';
 import { MixGroup } from './Channel';
 import { ModuleFrame } from './Module';
@@ -24,7 +25,7 @@ const FLAGS: { flag: Flag; label: string; title: string }[] = [
 /** Rows of the grid below the notes: the chord picker, then the flags. */
 const CHORD_ROW = NOTES.length + 1;
 
-/** The chord synth: a polyphonic FM instrument whose steps are chords. */
+/** The chord synth: a polyphonic instrument whose steps are chords. */
 export function ChordModule() {
   const label = TRACK_LABELS.chord;
   return (
@@ -35,6 +36,10 @@ export function ChordModule() {
       controls={
         <>
           <div class="ctl-group sound" role="group" aria-label={`${label} sound`}>
+            <ParamToggle
+              id="chord.mode"
+              title="Mode: how the synth makes its sound. FM: two sines, one bending the other. VA (virtual analog): saw and pulse waves through a filter. It counts from the next chord"
+            />
             <Knob id="chord.ratio" />
             <Knob id="chord.fm" size="lg" />
             <Knob id="chord.decay" size="lg" />

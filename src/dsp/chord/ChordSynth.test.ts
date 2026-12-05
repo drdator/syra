@@ -1,72 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { CHORD_MODES, CHORD_MODE_ANALOG, CHORD_MODE_FM } from '../../model/chords';
 import type { ChordSynthParam } from '../../model/ids';
 import { centroid, fractionAbove, maxStep, mean, peak, powerSpectrum, zeroCrossings } from '../bass/testing';
 import { toneAmp } from '../fx/testutil';
 import { midiToHz } from '../util';
 import {
   CHORD_VOICES,
-  ChordSynth,
   chordAttackSecondsFor,
   chordDecaySecondsFor,
   chordDetuneCentsFor,
   chordIndexFor,
   chordReleaseSecondsFor,
 } from './ChordSynth';
+import { AM7, FS, contour, ms, render, synth, type Ev, type Params } from './testing';
 
-const FS = 48000;
-const ms = (t: number, fs = FS) => Math.round((t / 1000) * fs);
 const hz = midiToHz;
-
-type Params = Partial<Record<ChordSynthParam, number>>;
-
-/** A synth with the registry defaults, then `p`. */
-function synth(p: Params = {}, fs = FS): ChordSynth {
-  const s = new ChordSynth(fs);
-  const all: Params = { ratio: 1, fm: 0.35, decay: 0.45, attack: 0.1, release: 0.45, detune: 0.3, accent: 0.6, ...p };
-  for (const [k, v] of Object.entries(all)) s.setParam(k as ChordSynthParam, v as number);
-  return s;
-}
 
 /** A plain tone: no modulation, no detune, so one note is one sine. */
 const PURE: Params = { fm: 0, detune: 0 };
-
-interface Ev {
-  at: number;
-  on?: number[];
-  accent?: boolean;
-  legato?: boolean;
-  off?: boolean;
-  set?: [ChordSynthParam, number];
-}
-
-function render(s: ChordSynth, length: number, events: Ev[] = [], chunk = 128): Float32Array {
-  const out = new Float32Array(length);
-  const sorted = [...events].sort((a, b) => a.at - b.at);
-  let ev = 0;
-  let pos = 0;
-  while (pos < length) {
-    while (ev < sorted.length && sorted[ev].at <= pos) {
-      const e = sorted[ev++];
-      if (e.set) s.setParam(e.set[0], e.set[1]);
-      if (e.on) s.noteOn(e.on, e.on.length, e.accent ?? false, e.legato ?? false);
-      if (e.off) s.noteOff();
-    }
-    let end = Math.min(length, pos + chunk);
-    if (ev < sorted.length && sorted[ev].at < end) end = sorted[ev].at;
-    s.process(out, pos, end);
-    pos = end;
-  }
-  return out;
-}
-
-/** Peak level of each window of `win` samples: the loudness contour of a steady tone. */
-function contour(x: Float32Array, win: number): number[] {
-  const out: number[] = [];
-  for (let i = 0; i + win <= x.length; i += win) out.push(peak(x, i, i + win));
-  return out;
-}
-
-const AM7 = [57, 60, 64, 67];
 
 describe('ChordSynth: notes', () => {
   it('is silent until a chord is struck, and exactly silent again once it has rung out', () => {
@@ -376,6 +327,129 @@ describe('ChordSynth: knobs while it sounds', () => {
   });
 });
 
+describe('ChordSynth: modes', () => {
+  const FM = CHORD_MODE_FM;
+  const ANALOG = CHORD_MODE_ANALOG;
+  /** Mellow in both modes, so that a click would stand out. */
+  const SOFT: Params = { fm: 0.3, decay: 0.2, release: 0.7 };
+
+  it('is the FM synth until told otherwise, and has an engine for every mode', () => {
+    expect(CHORD_MODES.map((m) => m.id)).toEqual(['fm', 'analog']);
+    const events: Ev[] = [{ at: 0, on: AM7 }, { at: ms(100), off: true }];
+    const untold = render(synth(), ms(300), events);
+    expect(render(synth({ mode: FM }), ms(300), events)).toEqual(untold);
+    const analog = render(synth({ mode: ANALOG }), ms(300), events);
+    expect(analog).not.toEqual(untold);
+    expect(peak(analog)).toBeGreaterThan(0.2);
+    // A sawtooth has every harmonic at 1/h; this little FM has next to nothing by the eighth.
+    const eighth = (x: Float32Array) => toneAmp(x, 8 * hz(57), FS, 0, ms(100)) / toneAmp(x, hz(57), FS, 0, ms(100));
+    expect(eighth(analog)).toBeGreaterThan(eighth(untold) * 20);
+  });
+
+  it('a new mode only counts for the chords struck after it: a held chord goes on as it was', () => {
+    const held = render(synth(), ms(400), [{ at: 0, on: AM7 }]);
+    const s = synth();
+    const switched = render(s, ms(400), [{ at: 0, on: AM7 }, { at: ms(100), set: ['mode', ANALOG] }]);
+    expect(switched).toEqual(held);
+    expect(s.activeVoices).toBe(4);
+    // And its tail, when it is let go after the change.
+    const tail = [{ at: 0, on: AM7 }, { at: ms(200), off: true }];
+    expect(render(synth(), ms(400), [...tail, { at: ms(100), set: ['mode', ANALOG] as [ChordSynthParam, number] }])).toEqual(render(synth(), ms(400), tail));
+  });
+
+  it('the next chord is struck in the new mode, and the old one rings out under it', () => {
+    const patch: Params = { fm: 0.5, decay: 0.5, detune: 0, release: 0.85 };
+    const s = synth(patch);
+    const out = render(s, ms(500), [
+      { at: 0, on: [57, 60, 64, 67] },
+      { at: ms(100), set: ['mode', ANALOG] },
+      { at: ms(200), on: [54] },
+    ]);
+    // Four notes of FM letting go, one of sawtooth held.
+    expect(s.activeVoices).toBe(5);
+    expect(toneAmp(out, hz(64), FS, ms(250), ms(500))).toBeGreaterThan(0.15 * 0.3);
+    // The new note has the harmonics of a sawtooth: its fifth, where the old chord has nothing,
+    // is what the analog engine makes of that note on its own.
+    const fifth = (x: Float32Array, from: number) => toneAmp(x, 5 * hz(54), FS, from, from + ms(100));
+    const alone = render(synth({ ...patch, mode: ANALOG }), ms(300), [{ at: 0, on: [54] }]);
+    expect(fifth(alone, 0)).toBeGreaterThan(0.02);
+    expect(fifth(out, ms(200)) / fifth(alone, 0)).toBeCloseTo(1, 1);
+    // Without the change the note is FM, which has next to no fifth harmonic here.
+    const stayed = render(synth(patch), ms(500), [{ at: 0, on: [57, 60, 64, 67] }, { at: ms(200), on: [54] }]);
+    expect(fifth(stayed, ms(200))).toBeLessThan(fifth(alone, 0) * 0.3);
+  });
+
+  it('a chord tied across the change is struck whole: nothing of it is held in the new mode', () => {
+    const s = synth({ ...PURE, release: 0 });
+    render(s, ms(300), [
+      { at: 0, on: [57, 60, 64] },
+      { at: ms(100), set: ['mode', ANALOG] },
+      { at: ms(120), on: [57, 60, 65], legato: true },
+    ]);
+    // The old three have rung out (the release is 30 ms); the new three sound.
+    expect(s.activeVoices).toBe(3);
+    const tied = render(synth({ mode: ANALOG }), ms(200), [{ at: 0, on: [57, 60, 65], legato: true }]);
+    expect(tied).toEqual(render(synth({ mode: ANALOG }), ms(200), [{ at: 0, on: [57, 60, 65] }]));
+  });
+
+  it('changing mode does not click, there or back', () => {
+    const events = (modes: number[]): Ev[] => {
+      const out: Ev[] = [];
+      modes.forEach((m, k) => out.push({ at: ms(90 * k), set: ['mode', m] }, { at: ms(90 * k + 10), on: AM7 }, { at: ms(90 * k + 50), off: true }));
+      return out;
+    };
+    const mixed = render(synth(SOFT), ms(600), events([FM, ANALOG, FM, ANALOG, ANALOG, FM]));
+    const fm = render(synth(SOFT), ms(600), events([FM, FM, FM, FM, FM, FM]));
+    const analog = render(synth(SOFT), ms(600), events([ANALOG, ANALOG, ANALOG, ANALOG, ANALOG, ANALOG]));
+    // Two engines ring at once, so at worst as steep as both together.
+    expect(maxStep(mixed)).toBeLessThan((maxStep(fm) + maxStep(analog)) * 1.1);
+  });
+
+  it('every engine hears every knob, whichever mode it was turned in', () => {
+    const events: Ev[] = [{ at: 0, on: AM7, accent: true }, { at: ms(150), off: true }];
+    const patch: Params = { ratio: 3, fm: 0.6, decay: 0.3, attack: 0.3, release: 0.2, detune: 0.8, accent: 0.9 };
+    const before = synth({ mode: FM });
+    for (const [k, v] of Object.entries(patch)) before.setParam(k as ChordSynthParam, v);
+    before.setParam('mode', ANALOG);
+    expect(render(before, ms(400), events)).toEqual(render(synth({ ...patch, mode: ANALOG }), ms(400), events));
+    // And back: the FM engine has kept up while the analog one played.
+    const back = synth({ mode: ANALOG });
+    for (const [k, v] of Object.entries(patch)) back.setParam(k as ChordSynthParam, v);
+    back.setParam('mode', FM);
+    expect(render(back, ms(400), events)).toEqual(render(synth({ ...patch, mode: FM }), ms(400), events));
+  });
+
+  it('a mode that does not exist is the nearest that does; no number at all changes nothing', () => {
+    const events: Ev[] = [{ at: 0, on: AM7 }];
+    const fm = render(synth({ mode: FM }), ms(100), events);
+    const analog = render(synth({ mode: ANALOG }), ms(100), events);
+    expect(render(synth({ mode: -3 }), ms(100), events)).toEqual(fm);
+    expect(render(synth({ mode: 0.4 }), ms(100), events)).toEqual(fm);
+    expect(render(synth({ mode: 0.6 }), ms(100), events)).toEqual(analog);
+    expect(render(synth({ mode: 99 }), ms(100), events)).toEqual(analog);
+    for (const junk of [NaN, Infinity, undefined as unknown as number]) {
+      const s = synth({ mode: ANALOG });
+      s.setParam('mode', junk);
+      expect(render(s, ms(100), events)).toEqual(analog);
+    }
+  });
+
+  it('gate off and reset reach the notes of every mode', () => {
+    const s = synth({ release: 0 });
+    render(s, ms(100), [{ at: 0, on: AM7 }, { at: ms(50), set: ['mode', ANALOG] }]);
+    expect(s.activeVoices).toBe(4);
+    // The gate closes on the chord that is still held in the mode it was struck in.
+    s.noteOff();
+    render(s, ms(200));
+    expect(s.activeVoices).toBe(0);
+    render(s, ms(50), [{ at: 0, on: AM7 }, { at: ms(20), set: ['mode', FM] }, { at: ms(30), on: [50, 53] }]);
+    expect(s.activeVoices).toBe(6);
+    s.reset();
+    expect(s.activeVoices).toBe(0);
+    expect(peak(render(s, 500))).toBe(0);
+  });
+});
+
 describe('ChordSynth: contract', () => {
   const busy: Ev[] = [
     { at: 0, on: AM7, accent: true },
@@ -425,7 +499,7 @@ describe('ChordSynth: contract', () => {
   it('never puts out NaN or runs away, whatever it is handed', () => {
     const s = synth();
     const junk = [NaN, Infinity, -Infinity, -5, 99, 0.5];
-    const names = ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'nonsense'] as ChordSynthParam[];
+    const names = ['mode', 'ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'nonsense'] as ChordSynthParam[];
     const out = new Float32Array(256);
     let k = 0;
     for (const v of junk) {

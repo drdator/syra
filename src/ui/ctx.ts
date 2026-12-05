@@ -1,6 +1,8 @@
 import { createContext, createMemo, createSelector, useContext } from 'solid-js';
 import type { AppStore } from '../app/types';
 import { STEPS_PER_BAR, type DeviceId, type TrackId } from '../model/ids';
+import type { ParamId } from '../model/params';
+import { formatParam, paramLabel, paramName } from './format';
 
 const StoreContext = createContext<AppStore>();
 
@@ -37,6 +39,24 @@ export const TRACK_HUES: Record<TrackId | 'fx' | 'master', string> = {
   fx: '#8ab4f0',
   master: '#f1ead9',
 };
+
+/**
+ * What controls are called and read right now. Nearly all never change; the chord synth's
+ * selector and brightness knob are named, and read, after what they do in its mode. Reading
+ * through here (in JSX or a memo) follows the mode.
+ */
+export function useParamText() {
+  const { state } = useStore();
+  const mode = (id: ParamId) => (id === 'chord.ratio' || id === 'chord.fm' ? state.live['chord.mode'] : 0);
+  return {
+    /** Short panel label, e.g. "Cutoff". */
+    label: (id: ParamId) => paramLabel(id, mode(id)),
+    /** Full name, e.g. "Chords Cutoff". */
+    name: (id: ParamId) => paramName(id, mode(id)),
+    /** Readout of a value, e.g. "Saw". */
+    text: (id: ParamId, value: number) => formatParam(id, value, mode(id)),
+  };
+}
 
 export function isDevice(t: TrackId): t is DeviceId {
   return t !== 'pcf';

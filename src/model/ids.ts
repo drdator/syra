@@ -19,7 +19,7 @@ export const MAX_SONG_BARS = 512;
 
 export const BASS_IDS = ['bass1', 'bass2'] as const;
 export const DRUM_IDS = ['drumA', 'drumB'] as const;
-/** The chord synth: one polyphonic FM instrument whose steps are chords. */
+/** The chord synth: one polyphonic instrument whose steps are chords. */
 export const CHORD_ID = 'chord';
 /**
  * Sound-producing devices. Each has a mixer channel. Order is canonical everywhere, and saved:
@@ -110,8 +110,12 @@ export const KIT_VOICE_PARAMS = {
 export const BASS_SYNTH_PARAMS = ['wave', 'tune', 'cutoff', 'reso', 'envmod', 'decay', 'accent', 'slide'] as const;
 export type BassSynthParam = (typeof BASS_SYNTH_PARAMS)[number];
 
-/** Chord synth controls, in panel order. `ratio` is a select (CHORD_RATIOS), the rest are knobs. */
-export const CHORD_SYNTH_PARAMS = ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent'] as const;
+/**
+ * Chord synth controls. `ratio` is a select (the FM ratios, or the waves of analog mode: see
+ * CHORD_MODES in chords.ts), then come six knobs, in panel order; `mode` is the select that
+ * chooses how the synth makes its sound.
+ */
+export const CHORD_SYNTH_PARAMS = ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'mode'] as const;
 export type ChordSynthParam = (typeof CHORD_SYNTH_PARAMS)[number];
 
 /** Mixer channel controls every device has. */

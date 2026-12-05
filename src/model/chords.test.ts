@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { CHORD_COUNT, CHORD_RATIOS, CHORD_TYPES, DEFAULT_CHORD, MAX_CHORD_NOTES, chordNotes, chordRoot } from './chords';
+import {
+  CHORD_COUNT,
+  CHORD_MODES,
+  CHORD_MODE_ANALOG,
+  CHORD_MODE_FM,
+  CHORD_RATIOS,
+  CHORD_TYPES,
+  CHORD_WAVES,
+  DEFAULT_CHORD,
+  MAX_CHORD_NOTES,
+  chordMode,
+  chordNotes,
+  chordRoot,
+} from './chords';
 import { createDemoSong } from './demo';
 import { createEmptySong, emptyChordPattern, emptyChordStep } from './factory';
 import { CHORD_BASE_NOTE, DEVICE_IDS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { clearPattern, clonePattern, isPatternEmpty, randomChordPattern, randomizePattern, shiftPattern, transposeChord } from './ops';
-import { COMP_TARGETS, PARAMS, PCF_TARGETS, paramIndex } from './params';
+import { COMP_TARGETS, PARAMS, PCF_TARGETS, clampParam, defaultParams, paramIndex } from './params';
 import { SongFormatError, normalizeSong, songFromJson, songProblems, songToJson } from './serialize';
 import { decodeShare, encodeShare } from './share';
 import { seeded } from './testing';
@@ -101,6 +114,47 @@ describe('chord types', () => {
   });
 });
 
+describe('the modes of the chord synth', () => {
+  it('FM comes first: it is what a song from before there was a choice was made with', async () => {
+    expect(CHORD_MODES.map((m) => m.id)).toEqual(['fm', 'analog']);
+    expect(CHORD_MODES[CHORD_MODE_FM].id).toBe('fm');
+    expect(CHORD_MODES[CHORD_MODE_ANALOG].id).toBe('analog');
+    const spec = PARAMS[paramIndex('chord.mode')];
+    expect(spec).toMatchObject({ kind: 'select', def: 0, label: 'Mode' });
+    expect(spec.options).toEqual(['FM', 'VA']);
+    expect(defaultParams()['chord.mode']).toBe(0);
+    expect(clampParam('chord.mode', 7)).toBe(1);
+    expect(clampParam('chord.mode', 0.6)).toBe(1);
+    expect(clampParam('chord.mode', NaN)).toBe(0);
+    // A song saved without it opens in FM; one saved with it keeps it, in a file and in a link.
+    const old = JSON.parse(songToJson(createEmptySong()));
+    delete old.params['chord.mode'];
+    expect(normalizeSong(old).params['chord.mode']).toBe(0);
+    const song = createEmptySong();
+    song.params['chord.mode'] = 1;
+    expect(songFromJson(songToJson(song)).params['chord.mode']).toBe(1);
+    expect((await decodeShare(await encodeShare(song))).params['chord.mode']).toBe(1);
+  });
+
+  it('every mode names the selector, its positions and the brightness knob', () => {
+    expect(CHORD_MODES[CHORD_MODE_FM]).toMatchObject({ name: 'FM', select: 'Ratio', bright: 'FM' });
+    expect(CHORD_MODES[CHORD_MODE_FM].options).toEqual(CHORD_RATIOS.map(String));
+    expect(CHORD_MODES[CHORD_MODE_ANALOG]).toMatchObject({ name: 'VA', select: 'Wave', bright: 'Cutoff' });
+    expect(CHORD_MODES[CHORD_MODE_ANALOG].options).toEqual(CHORD_WAVES);
+    // One name for each position of chord.ratio, whose options they stand in for.
+    for (const m of CHORD_MODES) expect(m.options, m.id).toHaveLength(PARAMS[paramIndex('chord.ratio')].options!.length);
+    expect(chordMode(0).id).toBe('fm');
+    expect(chordMode(1).id).toBe('analog');
+    expect(chordMode(0.7).id).toBe('analog');
+    for (const bad of [-1, 2, 99, NaN]) expect(chordMode(bad).id, String(bad)).toBe('fm');
+  });
+
+  it('the waves are saved by position, and the plain one is where the plain ratio is', () => {
+    expect(CHORD_WAVES).toEqual(['Sub', 'Saw', 'Square', 'Pulse', 'PWM', 'Mix', 'Octave', 'Fifth']);
+    expect(CHORD_WAVES[PARAMS[paramIndex('chord.ratio')].def]).toBe('Saw');
+  });
+});
+
 describe('the chord track among the others', () => {
   it('comes last, so what songs and links store about the older tracks still means the same', () => {
     expect(DEVICE_IDS).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord']);
@@ -109,10 +163,10 @@ describe('the chord track among the others', () => {
     expect(PCF_TARGETS).toEqual(['off', 'bass1', 'bass2', 'drumA', 'drumB', 'chord']);
   });
 
-  it('has the channel strip of a device and seven knobs of its own', () => {
+  it('has the channel strip of a device, seven controls of its own and its mode', () => {
     const ids = PARAMS.map((p) => p.id as string).filter((id) => id.startsWith('chord.'));
     expect(ids.sort()).toEqual(
-      ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'level', 'pan', 'mute', 'solo', 'dist', 'delaySend', 'reverbSend', 'duck'].map((n) => `chord.${n}`).sort(),
+      ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'mode', 'level', 'pan', 'mute', 'solo', 'dist', 'delaySend', 'reverbSend', 'duck'].map((n) => `chord.${n}`).sort(),
     );
     for (const id of ids) {
       const bass = PARAMS.find((p) => p.id === id.replace('chord.', 'bass1.'));
