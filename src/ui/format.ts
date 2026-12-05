@@ -1,8 +1,24 @@
+import { chordMode as chordModeOf } from '../model/chords';
 import { paramSpec, type ParamId } from '../model/params';
 
-/** Human readout for a param value (registry values are normalized; the UI shows 0..100). */
-export function formatParam(id: ParamId, value: number): string {
+/**
+ * What a control is called on the panel. Two controls of the chord synth go by the name of what
+ * they do in its mode (`chordMode`: the value of chord.mode): the selector is Ratio or Wave, the
+ * brightness knob FM or Cutoff. Inside a component, useParamText (ctx.ts) passes the mode along.
+ */
+export function paramLabel(id: ParamId, chordMode = 0): string {
+  if (id === 'chord.ratio') return chordModeOf(chordMode).select;
+  if (id === 'chord.fm') return chordModeOf(chordMode).bright;
+  return paramSpec(id).label;
+}
+
+/**
+ * Human readout for a param value (registry values are normalized; the UI shows 0..100). The
+ * chord synth's selector reads as what it chooses in its mode (`chordMode`, see paramLabel).
+ */
+export function formatParam(id: ParamId, value: number, chordMode = 0): string {
   const spec = paramSpec(id);
+  if (id === 'chord.ratio') return chordModeOf(chordMode).options[Math.round(value)] ?? String(value);
   if (spec.kind === 'select') {
     if (id === 'delay.steps') {
       const n = Math.round(value) + 1;
@@ -70,13 +86,12 @@ const VOICE_NAMES: Record<string, string> = {
   cp: 'Clap', cb: 'Cowbell', cy: 'Cymbal', cr: 'Crash', rd: 'Ride', oh: 'Open Hat', ch: 'Closed Hat',
 };
 
-/** Full accessible name of a param, e.g. "Drum A Snare Tone". */
-export function paramName(id: ParamId): string {
+/** Full accessible name of a param, e.g. "Drum A Snare Tone". For `chordMode` see paramLabel. */
+export function paramName(id: ParamId, chordMode = 0): string {
   const parts = id.split('.');
-  const spec = paramSpec(id);
   const out = [PREFIX[parts[0]] ?? parts[0]];
   if (parts.length === 3) out.push(VOICE_NAMES[parts[1]] ?? parts[1]);
-  out.push(id.endsWith('.delaySend') ? 'Delay send' : id.endsWith('.reverbSend') ? 'Reverb send' : spec.label);
+  out.push(id.endsWith('.delaySend') ? 'Delay send' : id.endsWith('.reverbSend') ? 'Reverb send' : paramLabel(id, chordMode));
   return out.join(' ');
 }
 

@@ -385,6 +385,15 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       }
       gestureDepth--;
     },
+    setParams: (values) => {
+      snapshot();
+      gestureDepth++; // one undo step for all of them
+      for (const id of Object.keys(values) as ParamId[]) {
+        const v = values[id];
+        if (typeof v === 'number' && state.live[id] !== clampParam(id, v)) actions.setParam(id, v);
+      }
+      gestureDepth--;
+    },
     resetParam: (id) => actions.setParam(id, paramSpec(id).def),
     beginGesture: () => {
       gestureDepth++;

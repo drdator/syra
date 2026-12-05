@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
 import { paramMax, paramSpec, type ParamId } from '../../model/params';
-import { useStore } from '../ctx';
-import { clamp, formatParam, paramName } from '../format';
+import { useParamText, useStore } from '../ctx';
+import { clamp } from '../format';
 import { followParam } from '../laneFocus';
 import { openParamMenu } from './paramMenu';
 
@@ -16,6 +16,7 @@ const SWEEP = 270;
  */
 export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
   const { state, actions } = useStore();
+  const names = useParamText();
   const spec = paramSpec(props.id);
   const stepped = spec.kind === 'select';
   const max = paramMax(spec);
@@ -24,7 +25,7 @@ export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
   const value = () => state.live[props.id] ?? spec.def;
   /** 0..1 position of the pointer. */
   const pos = createMemo(() => (max > 0 ? value() / max : 0));
-  const text = createMemo(() => formatParam(props.id, value()));
+  const text = createMemo(() => names.text(props.id, value()));
 
   const [dragging, setDragging] = createSignal(false);
   const [nudged, setNudged] = createSignal(false);
@@ -157,12 +158,12 @@ export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
       role="slider"
       tabIndex={0}
       data-param={props.id}
-      aria-label={paramName(props.id)}
+      aria-label={names.name(props.id)}
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={value()}
       aria-valuetext={text()}
-      title={`${paramName(props.id)}: ${text()}${state.automated[props.id] ? ' (automated; Alt-click or right-click to clear)' : ''}\nDrag up/down, Shift for fine, double-click to reset`}
+      title={`${names.name(props.id)}: ${text()}${state.automated[props.id] ? ' (automated; Alt-click or right-click to clear)' : ''}\nDrag up/down, Shift for fine, double-click to reset`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}
@@ -231,7 +232,7 @@ export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
         <span class="auto-mark" aria-hidden="true" />
       </Show>
       <span class="knob-label" classList={{ 'is-value': showValue() }}>
-        {showValue() ? text() : (props.label ?? spec.label)}
+        {showValue() ? text() : (props.label ?? names.label(props.id))}
       </span>
     </div>
   );

@@ -1,7 +1,6 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 import type { ParamId } from '../../model/params';
-import { useStore } from '../ctx';
-import { paramName } from '../format';
+import { useParamText, useStore } from '../ctx';
 import { showInLane } from '../laneFocus';
 
 interface MenuState {
@@ -20,6 +19,7 @@ export function openParamMenu(id: ParamId, e: MouseEvent) {
 
 export function ParamMenu() {
   const { state, actions } = useStore();
+  const names = useParamText();
   let el: HTMLDivElement | undefined;
 
   const close = () => setMenu(null);
@@ -47,13 +47,13 @@ export function ParamMenu() {
           ref={el}
           class="ctx-menu"
           role="menu"
-          aria-label={paramName(m().id)}
+          aria-label={names.name(m().id)}
           style={{
             left: `${Math.min(m().x, window.innerWidth - 200)}px`,
             top: `${Math.min(m().y, window.innerHeight - 140)}px`,
           }}
         >
-          <div class="ctx-title">{paramName(m().id)}</div>
+          <div class="ctx-title">{names.name(m().id)}</div>
           <button
             role="menuitem"
             onClick={() => {

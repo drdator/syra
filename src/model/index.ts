@@ -1,5 +1,6 @@
 export * from './ids';
 export * from './chords';
+export * from './presets';
 export * from './params';
 export * from './types';
 export * from './factory';

@@ -5,6 +5,8 @@ import { createAppStore, AUTOSAVE_KEY, type StoreOptions } from './index';
 import { FakeEngine, MemoryStorage } from './fakeEngine';
 import { DEMO_SONGS, createDemoSong } from '../model/demo';
 import { createEmptySong } from '../model/factory';
+import { DEVICE_IDS } from '../model/ids';
+import { PRESETS, matchPreset, presetParams } from '../model/presets';
 import { songProblems, songToJson } from '../model/serialize';
 import { encodeShare } from '../model/share';
 import { parseBass, parseDrums } from '../model/notation';
@@ -438,6 +440,135 @@ describe('chords', () => {
     a.setParam('chord.decay', 0.9);
     expect(unwrap(s.song.automation).some((e: AutomationEvent) => e.p === 'chord.decay' && e.v === 0.9)).toBe(true);
     expect(s.automated['chord.decay']).toBe(true);
+  });
+});
+
+describe('setParams (several controls at once: a preset of an instrument)', () => {
+  const chord = (group: string, name: string) => presetParams('chord', PRESETS.chord.find((p) => p.group === group && p.name === name)!);
+  /** The preset the chord synth is on, as "group name". */
+  const sound = (s: Ctx['s']) => {
+    const p = PRESETS.chord[matchPreset('chord', unwrap(s.live))];
+    return p ? `${p.group} ${p.name}` : 'Custom';
+  };
+
+  it('sets every control it names; the engine hears of those that changed and of nothing else', () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    engine.reset();
+    // Ratio 1 and Decay 0.45 are where they are already.
+    a.setParams({ 'chord.mode': 1, 'chord.ratio': 1, 'chord.fm': 0.72, 'chord.decay': 0.45 });
+    expect([s.live['chord.mode'], s.live['chord.ratio'], s.live['chord.fm'], s.live['chord.decay']]).toEqual([1, 1, 0.72, 0.45]);
+    expect([s.song.params['chord.mode'], s.song.params['chord.fm']]).toEqual([1, 0.72]);
+    expect(engine.calls).toEqual([
+      { name: 'setParam', args: ['chord.mode', 1] },
+      { name: 'setParam', args: ['chord.fm', 0.72] },
+    ]);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+    // All of it in place: nothing happens, and there is nothing to undo.
+    a.undo();
+    engine.reset();
+    a.setParams({ 'chord.mode': 0, 'chord.fm': 0.35 });
+    expect(engine.calls).toEqual([]);
+    expect(s.canUndo).toBe(false);
+  });
+
+  it('clamps like setParam, and ignores what is no param or no number', () => {
+    const { a, s } = setup({ song: createEmptySong() });
+    a.setParams({ 'chord.fm': 7, 'chord.mode': 9, 'chord.ratio': 2.6, 'nope.x': 1, 'chord.decay': 'long', 'chord.attack': NaN } as never);
+    expect(s.live['chord.fm']).toBe(1);
+    expect(s.live['chord.mode']).toBe(1);
+    expect(s.live['chord.ratio']).toBe(3);
+    expect(s.live['chord.decay']).toBe(0.45);
+    expect(s.live['chord.attack']).toBe(0.1);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+    for (const junk of [null, undefined, 3, 'x']) expect(() => a.setParams(junk as never)).not.toThrow();
+  });
+
+  it('is one undo step, however many controls it moved', () => {
+    const { a, s } = setup({ song: createEmptySong() });
+    a.setParam('chord.fm', 0.8);
+    a.setParams(chord('VA', 'Strings'));
+    expect(sound(s)).toBe('VA Strings');
+    a.undo();
+    expect(s.live['chord.mode']).toBe(0);
+    expect(s.live['chord.fm']).toBe(0.8);
+    expect(s.live['chord.detune']).toBe(0.3);
+    a.redo();
+    expect(sound(s)).toBe('VA Strings');
+    // Two in a row are two steps.
+    a.setParams(chord('FM', 'Bell'));
+    a.setParams(chord('VA', 'Rave'));
+    a.undo();
+    expect(sound(s)).toBe('FM Bell');
+    a.undo();
+    expect(sound(s)).toBe('VA Strings');
+    // And a knob turned straight after is a step of its own.
+    a.setParams(chord('FM', 'Glass'));
+    a.setParam('chord.fm', 0.9);
+    expect(sound(s)).toBe('Custom');
+    a.undo();
+    expect(sound(s)).toBe('FM Glass');
+    // A whole drum kit is one step too.
+    const kit = presetParams('drumB', PRESETS.drumB.find((p) => p.name === 'Techno')!);
+    expect(Object.keys(kit).length).toBeGreaterThan(20);
+    a.setParams(kit);
+    expect(PRESETS.drumB[matchPreset('drumB', unwrap(s.live))].name).toBe('Techno');
+    a.undo();
+    expect(PRESETS.drumB[matchPreset('drumB', unwrap(s.live))].name).toBe('Classic');
+    expect(sound(s)).toBe('FM Glass');
+  });
+
+  it('a preset of any instrument leaves its channel strip, a bass its Tune, and the other instruments as they are', () => {
+    const { a, s } = setup({ song: createEmptySong() });
+    for (const d of DEVICE_IDS) {
+      a.setParam(`${d}.level`, 0.4);
+      a.setParam(`${d}.pan`, 0.3);
+      a.setParam(`${d}.reverbSend`, 0.6);
+      a.setParam(`${d}.dist`, 1);
+    }
+    a.setParam('bass1.tune', 0.25);
+    a.setParam('bass2.tune', 0.75);
+    for (const d of DEVICE_IDS) {
+      PRESETS[d].forEach((p, i) => {
+        a.setParams(presetParams(d, p));
+        expect(matchPreset(d, unwrap(s.live)), `${d} ${p.name}`).toBe(i);
+        // The others stay on the last of theirs (or on the first, if their turn is yet to come).
+        for (const other of DEVICE_IDS) {
+          if (other === d) continue;
+          const at = DEVICE_IDS.indexOf(other) < DEVICE_IDS.indexOf(d) ? PRESETS[other].length - 1 : 0;
+          expect(matchPreset(other, unwrap(s.live)), `${other} while ${d} ${p.name}`).toBe(at);
+        }
+      });
+      expect([s.live[`${d}.level`], s.live[`${d}.pan`], s.live[`${d}.reverbSend`], s.live[`${d}.dist`]], d).toEqual([0.4, 0.3, 0.6, 1]);
+    }
+    expect([s.live['bass1.tune'], s.live['bass2.tune']]).toEqual([0.25, 0.75]);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+  });
+
+  it('takes back a change that was waiting on one of its controls', async () => {
+    const ctx = setup({ song: testSong() });
+    await ctx.a.startAudio();
+    ctx.a.play();
+    ctx.engine.emitPosition(0);
+    ctx.a.queueParam('chord.mode', 1);
+    expect(ctx.s.queued['chord.mode']).toBe(1);
+    ctx.engine.reset();
+    ctx.a.setParams({ 'chord.mode': 0, 'chord.fm': 0.5 });
+    expect(ctx.s.queued['chord.mode']).toBeUndefined();
+    expect(ctx.s.live['chord.mode']).toBe(0);
+    // The engine is told the mode again, to drop the change that waited.
+    expect(ctx.engine.calls.map((c) => c.args)).toEqual([['chord.mode', 0], ['chord.fm', 0.5]]);
+  });
+
+  it('while recording, the controls it moved are written into the automation and the rest are not', async () => {
+    const ctx = setup({ song: testSong() });
+    await playSong(ctx, { recording: true });
+    advance(ctx, 1, 4);
+    ctx.a.setParams({ 'chord.mode': 1, 'chord.ratio': 1, 'chord.fm': 0.72 });
+    const automated = new Set(ctx.s.song.automation.map((e) => e.p));
+    expect([...automated].sort()).toEqual(['chord.fm', 'chord.mode']);
+    expect(ctx.s.live['chord.mode']).toBe(1);
+    // The song starts as it did.
+    expect(ctx.s.song.params['chord.mode']).toBe(0);
   });
 });
 

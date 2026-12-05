@@ -892,35 +892,6 @@ span.audio-chip {
   animation: syra-blink 0.5s steps(2, jump-none) infinite;
 }
 
-.pattern-status {
-  display: flex;
-  flex-direction: row-reverse;
-  align-items: baseline;
-  gap: 9px;
-  min-width: 0;
-  margin-left: auto;
-}
-
-.pattern-name {
-  font-size: 15px;
-  font-weight: 700;
-  font-stretch: 116%;
-  color: var(--hue);
-  font-variant-numeric: tabular-nums;
-}
-
-.pattern-status-text {
-  overflow: hidden;
-  font-size: 11.5px;
-  color: var(--ink-3);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.pattern-status.queued .pattern-status-text {
-  color: var(--ink);
-}
-
 /* --- controls row --- */
 
 /* Sound on the left, mixer on the right. The mixer's meter marks where it starts, so the row
@@ -1198,6 +1169,21 @@ span.audio-chip {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* An instrument's preset menu: in the far corner of the head of its module, as tall as the
+   pattern buttons' boxes and as wide for every preset, so the head does not move when one is
+   picked. */
+.head-preset {
+  flex: 0 1 104px;
+  min-width: 64px;
+  margin-left: auto;
+}
+
+.head-preset select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 
 /* --- meter --- */
@@ -2815,7 +2801,7 @@ span.audio-chip {
     gap: 8px 12px;
   }
 
-  .pattern-status {
+  .head-preset {
     margin-left: 0;
   }
 }
@@ -3073,7 +3059,7 @@ span.audio-chip {
     align-content: start;
   }
 
-  /* Name, bank buttons and pattern on the first line; the eight slot buttons on the second. */
+  /* Name, bank buttons and presets on the first line; the eight slot buttons on the second. */
   .rack .module .pattern-select {
     display: contents;
   }
@@ -3086,8 +3072,21 @@ span.audio-chip {
     order: 1;
   }
 
-  .rack .module .pattern-status {
+  .rack .module .head-preset {
     order: 2;
+    flex: 1 1 64px;
+    margin-left: 0;
+  }
+
+  .rack .module .head-preset select {
+    height: 26px;
+    padding: 0 20px 0 7px;
+    font-size: 11.5px;
+  }
+
+  .rack .module .head-preset .pselect-box::after {
+    top: 8px;
+    right: 6px;
   }
 
   .rack .module .mod-head::after {
@@ -3235,6 +3234,11 @@ span.audio-chip {
 
   .rack .module .pattern-select .bank {
     min-width: 20px;
+  }
+
+  /* No room beside the bank buttons here: the presets take a line of their own under the slots. */
+  .rack .module .head-preset {
+    order: 5;
   }
 }
 

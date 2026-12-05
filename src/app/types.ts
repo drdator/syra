@@ -147,6 +147,12 @@ export interface Actions {
    * Any other id is ignored.
    */
   exclusiveSwitch(id: ParamId, queue?: boolean): void;
+  /**
+   * Set several controls at once, as one undo step (a preset of the chord synth). Each value is
+   * clamped like setParam. A control that has its value already is left alone (while recording,
+   * setParam would write it into the automation); ids that are no params are ignored.
+   */
+  setParams(values: Partial<Record<ParamId, number>>): void;
   /** Back to the registry default. */
   resetParam(id: ParamId): void;
   /**

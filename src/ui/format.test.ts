@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { slideTauFor } from '../dsp/bass/BassVoice';
 import { rt60For } from '../dsp/fx/Reverb';
 import { duckDepthFor, duckReleaseBeatsFor } from '../engine/core/Ducker';
-import { formatParam } from './format';
+import { formatParam, paramLabel, paramName } from './format';
 
 describe('formatParam', () => {
   it('shows the reverb decay in seconds, on the same curve the reverb uses', () => {
@@ -63,5 +63,39 @@ describe('formatParam', () => {
     expect(formatParam('reverb.size', 0.6)).toBe('60');
     expect(formatParam('bass1.pan', 0.5)).toBe('Center');
     expect(formatParam('bass1.pan', 0.25)).toBe('L 25');
+  });
+});
+
+describe('the chord synth in its modes', () => {
+  it('the selector and the brightness knob are named after what they do in the mode', () => {
+    expect(paramLabel('chord.ratio')).toBe('Ratio');
+    expect(paramLabel('chord.ratio', 0)).toBe('Ratio');
+    expect(paramLabel('chord.ratio', 1)).toBe('Wave');
+    expect(paramLabel('chord.fm', 0)).toBe('FM');
+    expect(paramLabel('chord.fm', 1)).toBe('Cutoff');
+    expect(paramName('chord.ratio')).toBe('Chords Ratio');
+    expect(paramName('chord.ratio', 1)).toBe('Chords Wave');
+    expect(paramName('chord.fm', 1)).toBe('Chords Cutoff');
+    // A mode there is none of reads as FM.
+    expect(paramName('chord.fm', 7)).toBe('Chords FM');
+    // The others are called the same in every mode, and nothing else minds the mode.
+    for (const mode of [0, 1]) {
+      expect(paramLabel('chord.decay', mode)).toBe('Decay');
+      expect(paramName('chord.mode', mode)).toBe('Chords Mode');
+      expect(paramName('bass1.cutoff', mode)).toBe('Bass 1 Cutoff');
+      expect(paramName('chord.delaySend', mode)).toBe('Chords Delay send');
+    }
+  });
+
+  it('the selector reads as a ratio or as a wave', () => {
+    expect(formatParam('chord.ratio', 1)).toBe('1');
+    expect(formatParam('chord.ratio', 4, 0)).toBe('3.5');
+    expect(formatParam('chord.ratio', 4, 1)).toBe('PWM');
+    expect(formatParam('chord.ratio', 0, 1)).toBe('Sub');
+    expect(formatParam('chord.ratio', 7, 1)).toBe('Fifth');
+    expect(formatParam('chord.mode', 0)).toBe('FM');
+    expect(formatParam('chord.mode', 1)).toBe('VA');
+    // The knobs read 0 to 100 in every mode.
+    expect(formatParam('chord.fm', 0.4, 1)).toBe('40');
   });
 });
