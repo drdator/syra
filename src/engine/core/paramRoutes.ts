@@ -43,6 +43,8 @@ export const R_CHORD = 20;
 export const R_CH_DUCK = 21;
 /** name = 'source' | 'release' | 'shape': the ducker shared by all channels */
 export const R_DUCK = 22;
+/** dev = bass index: whether the bass follows the chord track */
+export const R_BASS_FOLLOW = 23;
 
 export interface ParamRoutes {
   kind: Uint8Array;
@@ -90,6 +92,9 @@ export function buildParamRoutes(): ParamRoutes {
     if ((head === 'bass1' || head === 'bass2') && parts.length === 2) {
       if ((BASS_SYNTH_PARAMS as readonly string[]).includes(last as BassSynthParam)) {
         kind[i] = R_BASS;
+        dev[i] = head === 'bass1' ? 0 : 1;
+      } else if (last === 'follow') {
+        kind[i] = R_BASS_FOLLOW;
         dev[i] = head === 'bass1' ? 0 : 1;
       }
       continue;

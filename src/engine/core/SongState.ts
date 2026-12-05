@@ -30,6 +30,8 @@ export const BASS_SLIDE = 4;
 export const CHORD_GATE = 1;
 export const CHORD_ACCENT = 2;
 export const CHORD_TIE = 4;
+/** SongState.chordHeard: no chord anywhere in the pattern. */
+export const NO_CHORD = 255;
 
 /** Track id or index -> index 0..5, or -1 if invalid. */
 export function trackIndex(track: TrackId | number | unknown): number {
@@ -78,6 +80,13 @@ export class SongState {
   readonly chordType = new Uint8Array(PATTERN_COUNT * MAX_STEPS).fill(DEFAULT_CHORD);
   /** Chords: CHORD_GATE | CHORD_ACCENT | CHORD_TIE per step, same indexing. */
   readonly chordFlags = new Uint8Array(PATTERN_COUNT * MAX_STEPS);
+  /**
+   * Chords: the step whose chord is the harmony at each step, for a bass that follows the chords,
+   * same indexing. It is the last step at or before this one that strikes a chord; before the
+   * first chord of the pattern it is that first chord (the bass is there ahead of it, rather than
+   * on a chord left over from the end of the pattern). NO_CHORD when the pattern has no chord.
+   */
+  readonly chordHeard = new Uint8Array(PATTERN_COUNT * MAX_STEPS).fill(NO_CHORD);
 
   readonly selected = new Int8Array(TRACK_COUNT);
 
@@ -134,6 +143,15 @@ export class SongState {
         this.chordType[base + s] = typeof type === 'number' && Number.isInteger(type) && type >= 0 && type < CHORD_COUNT ? type : DEFAULT_CHORD;
         this.chordFlags[base + s] =
           (st.gate === true ? CHORD_GATE : 0) | (st.accent === true ? CHORD_ACCENT : 0) | (st.tie === true ? CHORD_TIE : 0);
+      }
+      // Only the steps that play count: a chord beyond the pattern's length is never heard.
+      const len = this.lengths[track * PATTERN_COUNT + index];
+      let first = NO_CHORD;
+      for (let s = len - 1; s >= 0; s--) if (this.chordFlags[base + s] & CHORD_GATE) first = s;
+      let heard = first;
+      for (let s = 0; s < MAX_STEPS; s++) {
+        if (s < len && this.chordFlags[base + s] & CHORD_GATE) heard = s;
+        this.chordHeard[base + s] = s < len ? heard : NO_CHORD;
       }
     } else {
       const steps = arr(p.steps);

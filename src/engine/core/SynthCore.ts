@@ -41,9 +41,10 @@ import type {
   ReverbDsp,
 } from '../../dsp/types';
 import { smoothCoef } from '../../dsp/util';
-import { CHORD_COUNT, MAX_CHORD_NOTES, chordNotes } from '../../model/chords';
+import { CHORD_COUNT, MAX_CHORD_NOTES, chordNotes, followChord } from '../../model/chords';
 import { createEmptySong } from '../../model/factory';
 import {
+  BASS_BASE_NOTE,
   BASS_IDS,
   DEVICE_IDS,
   DRUM_IDS,
@@ -65,6 +66,7 @@ import { InsertSlot } from './InsertSlot';
 import { PositionQueue } from './PositionQueue';
 import {
   R_BASS,
+  R_BASS_FOLLOW,
   R_CH_DIST,
   R_CH_LEVEL,
   R_CH_MUTE,
@@ -97,6 +99,7 @@ import {
   CHORD_GATE,
   CHORD_TIE,
   KIT_VOICE_COUNT,
+  NO_CHORD,
   SongState,
   TRACK_COUNT,
   T_CHORD,
@@ -192,6 +195,8 @@ export class SynthCore {
   private readonly auditionOffAt = new Float64Array(GATED).fill(Infinity);
   /** The notes of the chord being struck. */
   private readonly chordBuf = new Uint8Array(MAX_CHORD_NOTES);
+  /** Per bass: 1 = it follows the chord track (the Follow switch). */
+  private readonly follow = new Uint8Array(2);
 
   // --- automation ----------------------------------------------------------------------------
   private autoCursor = 0;
@@ -832,6 +837,20 @@ export class SynthCore {
     this.firstStep = false;
 
     const now = this.now;
+    // The chord a bass that follows plays over at this step: the chord track's, heard or muted.
+    let heardRoot = -1;
+    let heardType = 0;
+    {
+      const p = this.active[T_CHORD];
+      if (p >= 0) {
+        const base = p * MAX_STEPS;
+        const h = song.chordHeard[base + this.patternStep(T_CHORD, p, s, posInBar)];
+        if (h !== NO_CHORD) {
+          heardRoot = song.chordRoot[base + h];
+          heardType = song.chordType[base + h];
+        }
+      }
+    }
     // Bass voices.
     for (let b = 0; b < 2; b++) {
       if (this.gateOffAt[b] !== Infinity) {
@@ -848,6 +867,7 @@ export class SynthCore {
         const idx = (b * PATTERN_COUNT + p) * MAX_STEPS + i;
         flags = song.bassFlags[idx];
         note = song.bassNote[idx];
+        if (this.follow[b] && heardRoot >= 0) note = followChord(note, BASS_BASE_NOTE, heardRoot, heardType);
       }
       if (flags & BASS_GATE) {
         const tie = this.prevSlide[b] === 1;
@@ -1115,6 +1135,9 @@ export class SynthCore {
     switch (r.kind[i]) {
       case R_BASS:
         this.basses[dev].setParam(r.name[i] as BassSynthParam, v);
+        break;
+      case R_BASS_FOLLOW:
+        this.follow[dev] = v >= 0.5 ? 1 : 0;
         break;
       case R_CHORD:
         this.chord.setParam(r.name[i] as ChordSynthParam, v);

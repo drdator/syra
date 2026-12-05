@@ -30,6 +30,13 @@
  *    played step of that track had gate && slide, the note is tied: noteOn(..., slide=true), with
  *    no gate-off in between. A step without slide closes its gate about half a step after it
  *    starts; a step with slide keeps it open until the next step starts.
+ *    FOLLOW: with `<bass>.follow` on, the bass plays over the chord track's chord instead of as
+ *    written: each note becomes followChord(midi, BASS_BASE_NOTE, root, type) (model/chords.ts),
+ *    which reads the line as written over C, moves it to the chord's root and gives its third,
+ *    fifth and seventh the chord's. The chord is the one the chord track's pattern struck last, at
+ *    or before this step; before the pattern's first chord it is that first chord. It counts
+ *    whether or not the chord channel is heard (a muted chord track still leads). With no chord in
+ *    the pattern, or the chord track silent in this bar, the bass plays as written.
  *  - CHORDS: a step with gate=true strikes the chord CHORD_TYPES[chord] on the root
  *    CHORD_BASE_NOTE + note + 12 * oct. Gates work as for the bass, with `tie` in the place of
  *    `slide`: a step without tie lets go about half a step after it starts, a step with tie holds

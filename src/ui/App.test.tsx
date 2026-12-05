@@ -47,7 +47,7 @@ afterEach(() => {
 
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params', () => {
-    expect(PARAMS.length).toBe(138);
+    expect(PARAMS.length).toBe(140);
     const counts = new Map<string, number>();
     for (const el of $$('[data-param]')) {
       const id = el.dataset.param!;

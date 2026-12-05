@@ -1,8 +1,9 @@
 import { For, Show, createEffect, createSignal, on, type JSX } from 'solid-js';
 import type { PatternOp } from '../../app/types';
-import { BANK_NAMES, MAX_STEPS, PATTERNS_PER_BANK, patternName, type TrackId } from '../../model/ids';
+import { BANK_NAMES, MAX_STEPS, PATTERNS_PER_BANK, patternName, type BassId, type TrackId } from '../../model/ids';
 import type { BassPattern, ChordPattern, DrumPattern, PcfPattern } from '../../model/types';
 import { Stepper } from '../controls/Stepper';
+import { ParamToggle } from '../controls/Switches';
 import { TRACK_LABELS, useStore } from '../ctx';
 import { ArrowLeft, ArrowRight, CopyIcon, Dice, Eraser, PasteIcon } from '../icons';
 
@@ -164,6 +165,15 @@ export function PatternTools(props: { track: TrackId }) {
           {tool('transposeDown', '−1', 'Transpose down a semitone')}
           {tool('transposeUp', '+1', 'Transpose up a semitone')}
         </span>
+      </Show>
+      <Show when={track === 'bass1' || track === 'bass2'}>
+        {/* A setting of the bass, not of the pattern; it sits here because it changes which notes play. */}
+        <ParamToggle
+          id={`${track as BassId}.follow`}
+          label="Follow chords"
+          queue
+          title="Follow the chord track: the line is read as written in C and moves to the root of each chord, and its third, fifth and seventh become the chord's"
+        />
       </Show>
       <span class="tool-spacer" />
       <span class="tool-group">

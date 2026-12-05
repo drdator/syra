@@ -31,7 +31,7 @@ type VoiceParamIds<K extends string, M extends Record<string, readonly string[]>
   [V in keyof M & string]: `${K}.${V}.${M[V][number]}`;
 }[keyof M & string];
 
-export type BassParamId = `${BassId}.${BassSynthParam}`;
+export type BassParamId = `${BassId}.${BassSynthParam}` | `${BassId}.follow`;
 export type ChordParamId = `${ChordId}.${ChordSynthParam}`;
 export type ChannelParamId = `${DeviceId}.${ChannelParam}`;
 export type DrumParamId =
@@ -128,6 +128,7 @@ const LABELS: Record<string, string> = {
   fm: 'FM',
   release: 'Release',
   detune: 'Detune',
+  follow: 'Follow',
 };
 
 const KNOB_DEFAULTS: Record<string, number> = {
@@ -193,6 +194,10 @@ function buildParams(): ParamSpec[] {
   knob(`${CHORD_ID}.release`, 0.45);
   knob(`${CHORD_ID}.detune`, 0.3);
   knob(`${CHORD_ID}.accent`);
+
+  // Whether a bass follows the chord track: its line is read as written over C and played over
+  // the chord that sounds (followChord in chords.ts). Off, so older songs sound the same.
+  for (const b of BASS_IDS) add(`${b}.follow`, 'switch', 0);
 
   for (const d of DEVICE_IDS) {
     knob(`${d}.level`);

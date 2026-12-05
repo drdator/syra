@@ -60,3 +60,54 @@ export function chordNotes(root: number, type: number, out: { [i: number]: numbe
   for (let i = 0; i < notes.length; i++) out[i] = root + notes[i];
   return notes.length;
 }
+
+// --- following a chord -----------------------------------------------------------------------
+
+/** How far a bass line moves for a chord on each root, C to B: to the nearest one, a tritone goes up. */
+function followShift(root: number): number {
+  const pc = ((root % 12) + 12) % 12;
+  return pc > 6 ? pc - 12 : pc;
+}
+
+/**
+ * The interval `pc` (semitones above the root, 0..11) of a line written over C, as it is played
+ * over a chord with these notes: the third, the fifth and the seventh take the chord's.
+ *  - a third (minor or major) becomes the chord's third; over a chord that has neither it becomes
+ *    the second or the fourth the chord has in its place (sus 2, sus 4);
+ *  - the fifth becomes the chord's diminished or augmented fifth when it has that and no perfect one;
+ *  - a seventh (minor or major) becomes the chord's seventh.
+ * Everything else, and whatever the chord says nothing about, is played as written.
+ */
+function fitInterval(pc: number, notes: readonly number[]): number {
+  const has = (iv: number) => notes.some((n) => n % 12 === iv);
+  if (has(pc)) return pc;
+  if (pc === 3 || pc === 4) {
+    if (has(7 - pc)) return 7 - pc;
+    // No third at all: the suspension nearest to the one written.
+    if (pc === 3) return has(2) ? 2 : has(5) ? 5 : pc;
+    return has(5) ? 5 : has(2) ? 2 : pc;
+  }
+  if (pc === 7) return has(6) ? 6 : has(8) ? 8 : pc;
+  if (pc === 10 || pc === 11) return has(21 - pc) ? 21 - pc : pc;
+  return pc;
+}
+
+/** FOLLOW_FIT[type * 12 + pc]: semitones to add to the interval pc over a chord of that type. */
+const FOLLOW_FIT = new Int8Array(CHORD_COUNT * 12);
+CHORD_TYPES.forEach((c, type) => {
+  for (let pc = 0; pc < 12; pc++) FOLLOW_FIT[type * 12 + pc] = fitInterval(pc, c.notes) - pc;
+});
+
+/**
+ * A note of a line that follows the chords: `note` (MIDI) as written, where `home` is the C the
+ * line is written over, played over the chord `type` on `root` (MIDI; only its pitch class
+ * counts). The note moves with the root, up or down to the nearest one (C to F sharp up, G to B
+ * down), and its third, fifth and seventh take the chord's (see fitInterval). Over C major a
+ * line in C major plays as written. An unknown type moves the note and changes nothing else.
+ * Does not allocate.
+ */
+export function followChord(note: number, home: number, root: number, type: number): number {
+  const pc = (((note - home) % 12) + 12) % 12;
+  const fit = type >= 0 && type < CHORD_COUNT ? FOLLOW_FIT[type * 12 + pc] : 0;
+  return note + fit + followShift(root);
+}
