@@ -3,60 +3,30 @@
  * of the arrangement, and a few helpers for automation curves. `buildDemo` turns such a
  * description into a valid Song.
  */
-import { CHORD_TYPES } from '../chords';
-import { createEmptySong, emptyBassPattern, emptyChordPattern, emptyDrumPattern, emptyPcfPattern } from '../factory';
-import { KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, STEPS_PER_BAR, TRACK_IDS, type DrumId, type TrackId } from '../ids';
+import { createEmptySong } from '../factory';
+import { MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, STEPS_PER_BAR, TRACK_IDS, type DrumId, type TrackId } from '../ids';
 import { isRamped, simplifyPoints } from '../automation';
+import { parseBass, parseChords, parseDrums, parsePcf } from '../notation';
 import type { ParamId } from '../params';
 import { normalizeSong } from '../serialize';
-import type { AutomationEvent, BassPattern, BassStep, ChordPattern, ChordStep, DrumHit, DrumPattern, PcfPattern, Song } from '../types';
+import type { AutomationEvent, BassPattern, ChordPattern, DrumPattern, PcfPattern, Song } from '../types';
 
-const NOTE_OFFSETS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const stepCount = (text: string) => text.split(/\s+/).filter((t) => t && t !== '|').length;
 
-const tokensOf = (text: string) => text.split(/\s+/).filter((t) => t && t !== '|');
-
-/**
- * Bass pattern from 16 space-separated tokens ('|' separators are ignored).
- * Token: '-' for a rest, or a note like A2 / C#3 (scientific pitch, C2 = MIDI 36) followed by
- * optional '^' (accent) and '~' (slide into the next step).
- */
-export function bassLine(text: string): BassPattern {
-  const tokens = tokensOf(text);
-  if (tokens.length !== MAX_STEPS) throw new Error(`bassLine needs ${MAX_STEPS} steps, got ${tokens.length}`);
-  const p = emptyBassPattern();
-  tokens.forEach((tok, i) => {
-    if (tok === '-') return;
-    const m = /^([A-G])(#?)(\d)([~^]*)$/.exec(tok);
-    if (!m) throw new Error(`bad bass token ${tok}`);
-    const midi = 12 * (Number(m[3]) + 1) + NOTE_OFFSETS[m[1]] + (m[2] ? 1 : 0);
-    if (midi < 24 || midi > 60) throw new Error(`note out of range ${tok}`);
-    const oct = (midi < 36 ? -1 : midi > 48 ? 1 : 0) as BassStep['oct'];
-    p.steps[i] = { note: midi - 36 - 12 * oct, oct, gate: true, accent: m[4].includes('^'), slide: m[4].includes('~') };
-  });
-  return p;
+function sixteen(n: number, what: string) {
+  if (n !== MAX_STEPS) throw new Error(`${what} needs ${MAX_STEPS} steps, got ${n}`);
 }
 
-/**
- * Chord pattern from 16 space-separated tokens ('|' separators are ignored).
- * Token: '-' for a rest, or root:chord like A3:min7 (scientific pitch, C3 = MIDI 48; the chord is
- * a CHORD_TYPES id) followed by optional '^' (accent) and '~' (tie into the next step).
- */
+/** Bass pattern of 16 steps in the notation of notation.ts. */
+export function bassLine(text: string): BassPattern {
+  sixteen(stepCount(text), 'bassLine');
+  return parseBass(text);
+}
+
+/** Chord pattern of 16 steps in the notation of notation.ts. */
 export function chordLine(text: string): ChordPattern {
-  const tokens = tokensOf(text);
-  if (tokens.length !== MAX_STEPS) throw new Error(`chordLine needs ${MAX_STEPS} steps, got ${tokens.length}`);
-  const p = emptyChordPattern();
-  tokens.forEach((tok, i) => {
-    if (tok === '-') return;
-    const m = /^([A-G])(#?)(\d):([a-z0-9]+)([~^]*)$/.exec(tok);
-    if (!m) throw new Error(`bad chord token ${tok}`);
-    const midi = 12 * (Number(m[3]) + 1) + NOTE_OFFSETS[m[1]] + (m[2] ? 1 : 0);
-    if (midi < 36 || midi > 72) throw new Error(`root out of range ${tok}`);
-    const chord = CHORD_TYPES.findIndex((c) => c.id === m[4]);
-    if (chord < 0) throw new Error(`unknown chord ${tok}`);
-    const oct = (midi < 48 ? -1 : midi > 60 ? 1 : 0) as ChordStep['oct'];
-    p.steps[i] = { note: midi - 48 - 12 * oct, oct, chord, gate: true, accent: m[5].includes('^'), tie: m[5].includes('~') };
-  });
-  return p;
+  sixteen(stepCount(text), 'chordLine');
+  return parseChords(text);
 }
 
 /** One chord held for `steps` steps from the start of the bar (16 = the whole bar, tied into the next). */
@@ -71,26 +41,16 @@ export function heldChord(chord: string, steps = MAX_STEPS, accent = false): Cho
   return chordLine(cells.join(' '));
 }
 
-/** Drum pattern from rows keyed by voice name: '.' = none, 'x' = hit, 'X' = accented hit. */
+/** Drum pattern of 16 steps from rows keyed by voice name, in the notation of notation.ts. */
 export function drumBeat(kit: DrumId, rows: Partial<Record<string, string>>): DrumPattern {
-  const p = emptyDrumPattern(kit);
-  for (const [voice, row] of Object.entries(rows)) {
-    const v = (KIT_VOICES[kit] as readonly string[]).indexOf(voice);
-    if (v < 0 || !row) throw new Error(`unknown voice ${voice}`);
-    const cells = row.replace(/\s/g, '');
-    if (cells.length !== MAX_STEPS) throw new Error(`row ${voice} needs ${MAX_STEPS} steps`);
-    p.rows[v] = [...cells].map((c) => (c === 'X' ? 2 : c === 'x' ? 1 : 0) as DrumHit);
-  }
-  return p;
+  for (const [voice, row] of Object.entries(rows)) sixteen((row ?? '').replace(/\s/g, '').length, `row ${voice}`);
+  return parseDrums(kit, rows);
 }
 
-/** Pattern-filter triggers: 'x' = trigger, anything else = none (spaces are ignored). */
+/** Pattern-filter triggers, 16 steps: 'x' = trigger, '.' = none (spaces are ignored). */
 export function pcfTriggers(row: string): PcfPattern {
-  const cells = row.replace(/\s/g, '');
-  if (cells.length !== MAX_STEPS) throw new Error(`pcf row needs ${MAX_STEPS} steps`);
-  const p = emptyPcfPattern();
-  p.steps = [...cells].map((c) => c === 'x');
-  return p;
+  sixteen(row.replace(/\s/g, '').length, 'pcf row');
+  return parsePcf(row);
 }
 
 // --- automation ----------------------------------------------------------------------------

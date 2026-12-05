@@ -8,7 +8,7 @@
  */
 import { DEVICE_IDS, DRUM_IDS, BASS_IDS, TRACK_IDS, type BassId, type DrumId, type TrackId } from '../model/ids';
 import { PARAM_IDS, isParamId, paramIndex, type ParamId } from '../model/params';
-import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song } from '../model/types';
+import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
 import { IdleWatch } from './idle';
 import { PROCESSOR_NAME, type FromWorklet, type ToWorklet } from './protocol';
 import type { Engine, EnginePosition, MeterLevels, RenderOptions } from './types';
@@ -84,7 +84,7 @@ export class WorkletEngine implements Engine {
       this.idle.setPlaying(m.playing);
       const active = {} as Record<TrackId, number>;
       for (let i = 0; i < TRACK_IDS.length; i++) active[TRACK_IDS[i]] = m.a[i] ?? -1;
-      const pos: EnginePosition = { playing: m.playing, mode: m.mode, step: m.step, bar: Math.floor(m.step / 16), active };
+      const pos: EnginePosition = { playing: m.playing, mode: m.mode, step: m.step, bar: Math.floor(m.step / 16), tempo: m.bpm, active };
       for (const cb of this.positionListeners) cb(pos);
     } else if (m.t === 'meter') {
       if (this.idle.report([...m.d, ...m.m])) this.rest();
@@ -100,11 +100,35 @@ export class WorkletEngine implements Engine {
     }
   }
 
+  /** Messages collected by atomically(), or null. */
+  private pending: ToWorklet[] | null = null;
+
   private post(msg: ToWorklet): void {
     if (!this.isRunning || !this.node) return;
-    if (this.resting && WAKES.has(msg.t)) this.wake();
-    if (msg.t === 'play') this.idle.setPlaying(true);
+    if (this.pending) {
+      this.pending.push(msg);
+      return;
+    }
+    const all = msg.t === 'batch' ? msg.ms : [msg];
+    if (this.resting && all.some((m) => WAKES.has(m.t))) this.wake();
+    if (all.some((m) => m.t === 'play')) this.idle.setPlaying(true);
     this.node.port.postMessage(msg);
+  }
+
+  atomically(fn: () => void): void {
+    if (this.pending) {
+      fn();
+      return;
+    }
+    const list: ToWorklet[] = [];
+    this.pending = list;
+    try {
+      fn();
+    } finally {
+      this.pending = null;
+    }
+    if (list.length === 1) this.post(list[0]);
+    else if (list.length > 1) this.post({ t: 'batch', ms: list });
   }
 
   /** Suspend the context: nothing is playing and every tail has died away. */
@@ -139,6 +163,39 @@ export class WorkletEngine implements Engine {
   queueParam(id: ParamId, value: number): void {
     if (!this.isRunning || !isParamId(id)) return;
     this.post({ t: 'pq', i: paramIndex(id), v: +value });
+  }
+
+  latchParam(id: ParamId, value: number): void {
+    if (!this.isRunning || !isParamId(id)) return;
+    this.post({ t: 'pl', i: paramIndex(id), v: +value });
+  }
+
+  releaseLatches(): void {
+    this.post({ t: 'unlatch' });
+  }
+
+  setLive(on: boolean): void {
+    this.post({ t: 'live', on: on === true });
+  }
+
+  setHold(on: boolean): void {
+    this.post({ t: 'hold', on: on === true });
+  }
+
+  setAdvance(on: boolean): void {
+    this.post({ t: 'adv', on: on === true });
+  }
+
+  skipSection(): void {
+    this.post({ t: 'skip' });
+  }
+
+  setTempoMap(points: TempoPoint[]): void {
+    this.post({ t: 'tm', p: Array.from(points ?? [], (p) => ({ t: p.t, bpm: p.bpm })) });
+  }
+
+  latchTempo(bpm: number): void {
+    this.post({ t: 'lt', v: bpm });
   }
 
   setTempo(bpm: number): void {
@@ -270,6 +327,7 @@ function plainArrangement(a: Arrangement): Arrangement {
     length: a.length,
     tracks,
     loop: { enabled: a.loop?.enabled, start: a.loop?.start, end: a.loop?.end },
+    sections: Array.from(a.sections ?? [], (s) => ({ start: s.start, mode: s.mode, name: s.name })),
   };
 }
 
@@ -296,5 +354,6 @@ function plainSong(song: Song): Song {
     selected,
     arrangement: plainArrangement(song.arrangement),
     automation: plainAutomation(song.automation),
+    tempoMap: Array.from(song.tempoMap ?? [], (p) => ({ t: p.t, bpm: p.bpm })),
   };
 }

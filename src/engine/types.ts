@@ -26,6 +26,35 @@
  *    engine needs no separate notion of a base value.
  *    setParam() always just sets the current value; during song playback it therefore overrides
  *    an automated param until that param's next event.
+ *  - LATCHED PARAMS: latchParam() is setParam() that also takes the param away from its
+ *    automation: event playback and chase pass it by, so it stays where it was put. It stays
+ *    latched until releaseLatches() (then its automation takes over again from its next event),
+ *    stop(), the end of the song, a mode change, loadSong(), or (live) playback entering
+ *    another section.
+ *  - LIVE SECTIONS (song mode, setLive(true)): the arrangement's sections decide where playback
+ *    goes at the end of a section. The bars before the first section count as one section that
+ *    plays once. At the end of a section:
+ *      - with no section after it, the section starts over: live playback never runs out;
+ *      - otherwise playback goes on into the next one, so sections added while one plays follow
+ *        it seamlessly;
+ *      - except a 'loop' section while setHold(true): it starts over until setAdvance(true).
+ *    A 'once' section (a build-up, a fill) is never held. skipSection() goes to the next
+ *    section's start at the next bar line instead. Entering another section clears advance and
+ *    skip; hold stays. The loop region is ignored.
+ *    Whenever playback starts a section (again), every knob that has automation inside that
+ *    section glides from its current value onto the automation over GLIDE_STEPS steps, following
+ *    the curve as it moves; switches and menus jump. A latched knob stays latched while its
+ *    section repeats and is released when playback enters another one: it glides onto that
+ *    section's automation if it has any, and otherwise keeps its value until its next event.
+ *    stop() clears advance and skip. setLive(false) ends the glides (the knobs arrive at once).
+ *  - TEMPO: setTempo() sets the song's tempo, which pattern mode plays. In song mode the tempo
+ *    track (setTempoMap, see Song.tempoMap) sets it step by step when it has points; each step
+ *    plays at the tempo of its start. latchTempo() (live) glides to the player's tempo over
+ *    GLIDE_STEPS and holds it like a latched knob: while its section repeats, until
+ *    releaseLatches() or stop(), or until playback enters a section with tempo points of its own.
+ *    Entering a section (live), the tempo glides to wherever it is heading.
+ *  - ATOMIC CHANGES: everything called inside atomically(fn) reaches the audio thread together,
+ *    so playback never sees half of it (for example new patterns without the bars that play them).
  *  - BASS: a step with gate=true plays midi = BASS_BASE_NOTE + note + 12 * oct. If the previous
  *    played step of that track had gate && slide, the note is tied: noteOn(..., slide=true), with
  *    no gate-off in between. A step without slide closes its gate about half a step after it
@@ -50,7 +79,7 @@
  */
 import type { BassId, DeviceId, DrumId, TrackId } from '../model/ids';
 import type { ParamId } from '../model/params';
-import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song } from '../model/types';
+import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
 
 export interface EnginePosition {
   playing: boolean;
@@ -64,6 +93,8 @@ export interface EnginePosition {
   step: number;
   /** Math.floor(step / 16). */
   bar: number;
+  /** The tempo playing (bpm): the song's, or in song mode the tempo track's or the player's. */
+  tempo: number;
   /** Pattern index currently sounding per track; -1 if the track is silent (song mode gap). */
   active: Record<TrackId, number>;
 }
@@ -102,6 +133,24 @@ export interface Engine {
   setParam(id: ParamId, value: number): void;
   /** Set a param at the end of its track's pattern (see QUEUED PARAMS above). */
   queueParam(id: ParamId, value: number): void;
+  /** Set a param and keep its automation off it (see LATCHED PARAMS above). */
+  latchParam(id: ParamId, value: number): void;
+  /** Hand every latched param back to its automation (see LATCHED PARAMS above). */
+  releaseLatches(): void;
+  /** Play the arrangement's sections live (see LIVE SECTIONS above). */
+  setLive(on: boolean): void;
+  /** Live: keep repeating a loop section after the next one has arrived. */
+  setHold(on: boolean): void;
+  /** Live, held: leave the current section at the end of its pass. */
+  setAdvance(on: boolean): void;
+  /** Live: go to the next section at the next bar line. */
+  skipSection(): void;
+  /** The tempo track (see TEMPO above). */
+  setTempoMap(points: TempoPoint[]): void;
+  /** Live: the player's tempo (see TEMPO above). */
+  latchTempo(bpm: number): void;
+  /** Deliver every call made inside `fn` to the audio thread in one piece (see ATOMIC CHANGES). */
+  atomically(fn: () => void): void;
   setTempo(bpm: number): void;
   setShuffle(amount: number): void;
   /** Replace one pattern's contents. */

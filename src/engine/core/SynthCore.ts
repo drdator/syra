@@ -59,7 +59,8 @@ import {
   type TrackId,
 } from '../../model/ids';
 import { PARAMS, PARAM_COUNT, PARAM_IDS, isParamId, paramIndex, type ParamId } from '../../model/params';
-import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song } from '../../model/types';
+import { isRamped } from '../../model/automation';
+import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../../model/types';
 import { Ducker, duckDepthFor } from './Ducker';
 import { InsertSlot } from './InsertSlot';
 import { PositionQueue } from './PositionQueue';
@@ -135,6 +136,10 @@ const GAIN_SMOOTH_SECONDS = 0.003;
  * downbeat with it instead of letting its attack through, and an unmute has it at full level.
  */
 export const QUEUE_LEAD_SECONDS = 5 * GAIN_SMOOTH_SECONDS;
+/** Live: steps a knob takes to glide onto the automation of a section it enters. */
+export const GLIDE_STEPS = 16;
+/** Knobs glide; switches and menus change at once. */
+const RAMPED = Uint8Array.from(PARAM_IDS, (id) => (isRamped(id) ? 1 : 0));
 /** Insert crossfade length. */
 const INSERT_RAMP_SECONDS = 0.005;
 /** Meter reports per second. */
@@ -156,7 +161,15 @@ export class SynthCore {
 
   /** Absolute frame of the next sample to render (frames rendered since construction). */
   now = 0;
+  /** The tempo playing now (the tempo track's, the player's, or a glide between them). */
   tempo = 120;
+  /** The song's tempo: pattern mode, and song mode without a tempo track. */
+  private baseTempo = 120;
+  /** Live: a tempo the player has set, which the tempo track passes by; NaN when none. */
+  private tempoHand = NaN;
+  /** A tempo glide (see GLIDE_STEPS): where it started, and how many steps are done (-1: none). */
+  private tempoGlideFrom = 0;
+  private tempoGlideDone = -1;
   shuffle = 0;
   mode = MODE_PATTERN;
   playing = false;
@@ -197,6 +210,27 @@ export class SynthCore {
   private autoCursor = 0;
   private readonly chaseVal = new Float64Array(PARAM_COUNT);
   private readonly chaseSet = new Uint8Array(PARAM_COUNT);
+  /** Params the player has taken over (latchParam): automation passes them by. */
+  private readonly latched = new Uint8Array(PARAM_COUNT);
+
+  // --- live sections (see Engine.setLive) -------------------------------------------------------
+  private live = false;
+  /** Keep repeating a loop section after the next one has arrived. */
+  private hold = false;
+  /** Hold: leave the current section at the end of its pass. Cleared on entering another section. */
+  private advance = false;
+  /** Go to the next section at the next bar. Cleared on entering another section. */
+  private skip = false;
+  /** Knobs gliding onto their automation after entering a section: from where they were... */
+  private readonly glideOn = new Uint8Array(PARAM_COUNT);
+  private readonly glideFrom = new Float64Array(PARAM_COUNT);
+  /** ...to where their automation has them now (it moves on while they glide)... */
+  private readonly glideTo = new Float64Array(PARAM_COUNT);
+  /** ...over GLIDE_STEPS steps, of which this many are done. */
+  private readonly glideDone = new Uint16Array(PARAM_COUNT);
+  private glideCount = 0;
+  /** Scratch: the params that have automation inside the section being entered. */
+  private readonly inSection = new Uint8Array(PARAM_COUNT);
 
   // --- queued params ---------------------------------------------------------------------------
   /** Values waiting for their track's pattern to start over (qSet marks the params that wait). */
@@ -291,6 +325,8 @@ export class SynthCore {
 
   /** Replace all song state. Keeps transport (playing, position) and mode. */
   loadSong(song: Song): void {
+    this.latched.fill(0);
+    this.stopGlides(false);
     const s = (song ?? {}) as Partial<Song>;
     const patterns = (s.patterns ?? {}) as unknown as Record<string, unknown>;
     for (let t = 0; t < TRACK_COUNT; t++) {
@@ -302,6 +338,7 @@ export class SynthCore {
     for (let t = 0; t < TRACK_COUNT; t++) this.song.setSelected(t, clampInt(sel[trackId(t)], 0, PATTERN_COUNT - 1, 0));
     this.song.setArrangement(s.arrangement);
     this.song.setAutomation(s.automation);
+    this.song.setTempoMap(s.tempoMap);
     this.setTempo(typeof s.tempo === 'number' ? s.tempo : 120);
     this.setShuffle(typeof s.shuffle === 'number' ? s.shuffle : 0);
     this.qSet.fill(0);
@@ -330,6 +367,49 @@ export class SynthCore {
   }
 
   /**
+   * Like setParam, and the param stays where it is put: automation passes it by until
+   * releaseLatches(), stop() or loadSong(). For playing a control by hand over its automation.
+   */
+  latchParam(id: ParamId | number, value: number): void {
+    const i = resolveParam(id);
+    if (i < 0 || typeof value !== 'number') return;
+    this.latched[i] = 1;
+    this.endGlide(i);
+    this.setParam(i, value);
+  }
+
+  /** Hand every latched param back to its automation, from its next point on; the tempo glides back. */
+  releaseLatches(): void {
+    this.latched.fill(0);
+    if (this.tempoHand === this.tempoHand) {
+      this.tempoHand = NaN;
+      if (this.playing) this.startTempoGlide();
+    }
+  }
+
+  /** Live: sections loop or play once (see Engine.setLive). Off: knobs still gliding arrive at once. */
+  setLive(on: boolean): void {
+    this.live = on === true;
+    if (!this.live) {
+      this.advance = false;
+      this.skip = false;
+      this.stopGlides(true);
+    }
+  }
+
+  setHold(on: boolean): void {
+    this.hold = on === true;
+  }
+
+  setAdvance(on: boolean): void {
+    this.advance = on === true;
+  }
+
+  skipSection(): void {
+    this.skip = true;
+  }
+
+  /**
    * Like setParam, but while playing the change waits until the track the param belongs to
    * starts its pattern over or gets another pattern (params of no track wait for the next bar).
    * It is applied QUEUE_LEAD_SECONDS before that step. When stopped it is applied at once, and
@@ -354,9 +434,58 @@ export class SynthCore {
   setTempo(bpm: number): void {
     if (typeof bpm !== 'number' || !Number.isFinite(bpm)) return;
     const t = bpm < MIN_TEMPO ? MIN_TEMPO : bpm > MAX_TEMPO ? MAX_TEMPO : bpm;
+    this.baseTempo = t;
+    // In song mode the tempo track and the player's hand decide, at the next step.
+    if (this.playing && this.mode === MODE_SONG && (this.song.tempoCount > 0 || this.tempoHand === this.tempoHand)) return;
+    this.applyTempo(t);
+  }
+
+  setTempoMap(points: TempoPoint[]): void {
+    this.song.setTempoMap(points);
+  }
+
+  /**
+   * Live: the player sets the tempo. Playing in song mode it glides there over GLIDE_STEPS and
+   * stays, whatever the tempo track says, until released (see LATCHED PARAMS in Engine).
+   */
+  latchTempo(bpm: number): void {
+    if (typeof bpm !== 'number' || !Number.isFinite(bpm)) return;
+    const t = bpm < MIN_TEMPO ? MIN_TEMPO : bpm > MAX_TEMPO ? MAX_TEMPO : bpm;
+    if (!this.playing || this.mode !== MODE_SONG) {
+      this.applyTempo(t);
+      return;
+    }
+    this.tempoHand = t;
+    this.startTempoGlide();
+  }
+
+  private applyTempo(t: number): void {
+    if (t === this.tempo) return;
     this.tempo = t;
     this.clock.setTempo(t, this.now, this.playing);
     this.updateDelayTime();
+  }
+
+  private startTempoGlide(): void {
+    this.tempoGlideFrom = this.tempo;
+    this.tempoGlideDone = 0;
+  }
+
+  /** Song mode, after step `s` fired: the tempo up to the next step. */
+  private stepTempo(s: number): void {
+    const hand = this.tempoHand;
+    const target = hand === hand ? hand : this.song.tempoCount > 0 ? this.song.tempoAt(s, this.baseTempo) : this.baseTempo;
+    if (this.tempoGlideDone < 0) {
+      this.applyTempo(target);
+      return;
+    }
+    const n = ++this.tempoGlideDone;
+    if (n >= GLIDE_STEPS) {
+      this.tempoGlideDone = -1;
+      this.applyTempo(target);
+    } else {
+      this.applyTempo(this.tempoGlideFrom + ((target - this.tempoGlideFrom) * n) / GLIDE_STEPS);
+    }
   }
 
   setShuffle(amount: number): void {
@@ -413,6 +542,7 @@ export class SynthCore {
       this.chase(this.nextSongStep);
     } else {
       this.step = 0;
+      this.applyTempo(this.baseTempo);
     }
   }
 
@@ -807,16 +937,20 @@ export class SynthCore {
     let s: number;
     let posInBar: number;
     if (this.mode === MODE_SONG) {
-      s = this.nextSongStep;
-      if (!this.firstStep && song.loopEnabled && s === song.loopEnd * MAX_STEPS) {
-        s = song.loopStart * MAX_STEPS;
-        this.chase(s);
+      s = this.songTarget(this.nextSongStep);
+      if (!this.firstStep) {
+        if (this.live) {
+          const from = song.sectionOf(this.step >> 4);
+          const to = song.sectionOf(s >> 4);
+          if (s !== this.nextSongStep || to !== from) this.enterSection(s, to !== from);
+        } else if (s !== this.nextSongStep) this.chase(s);
       }
       if (s < 0 || s >= song.arrLength * MAX_STEPS) {
         this.endOfSong();
         return;
       }
       this.applyAutomationUpTo(s);
+      if (this.glideCount > 0) this.stepGlides();
       const bar = s >> 4;
       for (let t = 0; t < TRACK_COUNT; t++) this.active[t] = song.arrAt(t, bar);
       posInBar = s & 15;
@@ -828,6 +962,7 @@ export class SynthCore {
     this.step = s;
     this.lastClockStep = clockStep;
     this.clock.advance();
+    if (this.mode === MODE_SONG) this.stepTempo(s);
     this.nextSongStep = s + 1;
     this.firstStep = false;
 
@@ -942,6 +1077,13 @@ export class SynthCore {
   /** Stop the transport without reporting. */
   private halt(): void {
     this.playing = false;
+    this.latched.fill(0);
+    this.tempoHand = NaN;
+    this.tempoGlideDone = -1;
+    this.applyTempo(this.baseTempo);
+    this.advance = false;
+    this.skip = false;
+    this.stopGlides(false);
     this.closeGates();
     if (this.mode === MODE_PATTERN) for (let t = 0; t < TRACK_COUNT; t++) this.active[t] = this.song.selected[t];
     if (this.qCount > 0) this.runQueued(true);
@@ -977,6 +1119,7 @@ export class SynthCore {
     slot.playing = this.playing;
     slot.mode = this.mode;
     slot.step = this.step;
+    slot.tempo = this.tempo;
     for (let t = 0; t < TRACK_COUNT; t++) slot.active[t] = this.active[t];
   }
 
@@ -991,8 +1134,7 @@ export class SynthCore {
   private nextStepStartsPattern(track: number): boolean {
     const song = this.song;
     if (this.mode === MODE_SONG) {
-      let s = this.nextSongStep;
-      if (!this.firstStep && song.loopEnabled && s === song.loopEnd * MAX_STEPS) s = song.loopStart * MAX_STEPS;
+      const s = this.songTarget(this.nextSongStep);
       // The end of the song ends every pattern (playback stops there).
       if (s < 0 || s >= song.arrLength * MAX_STEPS) return true;
       const pos = s & 15;
@@ -1049,6 +1191,12 @@ export class SynthCore {
 
   /** Set every automated param to its last value at or before `time`; move the cursor past it. */
   private chase(time: number): void {
+    this.chaseValues(time);
+    for (let p = 0; p < PARAM_COUNT; p++) if (this.chaseSet[p]) this.automate(p, this.chaseVal[p]);
+  }
+
+  /** Every automated param's value at `time` into chaseVal/chaseSet; the cursor moves past it. */
+  private chaseValues(time: number): void {
     const song = this.song;
     const n = song.autoCount;
     const T = song.autoT;
@@ -1061,7 +1209,13 @@ export class SynthCore {
       this.chaseSet[P[i]] = 1;
     }
     this.autoCursor = i;
-    for (let p = 0; p < PARAM_COUNT; p++) if (this.chaseSet[p]) this.applyParam(p, this.chaseVal[p]);
+  }
+
+  /** An automation value for `p`: passed by when latched, the glide's destination while gliding. */
+  private automate(p: number, v: number): void {
+    if (this.latched[p]) return;
+    if (this.glideOn[p]) this.glideTo[p] = v;
+    else this.applyParam(p, v);
   }
 
   private applyAutomationUpTo(time: number): void {
@@ -1069,10 +1223,118 @@ export class SynthCore {
     const n = song.autoCount;
     let i = this.autoCursor;
     while (i < n && song.autoT[i] <= time + T_EPS) {
-      this.applyParam(song.autoP[i], song.autoV[i]);
+      this.automate(song.autoP[i], song.autoV[i]);
       i++;
     }
     this.autoCursor = i;
+  }
+
+  // =========================================================================================
+  // Live sections
+  // =========================================================================================
+
+  /**
+   * Song mode: the step playback goes to when `s` is next in line. Normally `s` itself; at the
+   * end of the loop region the loop's start. Live: at the end of the current section its start
+   * again when nothing comes after it, or when it loops and is held; and at a bar line, the next
+   * section's start when a skip waits.
+   */
+  private songTarget(s: number): number {
+    const song = this.song;
+    if (this.firstStep) return s;
+    if (!this.live) return song.loopEnabled && s === song.loopEnd * MAX_STEPS ? song.loopStart * MAX_STEPS : s;
+    const cur = song.sectionOf(this.step >> 4);
+    const end = song.sectionEnd(cur) * MAX_STEPS;
+    const hasNext = end < song.arrLength * MAX_STEPS;
+    if (this.skip && hasNext && s % MAX_STEPS === 0) return end;
+    if (s < end) return s;
+    if (!hasNext) return song.sectionStart(cur) * MAX_STEPS;
+    const stay = song.sectionLoops(cur) && this.hold && !this.advance;
+    return stay ? song.sectionStart(cur) * MAX_STEPS : s;
+  }
+
+  /**
+   * Playback goes to step `target`: the start of the section it is in again (`other` false), or
+   * into another section. The knobs that section's automation moves glide onto it from where they
+   * are; switches and menus change at once. Knobs the player holds stay with the player while the
+   * section repeats, and go back to their automation in another section, if it has any for them.
+   */
+  private enterSection(target: number, other: boolean): void {
+    const song = this.song;
+    if (other) {
+      this.advance = false;
+      this.skip = false;
+    }
+    const sec = song.sectionOf(target >> 4);
+    const a = song.sectionStart(sec) * MAX_STEPS;
+    const b = song.sectionEnd(sec) * MAX_STEPS;
+    // The tempo, like a held knob: the player's stays while the section repeats, and gives way to
+    // a section that has tempo points of its own. Whatever the tempo heads for, it glides there.
+    if (this.tempoHand === this.tempoHand) {
+      if (other && song.tempoPointIn(a, b)) {
+        this.tempoHand = NaN;
+        this.startTempoGlide();
+      }
+    } else this.startTempoGlide();
+    this.inSection.fill(0);
+    for (let i = 0; i < song.autoCount; i++) {
+      const t = song.autoT[i];
+      if (t >= a && t < b) this.inSection[song.autoP[i]] = 1;
+    }
+    this.chaseValues(target);
+    for (let p = 0; p < PARAM_COUNT; p++) {
+      if (!this.chaseSet[p]) continue;
+      if (this.latched[p]) {
+        if (!other) continue;
+        this.latched[p] = 0;
+        if (!this.inSection[p]) continue;
+      }
+      const v = this.chaseVal[p];
+      if (RAMPED[p] && this.params[p] !== v) {
+        if (!this.glideOn[p]) {
+          this.glideOn[p] = 1;
+          this.glideCount++;
+        }
+        this.glideFrom[p] = this.params[p];
+        this.glideTo[p] = v;
+        this.glideDone[p] = 0;
+      } else {
+        this.endGlide(p);
+        this.applyParam(p, v);
+      }
+    }
+  }
+
+  /** One step further along every glide. */
+  private stepGlides(): void {
+    for (let p = 0; p < PARAM_COUNT; p++) {
+      if (!this.glideOn[p]) continue;
+      const n = ++this.glideDone[p];
+      if (n >= GLIDE_STEPS) {
+        this.glideOn[p] = 0;
+        this.glideCount--;
+        this.applyParam(p, this.glideTo[p]);
+      } else {
+        this.applyParam(p, this.glideFrom[p] + ((this.glideTo[p] - this.glideFrom[p]) * n) / GLIDE_STEPS);
+      }
+    }
+  }
+
+  private endGlide(p: number): void {
+    if (!this.glideOn[p]) return;
+    this.glideOn[p] = 0;
+    this.glideCount--;
+  }
+
+  /** End every glide; `arrive`: the knobs jump to where they were heading. */
+  private stopGlides(arrive: boolean): void {
+    if (this.glideCount === 0) return;
+    for (let p = 0; p < PARAM_COUNT; p++) {
+      if (!this.glideOn[p]) continue;
+      this.glideOn[p] = 0;
+      if (arrive) this.applyParam(p, this.glideTo[p]);
+    }
+    this.glideCount = 0;
   }
 
   /** Frame of the next automation event inside the current step, or Infinity. */
@@ -1089,7 +1351,7 @@ export class SynthCore {
     let any = false;
     while (this.intraStepAutomationFrame() <= now) {
       const i = this.autoCursor++;
-      this.applyParam(this.song.autoP[i], this.song.autoV[i]);
+      this.automate(this.song.autoP[i], this.song.autoV[i]);
       any = true;
     }
     return any;

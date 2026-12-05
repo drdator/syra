@@ -13,6 +13,8 @@ import { Stepper } from '../controls/Stepper';
 import { HScrollbar } from '../controls/HScrollbar';
 import { CaretDown, RepeatIcon } from '../icons';
 import { AutomationLane } from './AutomationLane';
+import { LiveStrip } from './LiveStrip';
+import { sectionAt, sectionEnd } from '../../model/live';
 import { laneReveal } from '../laneFocus';
 import { TRACK_HUES, TRACK_LABELS, useStore } from '../ctx';
 import { gridKeyNav } from './gridNav';
@@ -225,6 +227,9 @@ export function Arrangement() {
         {/* Hidden by a class (not left out) while closed: on a phone the arrangement is a page of
             its own, always open, whatever this toggle says. */}
         <div class="arr-controls" classList={{ closed: !open() }}>
+          <Show when={songMode() && state.transport.live}>
+            <LiveStrip />
+          </Show>
           <Stepper
             value={arr().length}
             min={1}
@@ -366,6 +371,27 @@ export function Arrangement() {
                       </button>
                     )}
                   </Index>
+                  <For each={arr().sections}>
+                    {(sec, i) => {
+                      const playing = () => sectionAt(arr(), state.transport.playing ? state.transport.bar : state.transport.startBar);
+                      return (
+                        <div
+                          class="section-band"
+                          classList={{ once: sec.mode === 'once', playing: playing() === i(), played: i() < playing() }}
+                          title={`${sec.name || `Section ${i() + 1}`}: ${sec.mode === 'once' ? 'plays once' : 'loops'}`}
+                          style={{
+                            transform: `translateX(calc(${sec.start} * var(--bar-w)))`,
+                            width: `calc(${sectionEnd(arr(), i()) - sec.start} * var(--bar-w))`,
+                          }}
+                        >
+                          <span>
+                            {sec.mode === 'once' ? '→ ' : '↻ '}
+                            {sec.name}
+                          </span>
+                        </div>
+                      );
+                    }}
+                  </For>
                   <Show when={arr().loop.enabled}>
                     <div
                       class="loop-band"

@@ -12,8 +12,9 @@
  */
 import type { MeterLevels } from '../engine/types';
 import type { BassId, DrumId, TrackId } from '../model/ids';
+import type { Appended, NewSection } from '../model/live';
 import type { ParamId } from '../model/params';
-import type { BassStep, ChordStep, DrumHit, LoopRegion, PlayMode, Song } from '../model/types';
+import type { BassStep, ChordStep, DrumHit, LoopRegion, PlayMode, SectionMode, Song } from '../model/types';
 
 export type AudioStatus = 'off' | 'starting' | 'on' | 'error';
 
@@ -25,6 +26,24 @@ export interface TransportState {
    * automation, and the patterns the user selects are written into the arrangement bar by bar.
    */
   recording: boolean;
+  /**
+   * Live: while playing in song mode (and not recording), a knob that has automation is taken
+   * from it when the user moves it, and stays where it was put until playback stops or Live is
+   * turned off. The song is not changed: it is a performance over the arrangement.
+   */
+  live: boolean;
+  /**
+   * Live sections (Engine.setLive): playback goes on into the next section when one has arrived,
+   * and starts the current one over until then. Hold keeps a loop section repeating anyway,
+   * until Next (advance) lets it go at the end of its pass.
+   */
+  hold: boolean;
+  advance: boolean;
+  /**
+   * The tempo playing (bpm). Equals song.tempo, except in song mode while the tempo track or the
+   * player's live tempo moves it.
+   */
+  tempo: number;
   /** Index of the step that last started (see EnginePosition.step). 0 when never played. */
   step: number;
   /** Math.floor(step / 16). */
@@ -85,6 +104,24 @@ export interface Actions {
   togglePlay(): void;
   setMode(mode: PlayMode): void;
   setRecording(on: boolean): void;
+  setLive(on: boolean): void;
+  setHold(on: boolean): void;
+  /** Hold: leave the current section at the end of its pass. */
+  nextSection(): void;
+  /** Live: go to the next section at the next bar line. */
+  skipSection(): void;
+  /**
+   * Add sections after the end of the song (one undo step), for live playback to stream into;
+   * with `replaceFrom`, in place of that section and every one after it (which have not played).
+   * Throws an Error that says what is wrong; nothing changes then.
+   */
+  appendSections(list: NewSection[], replaceFrom?: number): Appended;
+  /** Take away the sections after the one playing (or from `index` on, if given). */
+  dropPendingSections(index?: number): void;
+  /** Rename a section, or make it loop or play once. */
+  updateSection(index: number, patch: { name?: string; mode?: SectionMode }): void;
+  /** Replace the song with a blank one to grow a live set from, in song mode with Live on. */
+  startLiveSet(name: string, tempo: number): void;
   /** Song mode: set the bar playback starts from; if playing, jump there. */
   locate(bar: number): void;
   setTempo(bpm: number): void;

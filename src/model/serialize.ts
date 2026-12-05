@@ -9,9 +9,12 @@ import { CHORD_COUNT, DEFAULT_CHORD } from './chords';
 import {
   BASS_IDS,
   KIT_VOICES,
+  MAX_SECTIONS,
+  MAX_SECTION_NAME,
   MAX_SONG_BARS,
   MAX_STEPS,
   MAX_TEMPO,
+  MAX_TEMPO_POINTS,
   MIN_TEMPO,
   PATTERN_COUNT,
   STEPS_PER_BAR,
@@ -32,7 +35,9 @@ import {
   type DrumHit,
   type DrumPattern,
   type PcfPattern,
+  type Section,
   type Song,
+  type TempoPoint,
 } from './types';
 import { DEFAULT_SONG_BARS, DEFAULT_TEMPO } from './factory';
 
@@ -162,7 +167,23 @@ function normArrangement(x: unknown): Arrangement {
   const loopIn = o && isObj(o.loop) ? o.loop : {};
   const start = int(loopIn.start, 0, length - 1, 0);
   const end = int(loopIn.end, start + 1, length, length);
-  return { length, tracks, loop: { enabled: bool(loopIn.enabled), start, end } };
+  return { length, tracks, loop: { enabled: bool(loopIn.enabled), start, end }, sections: normSections(o?.sections, length) };
+}
+
+/** Sections inside the song, sorted, one per bar (the first one given wins), at most MAX_SECTIONS. */
+export function normSections(x: unknown, length: number): Section[] {
+  const byStart = new Map<number, Section>();
+  for (const s of arr(x)) {
+    if (!isObj(s) || !Number.isInteger(s.start) || (s.start as number) < 0 || (s.start as number) >= length) continue;
+    const start = s.start as number;
+    if (byStart.has(start)) continue;
+    byStart.set(start, {
+      start,
+      mode: s.mode === 'once' ? 'once' : 'loop',
+      name: typeof s.name === 'string' ? s.name.slice(0, MAX_SECTION_NAME) : '',
+    });
+  }
+  return [...byStart.values()].sort((a, b) => a.start - b.start).slice(0, MAX_SECTIONS);
 }
 
 /**
@@ -240,8 +261,25 @@ export function normalizeSong(input: unknown): Song {
   const arrangement = normArrangement(input.arrangement);
   let automation = normAutomation(input.automation, params, arrangement.length * STEPS_PER_BAR, v1);
   if (heldAutomation) automation = stepsToRamps(automation);
+  const tempoMap = normTempoMap(input.tempoMap, tempo, arrangement.length * STEPS_PER_BAR);
 
-  return { version: SONG_VERSION, name, tempo, shuffle, params, patterns, selected, arrangement, automation };
+  return { version: SONG_VERSION, name, tempo, shuffle, params, patterns, selected, arrangement, automation, tempoMap };
+}
+
+/**
+ * Valid points inside the song, sorted (stably), at most MAX_TEMPO_POINTS; the first one is the
+ * song's tempo at t = 0. A map that would hold only that point says nothing and is left empty.
+ */
+export function normTempoMap(x: unknown, tempo: number, endT: number): TempoPoint[] {
+  const pts: TempoPoint[] = [];
+  for (const p of Array.isArray(x) ? x : []) {
+    if (!isObj(p) || !isNum(p.t) || !isNum(p.bpm) || p.t <= 0 || p.t >= endT) continue;
+    pts.push({ t: p.t, bpm: num(p.bpm, MIN_TEMPO, MAX_TEMPO, tempo) });
+    if (pts.length === MAX_TEMPO_POINTS - 1) break;
+  }
+  if (pts.length === 0) return [];
+  pts.sort((a, b) => a.t - b.t);
+  return [{ t: 0, bpm: tempo }, ...pts];
 }
 
 /**
@@ -306,6 +344,19 @@ export function songProblems(song: unknown): string[] {
     const l = a.loop;
     if (!isObj(l) || typeof l.enabled !== 'boolean' || !Number.isInteger(l.start) || !Number.isInteger(l.end) ||
       l.start < 0 || l.start >= l.end || l.end > a.length) bad('loop');
+    const secs = a.sections;
+    if (!Array.isArray(secs) || secs.length > MAX_SECTIONS) bad('sections');
+    else {
+      let prev = -1;
+      for (const sec of secs) {
+        if (!isObj(sec) || !Number.isInteger(sec.start) || sec.start <= prev || sec.start >= a.length ||
+          (sec.mode !== 'loop' && sec.mode !== 'once') || typeof sec.name !== 'string' || sec.name.length > MAX_SECTION_NAME) {
+          bad('section');
+          break;
+        }
+        prev = sec.start;
+      }
+    }
   }
   if (!Array.isArray(s.automation)) bad('automation');
   else {
@@ -326,6 +377,18 @@ export function songProblems(song: unknown): string[] {
       if (e.t === 0 && isObj(s.params) && e.v !== s.params[e.p]) bad(`anchor value ${e.p}`);
     }
     for (const p of seen) if (anchors.get(p) !== 1) bad(`anchor count ${p}`);
+  }
+  const tm = s.tempoMap;
+  if (!Array.isArray(tm) || tm.length > MAX_TEMPO_POINTS) bad('tempoMap');
+  else {
+    let prev = -Infinity;
+    tm.forEach((p: any, i: number) => {
+      if (!isObj(p) || !isNum(p.t) || !isNum(p.bpm) || p.bpm < MIN_TEMPO || p.bpm > MAX_TEMPO || p.t < prev ||
+        (isObj(a) && p.t >= a.length * STEPS_PER_BAR)) bad('tempo point');
+      if (i === 0 && (p.t !== 0 || p.bpm !== s.tempo)) bad('tempo anchor');
+      if (i > 0 && p.t === 0) bad('tempo anchor');
+      prev = p.t;
+    });
   }
   return out;
 }

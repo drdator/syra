@@ -13,6 +13,8 @@ export interface PositionRecord {
   /** 0 = pattern, 1 = song */
   mode: number;
   step: number;
+  /** The tempo playing, bpm. */
+  tempo: number;
   /** Active pattern per track, TRACK_IDS order, -1 = silent. */
   readonly active: Int16Array;
 }
@@ -30,6 +32,7 @@ export class PositionQueue {
       playing: false,
       mode: 0,
       step: 0,
+      tempo: 120,
       active: new Int16Array(TRACK_IDS.length),
     }));
   }

@@ -70,8 +70,12 @@ interface Compact {
   a?: number[][];
   /** loop [enabled 0/1, start, end] (omitted when off and covering the whole song) */
   lp?: [number, number, number];
+  /** sections [start, loop 1 / once 0, name, ...] (omitted when there are none) */
+  sc?: (number | string)[];
   /** automation: param id -> [t, v, t, v, ...] without the t = 0 anchors */
   au?: Record<string, number[]>;
+  /** tempo track [t, bpm, t, bpm, ...] without the t = 0 anchor (omitted when empty) */
+  tm?: number[];
 }
 
 const TRACK_KEYS: Record<TrackId, 'b1' | 'b2' | 'da' | 'db' | 'pf' | 'ch'> = {
@@ -174,6 +178,7 @@ function toCompact(song: Song): Compact {
   if (TRACK_IDS.some((t) => arr.tracks[t].some((x) => x !== 0))) c.a = a;
   const { enabled, start, end } = arr.loop;
   if (enabled || start !== 0 || end !== arr.length) c.lp = [enabled ? 1 : 0, start, end];
+  if (arr.sections.length) c.sc = arr.sections.flatMap((s) => [s.start, s.mode === 'loop' ? 1 : 0, s.name]);
   const au: Record<string, number[]> = {};
   for (const e of song.automation) {
     if (e.t === 0) {
@@ -184,6 +189,7 @@ function toCompact(song: Song): Compact {
     (au[e.p] ??= []).push(e.t, e.v);
   }
   if (Object.keys(au).length) c.au = au;
+  if (song.tempoMap.length) c.tm = song.tempoMap.slice(1).flatMap((p) => [p.t, p.bpm]);
   return c;
 }
 
@@ -252,7 +258,10 @@ function fromCompact(c: unknown, version: number): unknown {
     tracks[t] = cells;
   });
   const lp = Array.isArray(c.lp) ? c.lp : [0, 0, bars];
-  song.arrangement = { length: bars, tracks, loop: { enabled: lp[0] === 1, start: lp[1], end: lp[2] } };
+  const sc = Array.isArray(c.sc) ? c.sc : [];
+  const sections: unknown[] = [];
+  for (let k = 0; k + 2 < sc.length; k += 3) sections.push({ start: sc[k], mode: sc[k + 1] === 1 ? 'loop' : 'once', name: sc[k + 2] });
+  song.arrangement = { length: bars, tracks, loop: { enabled: lp[0] === 1, start: lp[1], end: lp[2] }, sections };
 
   const automation: unknown[] = [];
   if (isObj(c.au)) {
@@ -264,6 +273,10 @@ function fromCompact(c: unknown, version: number): unknown {
     }
   }
   song.automation = automation;
+  const tm = Array.isArray(c.tm) ? c.tm : [];
+  const tempoMap: unknown[] = [];
+  for (let k = 0; k + 1 < tm.length; k += 2) tempoMap.push({ t: tm[k], bpm: tm[k + 1] });
+  song.tempoMap = tempoMap;
   return song;
 }
 

@@ -21,6 +21,7 @@ import {
   KIT_VOICES,
   MAX_SONG_BARS,
   MAX_STEPS,
+  MAX_SECTION_NAME,
   MAX_TEMPO,
   MIN_TEMPO,
   PATTERN_COUNT,
@@ -34,6 +35,7 @@ import { CHORD_COUNT, chordRoot } from '../model/chords';
 import { clampParam, isParamId, paramSpec, type ParamId } from '../model/params';
 import type {
   AnyPattern,
+  Arrangement,
   AutomationEvent,
   BassPattern,
   BassStep,
@@ -44,7 +46,9 @@ import type {
   LoopRegion,
   PcfPattern,
   PlayMode,
+  SectionMode,
   Song,
+  TempoPoint,
 } from '../model/types';
 import { createEmptySong } from '../model/factory';
 import {
@@ -76,6 +80,8 @@ import {
 import { songFromJson, songToJson } from '../model/serialize';
 import { decodeShare, encodeShare } from '../model/share';
 import { createDemoSong } from '../model/demo';
+import { appendSections, blankLiveSong, dropSections, sectionAt, type Appended, type NewSection } from '../model/live';
+import { clampTempo, rampTempo, truncateTempo } from '../model/tempo';
 import type { AppState, AppStore, Actions, Notice, PatternOp } from './types';
 
 export * from './types';
@@ -146,7 +152,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   const [state, setState] = createStore<AppState>({
     song: initial,
     live: { ...initial.params },
-    transport: { playing: false, mode: 'pattern', recording: false, step: 0, bar: 0, startBar: 0 },
+    transport: { playing: false, mode: 'pattern', recording: false, live: false, hold: false, advance: false, tempo: initial.tempo, step: 0, bar: 0, startBar: 0 },
     audio: 'off',
     audioError: null,
     active: { ...initial.selected },
@@ -249,6 +255,16 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   // --- transport helpers -------------------------------------------------------------------------
   const recordingActive = () =>
     state.transport.playing && state.transport.mode === 'song' && state.transport.recording;
+  const liveActive = () =>
+    state.transport.playing && state.transport.mode === 'song' && state.transport.live && !state.transport.recording;
+
+  /** Automated params the user has taken over in Live (the engine has them latched). */
+  const latched = new Set<ParamId>();
+  function releaseLatches() {
+    if (latched.size === 0) return;
+    latched.clear();
+    engine.releaseLatches();
+  }
 
   /** Last position from the engine and when it arrived (wall clock), for fractional song time. */
   let lastPos: { step: number; wall: number } = { step: 0, wall: 0 };
@@ -271,7 +287,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     const values = chaseAt(rawEvents(), t);
     const holding = recordingActive();
     batch(() => {
-      for (const [p, v] of values) if (!(holding && gestures.has(p)) && state.live[p] !== v) setState('live', p, v);
+      for (const [p, v] of values) if (!(holding && gestures.has(p)) && !latched.has(p) && state.live[p] !== v) setState('live', p, v);
     });
   }
 
@@ -468,7 +484,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     const prevStep = lastPos.step;
     lastPos = { step: pos.step, wall: Date.now() };
     batch(() => {
-      setState('transport', { playing: pos.playing, step: pos.step, bar: pos.bar });
+      setState('transport', { playing: pos.playing, step: pos.step, bar: pos.bar, tempo: pos.playing ? pos.tempo : state.song.tempo });
       if (!pos.playing) {
         showHome();
         for (const t of TRACK_IDS) setState('active', t, state.song.selected[t]);
@@ -480,6 +496,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
           if (v !== undefined) changeParam(id, v, 'changed');
         }
         if (wasPlaying) {
+          latched.clear(); // the engine lets go of them when it stops
+          setState('transport', 'advance', false);
           endPass();
           if (pos.mode === 'song' || state.transport.mode === 'song') restoreLive();
         }
@@ -487,6 +505,11 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       }
       for (const t of TRACK_IDS) setState('active', t, pos.active[t]);
       if (state.transport.mode !== 'song' || pos.mode !== 'song') return;
+      // The engine forgets an advance once playback is in another section.
+      const arr = state.song.arrangement;
+      if (state.transport.advance && sectionAt(arr, pos.bar) !== sectionAt(arr, Math.floor(prevStep / STEPS_PER_BAR))) {
+        setState('transport', 'advance', false);
+      }
 
       // Automation display: chase on start/jump, otherwise apply the events just reached.
       const jumped = !wasPlaying || needChase || pos.step !== prevStep + 1;
@@ -536,6 +559,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         setState('audio', 'on');
         engine.loadSong(snapshot());
         engine.setMode(state.transport.mode);
+        engine.setLive(state.transport.live);
+        engine.setHold(state.transport.hold);
       } catch (err) {
         setState({ audio: 'error', audioError: errorText(err) || 'Audio could not be started.' });
       } finally {
@@ -572,6 +597,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     const wasSong = state.transport.mode === 'song';
     setState('transport', 'mode', mode);
     engine.setMode(mode);
+    latched.clear(); // a mode change stops the engine, which lets go of them
     needChase = true;
     showHome();
     if (wasSong) {
@@ -583,7 +609,118 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   function setRecording(on: boolean) {
     if (state.transport.recording === on) return;
     setState('transport', 'recording', on);
-    if (!on) endPass();
+    if (on) releaseLatches();
+    else endPass();
+  }
+
+  function setLive(on: boolean) {
+    if (state.transport.live === on) return;
+    setState('transport', 'live', on);
+    engine.setLive(on);
+    if (!on) {
+      releaseLatches();
+      setState('transport', 'advance', false);
+    }
+  }
+
+  function setHold(on: boolean) {
+    if (state.transport.hold === on) return;
+    setState('transport', 'hold', on);
+    engine.setHold(on);
+  }
+
+  function nextSection() {
+    if (state.transport.advance) return;
+    setState('transport', 'advance', true);
+    engine.setAdvance(true);
+  }
+
+  function skipSection() {
+    engine.skipSection();
+  }
+
+  /** Write a new arrangement and automation (and patterns) in one undo step and one engine update. */
+  function installArrangement(
+    patterns: Appended['patterns'],
+    arrangement: Arrangement,
+    events: AutomationEvent[],
+    tempoMap: TempoPoint[],
+    params: Appended['params'] = {},
+    tempo = state.song.tempo,
+  ) {
+    checkpoint();
+    closeGroup();
+    const starts = Object.entries(params) as [ParamId, number][];
+    batch(() => {
+      setState('song', 'tempo', tempo);
+      setState('song', 'tempoMap', reconcile(tempoMap));
+      if (!state.transport.playing) setState('transport', 'tempo', tempo);
+      for (const [p, v] of starts) {
+        setState('song', 'params', p, v);
+        setState('live', p, v);
+      }
+      for (const w of patterns) setState('song', 'patterns', w.track, w.index, reconcile(w.pattern) as never);
+      setState('song', 'arrangement', reconcile(arrangement));
+      setState('song', 'automation', reconcile(events));
+      setState('automated', reconcile(automatedRecord(events)));
+      if (state.transport.startBar >= arrangement.length) setState('transport', 'startBar', arrangement.length - 1);
+    });
+    cancel(automationTimer);
+    automationTimer = null;
+    engine.atomically(() => {
+      engine.setTempo(tempo);
+      engine.setTempoMap(clone(tempoMap));
+      for (const [p, v] of starts) engine.setParam(p, v);
+      for (const w of patterns) engine.setPattern(w.track, w.index, clone(w.pattern));
+      engine.setArrangement(clone(arrangement));
+      engine.setAutomation(clone(events));
+    });
+    scheduleSave();
+  }
+
+  /** The section playing (or where Play starts): what live changes must leave alone. */
+  const playingSection = () =>
+    sectionAt(state.song.arrangement, state.transport.playing ? state.transport.bar : state.transport.startBar);
+
+  function appendSectionsAction(list: NewSection[], replaceFrom?: number): Appended {
+    let base = snapshot();
+    if (replaceFrom !== undefined) {
+      if (!Number.isInteger(replaceFrom) || replaceFrom <= playingSection() || replaceFrom >= base.arrangement.sections.length) {
+        throw new Error(`section ${replaceFrom} is not one that is still to come`);
+      }
+      base = { ...base, ...dropSections(base, replaceFrom) };
+    }
+    const r = appendSections(base, list);
+    installArrangement(r.patterns, r.arrangement, r.automation, r.tempoMap, r.params, r.tempo);
+    return r;
+  }
+
+  function dropPendingSections(index?: number) {
+    const arr = state.song.arrangement;
+    const playing = playingSection();
+    const from = index ?? playing + 1;
+    if (from <= playing || from >= arr.sections.length) return;
+    const r = dropSections(snapshot(), from);
+    installArrangement([], r.arrangement, r.automation, r.tempoMap);
+  }
+
+  function updateSection(index: number, patch: { name?: string; mode?: SectionMode }) {
+    const sec = state.song.arrangement.sections[index];
+    if (!sec) return;
+    const name = typeof patch.name === 'string' ? patch.name.slice(0, MAX_SECTION_NAME) : sec.name;
+    const mode = patch.mode === 'loop' || patch.mode === 'once' ? patch.mode : sec.mode;
+    if (name === sec.name && mode === sec.mode) return;
+    checkpoint();
+    closeGroup();
+    setState('song', 'arrangement', 'sections', index, { name, mode });
+    engine.setArrangement(clone(state.song.arrangement));
+    scheduleSave();
+  }
+
+  function startLiveSet(name: string, tempo: number) {
+    replaceSong(blankLiveSong(name, tempo));
+    setMode('song');
+    setLive(true);
   }
 
   function locate(bar: number) {
@@ -597,13 +734,44 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     }
   }
 
+  /**
+   * Live: the player's tempo, which the engine glides to and holds (the song is not changed).
+   * Recording: a ramp to it over a bar from where playback is, written into the tempo track.
+   * Otherwise the song's tempo (and the start of its tempo track).
+   */
   function setTempo(bpm: number) {
     if (!Number.isFinite(bpm)) return;
-    const v = Math.max(MIN_TEMPO, Math.min(MAX_TEMPO, bpm));
+    const v = clampTempo(bpm);
+    if (liveActive()) {
+      setState('transport', 'tempo', v);
+      engine.latchTempo(v);
+      return;
+    }
+    if (recordingActive()) {
+      const from = state.transport.step;
+      const end = state.song.arrangement.length * STEPS_PER_BAR;
+      const to = Math.min(from + STEPS_PER_BAR, end - 0.25);
+      if (to <= from) return;
+      checkpoint('record', true);
+      const map = rampTempo(unwrap(state.song.tempoMap), state.song.tempo, from, to, v);
+      setState('song', 'tempoMap', reconcile(map));
+      engine.setTempoMap(clone(map));
+      scheduleSave();
+      return;
+    }
     if (v === state.song.tempo) return;
     checkpoint('tempo');
-    setState('song', 'tempo', v);
-    engine.setTempo(v);
+    batch(() => {
+      setState('song', 'tempo', v);
+      if (state.song.tempoMap.length) setState('song', 'tempoMap', 0, 'bpm', v);
+      if (!state.transport.playing || state.transport.mode !== 'song') setState('transport', 'tempo', v);
+    });
+    if (state.song.tempoMap.length === 0) engine.setTempo(v);
+    else
+      engine.atomically(() => {
+        engine.setTempo(v);
+        engine.setTempoMap(clone(state.song.tempoMap));
+      });
   }
 
   function setShuffle(amount: number) {
@@ -633,6 +801,12 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   function changeParam(id: ParamId, v: number, tell: 'changed' | 'always' | 'never') {
     if (recordingActive()) {
       recordParam(id, v);
+      return;
+    }
+    if (state.automated[id] && liveActive()) {
+      latched.add(id);
+      if (v !== state.live[id]) setState('live', id, v);
+      engine.latchParam(id, v);
       return;
     }
     const changed = v !== state.song.params[id] || v !== state.live[id];
@@ -1053,12 +1227,18 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     const loopIn = { ...arr.loop };
     if (!loopIn.enabled && loopIn.start === 0 && loopIn.end === arr.length) loopIn.end = len;
     const loop = normLoop(loopIn, len);
+    const sections = arr.sections.filter((s) => s.start < len).map((s) => ({ ...s }));
     batch(() => {
-      setState('song', 'arrangement', reconcile({ length: len, tracks, loop }));
+      setState('song', 'arrangement', reconcile({ length: len, tracks, loop, sections }));
       const events = truncateEvents(rawEvents(), len * STEPS_PER_BAR);
       if (events.length !== state.song.automation.length) {
         setAutomation(events);
         engine.setAutomation(clone(events));
+      }
+      const map = truncateTempo(unwrap(state.song.tempoMap), len * STEPS_PER_BAR);
+      if (map.length !== state.song.tempoMap.length) {
+        setState('song', 'tempoMap', reconcile(map));
+        engine.setTempoMap(clone(map));
       }
       if (state.transport.startBar >= len) setState('transport', 'startBar', len - 1);
     });
@@ -1079,13 +1259,17 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   /** Install a whole song (new / demo / import / share / undo / redo) and push it to the engine. */
   function installSong(song: Song) {
     gestures.clear();
+    latched.clear(); // loadSong makes the engine let go of them
     endPass();
     batch(() => {
       setState('song', reconcile(song));
       setState('live', reconcile({ ...song.params }));
       setState('automated', reconcile(automatedRecord(song.automation)));
       setState('queued', reconcile({})); // loadSong makes the engine drop its waiting changes too
-      if (!state.transport.playing) for (const t of TRACK_IDS) setState('active', t, song.selected[t]);
+      if (!state.transport.playing) {
+        for (const t of TRACK_IDS) setState('active', t, song.selected[t]);
+        setState('transport', 'tempo', song.tempo);
+      }
       if (state.transport.startBar >= song.arrangement.length) setState('transport', 'startBar', song.arrangement.length - 1);
       showHome();
       if (state.transport.playing && state.transport.mode === 'song') chaseLive(state.transport.step);
@@ -1211,6 +1395,14 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     togglePlay: () => (state.transport.playing ? stop() : play()),
     setMode,
     setRecording,
+    setLive,
+    setHold,
+    nextSection,
+    skipSection,
+    appendSections: appendSectionsAction,
+    dropPendingSections,
+    updateSection,
+    startLiveSet,
     locate,
     setTempo,
     setShuffle,

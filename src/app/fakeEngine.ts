@@ -2,7 +2,7 @@
 import type { Engine, EnginePosition, MeterLevels, RenderOptions } from '../engine/types';
 import { TRACK_IDS, type TrackId } from '../model/ids';
 import type { ParamId } from '../model/params';
-import type { PlayMode, Song } from '../model/types';
+import type { PlayMode, Song, TempoPoint } from '../model/types';
 
 export interface Call {
   name: string;
@@ -41,6 +41,20 @@ export class FakeEngine implements Engine {
   loadSong(song: Song) { this.rec('loadSong', [song]); }
   setParam(id: string, v: number) { this.rec('setParam', [id, v]); }
   queueParam(id: string, v: number) { this.rec('queueParam', [id, v]); }
+  latchParam(id: string, v: number) { this.rec('latchParam', [id, v]); }
+  releaseLatches() { this.rec('releaseLatches', []); }
+  setLive(on: boolean) { this.rec('setLive', [on]); }
+  setHold(on: boolean) { this.rec('setHold', [on]); }
+  setAdvance(on: boolean) { this.rec('setAdvance', [on]); }
+  skipSection() { this.rec('skipSection', []); }
+  setTempoMap(points: TempoPoint[]) { this.rec('setTempoMap', [points]); }
+  latchTempo(bpm: number) { this.rec('latchTempo', [bpm]); }
+  /** Calls made inside atomically() are recorded between 'atomically' and 'atomically-end'. */
+  atomically(fn: () => void) {
+    this.rec('atomically', []);
+    fn();
+    this.rec('atomically-end', []);
+  }
   setTempo(v: number) { this.rec('setTempo', [v]); }
   setShuffle(v: number) { this.rec('setShuffle', [v]); }
   setPattern(track: TrackId, index: number, pattern: unknown) { this.rec('setPattern', [track, index, pattern]); }
@@ -80,10 +94,10 @@ export class FakeEngine implements Engine {
     return this.posCbs.size + this.meterCbs.size + this.queuedCbs.size;
   }
 
-  emitPosition(step: number, opts: { playing?: boolean; mode?: PlayMode; active?: Partial<Record<TrackId, number>> } = {}) {
+  emitPosition(step: number, opts: { playing?: boolean; mode?: PlayMode; tempo?: number; active?: Partial<Record<TrackId, number>> } = {}) {
     const active = {} as Record<TrackId, number>;
     for (const t of TRACK_IDS) active[t] = opts.active?.[t] ?? 0;
-    const pos: EnginePosition = { playing: opts.playing ?? true, mode: opts.mode ?? 'pattern', step, bar: Math.floor(step / 16), active };
+    const pos: EnginePosition = { playing: opts.playing ?? true, mode: opts.mode ?? 'pattern', step, bar: Math.floor(step / 16), tempo: opts.tempo ?? 120, active };
     for (const cb of this.posCbs) cb(pos);
   }
   emitMeter(m: MeterLevels) {

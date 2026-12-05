@@ -83,7 +83,9 @@ export function createEmptySong(): Song {
       length: DEFAULT_SONG_BARS,
       tracks: perTrack(() => new Array<number>(DEFAULT_SONG_BARS).fill(0)),
       loop: { enabled: false, start: 0, end: DEFAULT_SONG_BARS },
+      sections: [],
     },
     automation: [],
+    tempoMap: [],
   };
 }

@@ -6,6 +6,12 @@
  *   load    whole song (plain copy, never a store proxy)
  *   p       one param by dense index (paramIndex) -- the hot path, kept tiny
  *   pq      one param that waits for the end of its track's pattern (Engine.queueParam)
+ *   pl      one param taken over by hand: automation passes it by (Engine.latchParam)
+ *   unlatch hand every latched param back to its automation (Engine.releaseLatches)
+ *   live / hold / adv / skip   live sections (Engine.setLive, setHold, setAdvance, skipSection)
+ *   tm      the tempo track (Engine.setTempoMap)
+ *   lt      the player's tempo, live (Engine.latchTempo)
+ *   batch   several of these, handled together between two audio blocks (Engine.atomically)
  *   tempo / shuffle / pat / sel / mode / arr / auto
  *   play    { bar }  (bar only matters in song mode)
  *   stop
@@ -19,7 +25,7 @@
  *   pq      a queued param change was applied (dense index, value)
  *   error   something threw inside the worklet (audio keeps running)
  */
-import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song } from '../model/types';
+import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
 
 export const PROCESSOR_NAME = 'syra-engine';
 
@@ -27,6 +33,15 @@ export type ToWorklet =
   | { t: 'load'; song: Song }
   | { t: 'p'; i: number; v: number }
   | { t: 'pq'; i: number; v: number }
+  | { t: 'pl'; i: number; v: number }
+  | { t: 'unlatch' }
+  | { t: 'live'; on: boolean }
+  | { t: 'hold'; on: boolean }
+  | { t: 'adv'; on: boolean }
+  | { t: 'skip' }
+  | { t: 'tm'; p: TempoPoint[] }
+  | { t: 'lt'; v: number }
+  | { t: 'batch'; ms: ToWorklet[] }
   | { t: 'tempo'; v: number }
   | { t: 'shuffle'; v: number }
   | { t: 'pat'; track: number; index: number; pattern: AnyPattern }
@@ -41,7 +56,7 @@ export type ToWorklet =
   | { t: 'chord'; note: number; type: number; accent: boolean };
 
 export type FromWorklet =
-  | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; a: number[] }
+  | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; bpm: number; a: number[] }
   | { t: 'meter'; d: number[]; m: [number, number] }
   | { t: 'pq'; i: number; v: number }
   | { t: 'error'; message: string };

@@ -84,6 +84,9 @@ describe('WAV rendering', () => {
     const out = renderSongToFloat(s, { mode: 'song', tailSeconds: 1 });
     expect(out.sampleRate).toBe(44100);
     expect(out.left.length).toBe(16 * 16 * 5292 + 44100);
+    // With a tempo track the song lasts as long as its steps at their tempos.
+    s.tempoMap = [{ t: 0, bpm: 125 }, { t: 128, bpm: 125 }, { t: 128, bpm: 250 }];
+    expect(renderSongToFloat(s, { mode: 'song', tailSeconds: 1 }).left.length).toBe(8 * 16 * 5292 + 8 * 16 * 2646 + 44100);
   });
 
   it('is deterministic: two renders are byte-identical, and async equals sync', async () => {

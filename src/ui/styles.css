@@ -385,6 +385,26 @@ button.audio-chip:hover:not(:disabled) {
   animation: syra-blink 1s steps(2, jump-none) infinite;
 }
 
+/* Live: the Rec button's shape, in orange, lit steadily rather than blinking. */
+.rec.live .rec-dot {
+  border-color: var(--key-2);
+}
+
+.rec.live.armed {
+  background: #3a2614;
+  border-color: #6e4419;
+  color: #ffe3c4;
+}
+
+.rec.live.armed .rec-dot {
+  background: var(--key-2);
+  box-shadow: 0 0 9px var(--key-2);
+}
+
+.syra.is-playing .rec.live.armed .rec-dot {
+  animation: none;
+}
+
 .rec.inert {
   color: var(--ink-3);
 }
@@ -2566,6 +2586,205 @@ span.audio-chip {
 /* ------------------------------------------------------------------------------------------
    Narrower screens
    ------------------------------------------------------------------------------------------ */
+
+/* --- Live sections ---------------------------------------------------------------------------- */
+
+/* A section of the song: a band over its bars in the ruler, its name at the start. */
+.section-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 18px;
+  border-left: 2px solid var(--key-2);
+  background: linear-gradient(rgba(255, 152, 56, 0.16), rgba(255, 152, 56, 0.04));
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.section-band.once {
+  border-left-color: var(--key-3);
+  background: linear-gradient(rgba(247, 208, 70, 0.14), rgba(247, 208, 70, 0.03));
+}
+
+.section-band.played {
+  opacity: 0.45;
+}
+
+.section-band.playing {
+  box-shadow: inset 0 -2px 0 var(--key-2);
+}
+
+.section-band span {
+  display: block;
+  padding: 0 4px 0 22px;
+  color: var(--ink);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid rgba(255, 152, 56, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 152, 56, 0.06);
+}
+
+.live-now {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 260px;
+  margin-right: 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-now b {
+  color: var(--key-2);
+  font-weight: 700;
+}
+
+.live-next {
+  color: var(--ink-2);
+}
+
+.live-next.waiting {
+  color: var(--ink-4);
+}
+
+.live-tempo {
+  display: inline-flex;
+  align-items: center;
+}
+
+.live-tempo .tool {
+  min-width: 22px;
+  padding: 0 5px;
+}
+
+.live-bpm {
+  min-width: 28px;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-strip .tgl {
+  --hue: var(--key-2);
+  height: 24px;
+}
+
+.live-strip .tool.armed {
+  color: var(--key-2);
+  box-shadow: inset 0 0 0 1px var(--key-2);
+}
+
+.live-agent {
+  position: relative;
+}
+
+.agent-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 3px;
+  border-radius: 50%;
+  background: var(--ink-4);
+  vertical-align: 1px;
+}
+
+.agent-dot.connected {
+  background: var(--ok);
+  box-shadow: 0 0 6px var(--ok);
+}
+
+.agent-dot.connecting,
+.agent-dot.lost {
+  background: var(--key-3);
+}
+
+.agent-dot.refused {
+  background: var(--rec);
+}
+
+.agent-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 260px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.agent-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.agent-panel input {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--well);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agent-status {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.agent-status[data-agent-status='connected'] {
+  color: var(--ok);
+}
+
+.agent-status[data-agent-status='refused'] {
+  color: var(--rec);
+}
+
+.agent-last {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.agent-last.error {
+  color: var(--key-1);
+}
 
 @media (max-width: 1240px) {
   .rack-grid {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decaySecondsFor } from '../dsp/bass/BassVoice';
-import { MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
+import { MAX_SECTION_NAME, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { PARAM_IDS, defaultParams } from './params';
 import { createEmptySong } from './factory';
 import { SongFormatError, normalizeSong, songFromJson, songProblems, songToJson } from './serialize';
@@ -106,6 +106,31 @@ describe('normalizeSong', () => {
     expect(s.arrangement.loop.end).toBe(40);
     const big = normalizeSong({ version: 1, arrangement: { length: 1e6 } });
     expect(big.arrangement.length).toBe(MAX_SONG_BARS);
+  });
+
+  it('keeps sections inside the song, sorted, one per bar, with a known mode and a short name', () => {
+    const s = normalizeSong({
+      version: 1,
+      arrangement: {
+        length: 12,
+        sections: [
+          { start: 8, mode: 'once', name: 'Build-up' },
+          { start: 0, mode: 'loop', name: 'Groove' },
+          { start: 8, mode: 'loop', name: 'second at bar 8' },
+          { start: 12, mode: 'loop', name: 'past the end' },
+          { start: 2.5, mode: 'loop', name: 'not a bar' },
+          { start: 4, mode: 'sideways', name: 'x'.repeat(200) },
+          'junk',
+        ],
+      },
+    });
+    expect(s.arrangement.sections).toEqual([
+      { start: 0, mode: 'loop', name: 'Groove' },
+      { start: 4, mode: 'loop', name: 'x'.repeat(MAX_SECTION_NAME) },
+      { start: 8, mode: 'once', name: 'Build-up' },
+    ]);
+    expect(normalizeSong({ version: 1 }).arrangement.sections).toEqual([]);
+    expect(songProblems({ ...s, arrangement: { ...s.arrangement, sections: [...s.arrangement.sections].reverse() } })).toContain('section');
   });
 
   it('property: random mutations never yield an invalid song', () => {
