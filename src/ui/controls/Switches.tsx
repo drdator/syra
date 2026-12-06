@@ -3,6 +3,7 @@ import { paramSpec, type ParamId } from '../../model/params';
 import { useStore } from '../ctx';
 import { formatParam, paramName } from '../format';
 import { followParam } from '../laneFocus';
+import { MidiTag } from '../midi';
 import { openParamMenu } from './paramMenu';
 
 /**
@@ -93,6 +94,7 @@ export function ParamToggle(props: {
       <Show when={state.automated[props.id]}>
         <span class="auto-mark" aria-hidden="true" />
       </Show>
+      <MidiTag target={props.id} />
     </button>
   );
 
@@ -139,6 +141,7 @@ export function ParamSelect(props: { id: ParamId; label?: string; optionLabels?:
       <Show when={state.automated[props.id]}>
         <span class="auto-mark" aria-hidden="true" />
       </Show>
+      <MidiTag target={props.id} />
     </label>
   );
 }

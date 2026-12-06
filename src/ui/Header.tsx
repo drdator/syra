@@ -5,6 +5,7 @@ import { NumberScrub } from './controls/Stepper';
 import { useStore } from './ctx';
 import { copyText, safeFileName, saveFile } from './format';
 import { FolderIcon, PlayIcon, QuestionIcon, RedoIcon, Speaker, StopIcon, UndoIcon } from './icons';
+import { MidiButton, MidiTag, useMidi } from './midi';
 
 const PADS = Array.from({ length: STEPS_PER_BAR }, (_, i) => i);
 
@@ -58,12 +59,14 @@ function Transport() {
         class="play"
         classList={{ playing: t().playing }}
         data-action="toggle-play"
+        data-midi="@play"
         aria-pressed={t().playing}
         title={t().playing ? 'Stop (Space)' : 'Play (Space)'}
         onClick={() => actions.togglePlay()}
       >
         {t().playing ? <StopIcon class="play-icon" /> : <PlayIcon class="play-icon" />}
         <span class="bar-label">{t().playing ? 'Stop' : 'Play'}</span>
+        <MidiTag target="@play" />
       </button>
       <div class="mode-switch" role="radiogroup" aria-label="Play mode">
         <button
@@ -72,10 +75,12 @@ function Transport() {
           aria-checked={!songMode()}
           classList={{ on: !songMode() }}
           data-action="mode-pattern"
+          data-midi="@pattern-mode"
           title="Pattern mode: every track loops its selected pattern; new picks start at the next bar"
           onClick={() => actions.setMode('pattern')}
         >
           Pattern
+          <MidiTag target="@pattern-mode" />
         </button>
         <button
           type="button"
@@ -83,10 +88,12 @@ function Transport() {
           aria-checked={songMode()}
           classList={{ on: songMode() }}
           data-action="mode-song"
+          data-midi="@song-mode"
           title="Song mode: play the arrangement bar by bar, with recorded automation"
           onClick={() => actions.setMode('song')}
         >
           Song
+          <MidiTag target="@song-mode" />
         </button>
       </div>
       <button
@@ -94,6 +101,7 @@ function Transport() {
         class="rec"
         classList={{ armed: t().recording, inert: !songMode() }}
         data-action="record"
+        data-midi="@record"
         aria-pressed={t().recording}
         title={
           songMode()
@@ -104,12 +112,14 @@ function Transport() {
       >
         <span class="rec-dot" aria-hidden="true" />
         Rec
+        <MidiTag target="@record" />
       </button>
       <button
         type="button"
         class="rec live"
         classList={{ armed: t().live, inert: !songMode() }}
         data-action="live"
+        data-midi="@live"
         aria-pressed={t().live}
         title={
           songMode()
@@ -120,6 +130,7 @@ function Transport() {
       >
         <span class="rec-dot" aria-hidden="true" />
         Live
+        <MidiTag target="@live" />
       </button>
     </div>
   );
@@ -222,6 +233,8 @@ function DocMenu() {
   let root!: HTMLDivElement;
   let items!: HTMLDivElement;
   let fileInput!: HTMLInputElement;
+  let midiInput!: HTMLInputElement;
+  const midi = useMidi();
   keepOnScreen(() => items, open);
 
   onMount(() => {
@@ -273,6 +286,19 @@ function DocMenu() {
     if (!file) return;
     const text = await file.text();
     if (actions.importSongText(text)) actions.notify('info', `Loaded ${file.name}.`);
+  };
+
+  const saveMidi = () => {
+    if (midi) void saveFile(new Blob([midi.exportText()], { type: 'application/json' }), 'syra-midi-mappings.json');
+  };
+  const onMidiFile = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || !midi) return;
+    const count = midi.importText(await file.text());
+    if (count === null) actions.notify('error', `${file.name} is not a file of MIDI mappings.`);
+    else actions.notify('info', `Loaded ${count} MIDI mapping${count === 1 ? '' : 's'} from ${file.name}.`);
   };
 
   const exporting = () => state.exportProgress !== null;
@@ -329,8 +355,38 @@ function DocMenu() {
           Export WAV
           <small>{state.transport.mode === 'song' ? 'whole song' : '4 bars of patterns'}</small>
         </button>
-        <p class="doc-note">Undo covers New and Load. Your song is also kept in this browser.</p>
+        <Show when={midi?.state.supported ? midi : undefined}>
+          {(m) => (
+            <>
+              <hr />
+              <button
+                type="button"
+                role="menuitem"
+                data-action="save-midi"
+                disabled={m().state.maps.length === 0}
+                title="Save the MIDI mappings to a file, for another browser or another controller"
+                onClick={run(saveMidi)}
+              >
+                Save MIDI mappings
+                <small>{m().state.maps.length === 0 ? 'none yet' : `${m().state.maps.length} mapped`}</small>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-action="load-midi"
+                title="Replace the MIDI mappings with those of a file"
+                onClick={run(() => midiInput.click())}
+              >
+                Load MIDI mappings…
+              </button>
+            </>
+          )}
+        </Show>
+        <p class="doc-note">
+          Undo covers New and Open{midi?.state.supported ? ', not the MIDI mappings' : ''}. Your song is also kept in this browser.
+        </p>
       </div>
+      <input ref={midiInput} type="file" accept=".json,application/json" class="visually-hidden" data-input="midi-file" tabIndex={-1} aria-hidden="true" onChange={onMidiFile} />
       <input ref={fileInput} type="file" accept=".json,.syra.json,application/json" class="visually-hidden" tabIndex={-1} aria-hidden="true" onChange={onFile} />
     </div>
   );
@@ -384,6 +440,7 @@ const HELP: { head: string; body: string }[] = [
   { head: 'Arrangement', body: 'Click a bar, then a pattern above to put it there. Drag across bars (and tracks) to select a block, or Shift-click to add bars; a pattern or key then changes them all. Option-drag from a bar repeats its pattern along the track.' },
   { head: 'Song', body: 'Switch to Song to play the arrangement bar by bar. With Rec on, knob moves and pattern picks are recorded while the song plays. With Live on, a knob you move stays where you put it, over its automation, until you stop; the song is not changed.' },
   { head: 'Automation lane', body: 'Under the arrangement: it shows the knob, switch or menu you last touched (or pick one in its menu). Knobs glide from point to point; switches and menus jump. Click on the line to add a point and drag it; drag from empty space to select points, then drag them together or press Delete. Option-drag draws freehand. Shift places points between steps. Double-click a point to delete it. The first point is where the song starts.' },
+  { head: 'MIDI', body: 'On a computer, in a browser with Web MIDI (Chrome, Edge, Firefox): click MIDI, click a knob, fader, switch, menu, pattern button or transport button, then turn a knob or press a key or pad on your controller. That control is now mapped to it, and shows what it is mapped to. Map as many as you like, then click Done. A controller button flips a switch each time it is pressed; if yours latches (it sends on and off by itself), open Mappings and set that one to Follows. Select a control and press Delete to remove its mapping. The mappings are kept in this browser, for every song; under File you can save them to a file and load them again, for another browser or a second controller.' },
   { head: 'Keys', body: 'Space plays and stops. Ctrl or Cmd + Z undoes, with Shift it redoes.' },
 ];
 
@@ -451,6 +508,7 @@ export function Header() {
             <RedoIcon />
           </button>
         </div>
+        <MidiButton />
         <DocMenu />
         <HelpButton />
         <AudioChip />

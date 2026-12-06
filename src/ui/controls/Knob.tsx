@@ -1,5 +1,6 @@
 import { For, Show } from 'solid-js';
 import type { ParamId } from '../../model/params';
+import { MidiTag } from '../midi';
 import { createParamControl } from './paramControl';
 
 export type KnobSize = 'sm' | 'md' | 'lg';
@@ -110,6 +111,7 @@ export function Knob(props: { id: ParamId; size?: KnobSize; label?: string }) {
       <span class="knob-label" classList={{ 'is-value': showValue() }}>
         {showValue() ? text() : (props.label ?? names.label(props.id))}
       </span>
+      <MidiTag target={props.id} />
     </div>
   );
 }

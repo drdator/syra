@@ -49,6 +49,10 @@ const cornerMarks = (inset: number) =>
     .flatMap((x, right) => [40, 152].flatMap((y, bottom) => [across(x, bottom ? y + 40 - inset : y + inset), down(right ? x + 40 - inset : x + inset, y)]))
     .join('');
 
+/* Not Phosphor's either: a MIDI socket, a ring with its five pins. */
+const MIDI_SOCKET =
+  'M128,20A108,108,0,1,0,236,128,108.12,108.12,0,0,0,128,20Zm0,192a84,84,0,1,1,84-84A84.09,84.09,0,0,1,128,212ZM68,128a12,12,0,1,0,24,0a12,12,0,1,0-24,0ZM82,94a12,12,0,1,0,24,0a12,12,0,1,0-24,0ZM116,80a12,12,0,1,0,24,0a12,12,0,1,0-24,0ZM150,94a12,12,0,1,0,24,0a12,12,0,1,0-24,0ZM164,128a12,12,0,1,0,24,0a12,12,0,1,0-24,0Z';
+
 /** A Phosphor icon, sized by font-size (1em), in the current text colour. */
 function Icon(props: { d: string; class?: string }) {
   return (
@@ -83,3 +87,4 @@ export const QuestionIcon = icon(PATHS.question);
 export const StopIcon = icon(PATHS.stop);
 export const ExpandIcon = icon(cornerMarks(0));
 export const CollapseIcon = icon(cornerMarks(40));
+export const MidiIcon = icon(MIDI_SOCKET);
