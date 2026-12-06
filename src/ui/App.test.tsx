@@ -676,7 +676,27 @@ describe('actions', () => {
     key(cell, 'Delete');
     expect(spies.setArrangementCell).toHaveBeenLastCalledWith('bass2', 3, -1);
     $('[data-locate="5"]').click();
-    expect(spies.locate).toHaveBeenLastCalledWith(5);
+    expect(spies.locate).toHaveBeenLastCalledWith(5, false);
+    expect($('[data-locate="5"]').classList.contains('start')).toBe(true);
+    expect($('[data-locate="5"]').classList.contains('queued')).toBe(false); // stopped: nothing to wait for
+  });
+
+  it('arrangement: while the song plays a click on a bar number waits for the bar to end, a Shift-click does not', () => {
+    store.setState('transport', { mode: 'song', playing: true });
+    const bar = $('[data-locate="6"]');
+    expect(bar.title).toContain('Go to bar 7 when this bar ends');
+    bar.click();
+    expect(spies.locate).toHaveBeenLastCalledWith(6, false);
+    expect(bar.classList.contains('queued')).toBe(true);
+    expect(bar.title).toContain('Playback goes to bar 7 when this bar ends');
+    // Another bar takes the wait over.
+    $('[data-locate="2"]').click();
+    expect(bar.classList.contains('queued')).toBe(false);
+    expect($('[data-locate="2"]').classList.contains('queued')).toBe(true);
+    // With Shift, at once.
+    bar.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    expect(spies.locate).toHaveBeenLastCalledWith(6, true);
+    expect($$('.ruler-bar.queued').length).toBe(0);
   });
 
   it('arrangement: Option-dragging from a bar repeats it along the track', () => {
@@ -900,67 +920,47 @@ describe('knob', () => {
     expect(knob.querySelector('.auto-mark')).toBeNull();
   });
 
-  it('on a phone or tablet a tap on Mute or Solo waits for the end of the pattern; other switches do not', () => {
-    const matchMedia = vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' }));
-    vi.stubGlobal('matchMedia', matchMedia);
-    try {
-      store.setState('transport', 'playing', true);
-      const mute = $('[data-param="drumB.mute"]');
-      mute.click();
-      expect(spies.queueParam).toHaveBeenLastCalledWith('drumB.mute', 1);
-      expect(spies.setParam).not.toHaveBeenCalled();
-      expect(mute.classList.contains('queued')).toBe(true);
-      expect(mute.getAttribute('aria-checked')).toBe('false'); // not switched yet
-      expect(mute.title).toContain('While playing it switches when the pattern ends');
-      expect(mute.title).not.toContain('Shift');
-      mute.click(); // again: take it back
-      expect(spies.queueParam).toHaveBeenLastCalledWith('drumB.mute', 0);
-      expect(mute.classList.contains('queued')).toBe(false);
-      $('[data-param="bass1.solo"]').click();
-      expect(spies.queueParam).toHaveBeenLastCalledWith('bass1.solo', 1);
-      expect($('[data-param="bass1.solo"]').classList.contains('queued')).toBe(true);
-
-      // Dist has no such wait.
-      spies.queueParam.mockClear();
-      $('[data-param="bass2.dist"]').click();
-      expect(spies.queueParam).not.toHaveBeenCalled();
-      expect(spies.setParam).toHaveBeenLastCalledWith('bass2.dist', 1);
-
-      // Stopped, there is no pattern to wait for: the switch is thrown at once.
-      store.setState('transport', 'playing', false);
-      const solo = $('[data-param="chord.solo"]');
-      solo.click();
-      expect(solo.getAttribute('aria-checked')).toBe('true');
-      expect(solo.classList.contains('queued')).toBe(false);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('Shift-click on Mute or Solo queues the change for the end of the pattern', () => {
+  it('while playing, a click on Mute or Solo waits for the end of the pattern; a Shift-click switches at once', () => {
     const shiftClick = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
     store.setState('transport', 'playing', true);
     const mute = $('[data-param="drumB.mute"]');
-    shiftClick(mute);
+    mute.click();
     expect(spies.queueParam).toHaveBeenLastCalledWith('drumB.mute', 1);
     expect(spies.setParam).not.toHaveBeenCalled();
     expect(mute.classList.contains('queued')).toBe(true);
     expect(mute.getAttribute('aria-checked')).toBe('false'); // not switched yet
     expect(mute.title).toContain('turns on when the pattern ends');
-    shiftClick(mute); // again: take it back
+    expect(mute.title).toContain('Shift-click to switch at once');
+    mute.click(); // again: take it back
     expect(spies.queueParam).toHaveBeenLastCalledWith('drumB.mute', 0);
     expect(mute.classList.contains('queued')).toBe(false);
 
-    shiftClick($('[data-param="bass1.solo"]'));
+    // With Shift it does not wait, and a wait that was on ends.
+    const solo = $('[data-param="bass1.solo"]');
+    solo.click();
     expect(spies.queueParam).toHaveBeenLastCalledWith('bass1.solo', 1);
-    $('[data-param="bass1.solo"]').click(); // a plain click switches now and ends the wait
+    expect(solo.classList.contains('queued')).toBe(true);
+    shiftClick(solo);
     expect(spies.setParam).toHaveBeenLastCalledWith('bass1.solo', 1);
-    expect($('[data-param="bass1.solo"]').classList.contains('queued')).toBe(false);
-
+    expect(solo.classList.contains('queued')).toBe(false);
+    expect(solo.getAttribute('aria-checked')).toBe('true');
     spies.queueParam.mockClear();
-    shiftClick($('[data-param="bass2.dist"]')); // other switches do not queue
+    shiftClick(mute);
+    expect(spies.queueParam).not.toHaveBeenCalled();
+    expect(spies.setParam).toHaveBeenLastCalledWith('drumB.mute', 1);
+
+    // Dist has no such wait.
+    $('[data-param="bass2.dist"]').click();
     expect(spies.queueParam).not.toHaveBeenCalled();
     expect(spies.setParam).toHaveBeenLastCalledWith('bass2.dist', 1);
+
+    // Stopped, there is no pattern to wait for: the switch is thrown at once.
+    store.setState('transport', 'playing', false);
+    const other = $('[data-param="chord.solo"]');
+    other.click();
+    expect(spies.queueParam).not.toHaveBeenCalled();
+    expect(other.getAttribute('aria-checked')).toBe('true');
+    expect(other.classList.contains('queued')).toBe(false);
   });
 
   it('Option-click on Solo or Mute works all instruments at once, as in Logic Pro', () => {
@@ -988,9 +988,12 @@ describe('knob', () => {
     altClick($('[data-param="drumB.mute"]'));
     expect(lit('mute')).toEqual([]);
 
-    // With Shift as well, the changes wait for the end of the pattern.
+    // While playing, the changes wait for the end of the pattern (and not with Shift as well).
     store.setState('transport', 'playing', true);
-    altClick($('[data-param="chord.solo"]'), true);
+    altClick($('[data-param="drumA.mute"]'), true);
+    expect(spies.exclusiveSwitch).toHaveBeenLastCalledWith('drumA.mute', false);
+    expect(lit('mute')).toEqual(['drumA.mute']);
+    altClick($('[data-param="chord.solo"]'));
     expect(spies.exclusiveSwitch).toHaveBeenLastCalledWith('chord.solo', true);
     expect($('[data-param="chord.solo"]').classList.contains('queued')).toBe(true);
     expect($('[data-param="bass2.solo"]').classList.contains('queued')).toBe(true);

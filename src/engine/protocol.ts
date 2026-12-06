@@ -9,6 +9,7 @@
  *   pl      one param taken over by hand: automation passes it by (Engine.latchParam)
  *   unlatch hand every latched param back to its automation (Engine.releaseLatches)
  *   live / hold / adv / skip   live sections (Engine.setLive, setHold, setAdvance, skipSection)
+ *   loc     { bar }  go to a bar at the next bar line (Engine.locate)
  *   tm      the tempo track (Engine.setTempoMap)
  *   lt      the player's tempo, live (Engine.latchTempo)
  *   batch   several of these, handled together between two audio blocks (Engine.atomically)
@@ -45,6 +46,7 @@ export type ToWorklet =
   | { t: 'hold'; on: boolean }
   | { t: 'adv'; on: boolean }
   | { t: 'skip' }
+  | { t: 'loc'; bar: number }
   | { t: 'tm'; p: TempoPoint[] }
   | { t: 'lt'; v: number }
   | { t: 'batch'; ms: ToWorklet[] }

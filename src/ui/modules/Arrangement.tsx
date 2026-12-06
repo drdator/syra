@@ -371,11 +371,18 @@ export function Arrangement() {
                         class="ruler-bar"
                         classList={{
                           start: state.transport.startBar === bar,
+                          queued: state.transport.jumpBar === bar,
                           inloop: arr().loop.enabled && bar >= arr().loop.start && bar < arr().loop.end,
                         }}
                         data-locate={bar}
-                        title={`Start playback from bar ${bar + 1}`}
-                        onClick={() => actions.locate(bar)}
+                        title={
+                          state.transport.jumpBar === bar
+                            ? `Playback goes to bar ${bar + 1} when this bar ends\nShift-click to go there at once`
+                            : state.transport.playing && state.transport.mode === 'song'
+                              ? `Go to bar ${bar + 1} when this bar ends\nShift-click to go there at once`
+                              : `Start playback from bar ${bar + 1}`
+                        }
+                        onClick={(e) => actions.locate(bar, e.shiftKey)}
                       >
                         {bar + 1}
                       </button>

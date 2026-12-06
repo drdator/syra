@@ -156,7 +156,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   const [state, setState] = createStore<AppState>({
     song: initial,
     live: { ...initial.params },
-    transport: { playing: false, mode: 'pattern', recording: false, live: false, hold: false, advance: false, tempo: initial.tempo, step: 0, bar: 0, startBar: 0 },
+    transport: { playing: false, mode: 'pattern', recording: false, live: false, hold: false, advance: false, tempo: initial.tempo, step: 0, bar: 0, startBar: 0, jumpBar: null },
     audio: 'off',
     audioError: null,
     active: { ...initial.selected },
@@ -521,6 +521,11 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     lastPos = { step: pos.step, wall: Date.now() };
     batch(() => {
       setState('transport', { playing: pos.playing, step: pos.step, bar: pos.bar, tempo: pos.playing ? pos.tempo : state.song.tempo });
+      // A waiting jump is over once playback is at the top of its bar, or has stopped.
+      const jump = state.transport.jumpBar;
+      if (jump !== null && (!pos.playing || (pos.bar === jump && pos.step % STEPS_PER_BAR === 0))) {
+        setState('transport', 'jumpBar', null);
+      }
       if (!pos.playing) {
         showHome();
         for (const t of TRACK_IDS) setState('active', t, state.song.selected[t]);
@@ -626,6 +631,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   function play() {
     withAudio(() => {
       needChase = true;
+      setState('transport', 'jumpBar', null); // starting over drops a jump that waits
       if (state.transport.mode === 'song') engine.play(state.transport.startBar);
       else engine.play();
     });
@@ -639,7 +645,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     if (mode !== 'pattern' && mode !== 'song') return;
     if (state.transport.mode === mode) return;
     const wasSong = state.transport.mode === 'song';
-    setState('transport', 'mode', mode);
+    setState('transport', { mode, jumpBar: null });
     engine.setMode(mode);
     latched.clear(); // a mode change stops the engine, which lets go of them
     needChase = true;
@@ -708,7 +714,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       setState('song', 'arrangement', reconcile(arrangement));
       setState('song', 'automation', reconcile(events));
       setState('automated', reconcile(automatedRecord(events)));
-      if (state.transport.startBar >= arrangement.length) setState('transport', 'startBar', arrangement.length - 1);
+      keepBarsInside(arrangement.length);
     });
     cancel(automationTimer);
     automationTimer = null;
@@ -768,15 +774,27 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     setLive(true);
   }
 
-  function locate(bar: number) {
+  function locate(bar: number, now = false) {
     if (!Number.isFinite(bar)) return;
     const b = Math.max(0, Math.min(state.song.arrangement.length - 1, Math.round(bar)));
     setState('transport', 'startBar', b);
     showHome();
-    if (state.transport.playing && state.transport.mode === 'song') {
+    if (!state.transport.playing || state.transport.mode !== 'song') return;
+    if (now === true) {
+      setState('transport', 'jumpBar', null);
       needChase = true;
       engine.play(b);
+    } else {
+      // In time: the engine goes there when the bar that plays ends.
+      setState('transport', 'jumpBar', b);
+      engine.locate(b);
     }
+  }
+
+  /** The bars that mark where playback starts and where it goes next stay inside a song of `length` bars. */
+  function keepBarsInside(length: number) {
+    if (state.transport.startBar >= length) setState('transport', 'startBar', length - 1);
+    if (state.transport.jumpBar !== null && state.transport.jumpBar >= length) setState('transport', 'jumpBar', length - 1);
   }
 
   /**
@@ -1331,7 +1349,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         setState('song', 'tempoMap', reconcile(map));
         engine.setTempoMap(clone(map));
       }
-      if (state.transport.startBar >= len) setState('transport', 'startBar', len - 1);
+      keepBarsInside(len);
     });
     engine.setArrangement(clone(state.song.arrangement));
   }
@@ -1362,7 +1380,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         for (const t of TRACK_IDS) setState('active', t, song.selected[t]);
         setState('transport', 'tempo', song.tempo);
       }
-      if (state.transport.startBar >= song.arrangement.length) setState('transport', 'startBar', song.arrangement.length - 1);
+      keepBarsInside(song.arrangement.length);
       showHome();
       if (state.transport.playing && state.transport.mode === 'song') chaseLive(state.transport.step);
     });

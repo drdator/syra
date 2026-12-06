@@ -95,6 +95,56 @@ describe('the WebAssembly engine', () => {
     expect(reports.some((m) => m.t === 'error')).toBe(false);
   });
 
+  it('goes to another bar at the next bar line when asked to locate', () => {
+    const song = DEMO_SONGS[0].create();
+    song.arrangement.length = 8;
+    song.arrangement.loop = { enabled: true, start: 0, end: 2 };
+    song.params['bass1.cutoff'] = 0.2;
+    song.automation = [
+      { t: 0, p: 'bass1.cutoff', v: 0.2 },
+      { t: 80, p: 'bass1.cutoff', v: 0.7 },
+    ];
+    const core = new LiveCore(44100);
+    core.send({ t: 'load', song });
+    core.send({ t: 'mode', mode: 'song' });
+    // Stopped, there is nothing to go to: it is not kept for later.
+    core.send({ t: 'loc', bar: 3 });
+    core.send({ t: 'play', bar: 0 });
+    const L = new Float32Array(128);
+    const R = new Float32Array(128);
+    const steps = (): number[] => core.take().flatMap((m) => (m.t === 'pos' && m.playing ? [m.step] : []));
+    const run = (until: (seen: number[]) => boolean): number[] => {
+      const seen: number[] = [];
+      for (let b = 0; b < 4000 && !until(seen); b++) {
+        core.process(L, R);
+        seen.push(...steps());
+      }
+      return seen;
+    };
+    // In the middle of bar 1: go to bar 5. The bar plays to its end first, and the loop (which
+    // ends there) does not take playback back to the start.
+    const first = run((seen) => seen.includes(5));
+    expect(first).toEqual([0, 1, 2, 3, 4, 5]);
+    core.send({ t: 'loc', bar: 6 });
+    core.send({ t: 'loc', bar: 5 }); // the later one counts
+    const second = run((seen) => seen.includes(83));
+    expect(second).toEqual([...Array.from({ length: 10 }, (_, i) => 6 + i), 80, 81, 82, 83]);
+    // Only once: after bar 5 comes bar 6. Back to an earlier bar works the same way.
+    core.send({ t: 'loc', bar: 1 });
+    const third = run((seen) => seen.includes(18));
+    expect(third).toEqual([...Array.from({ length: 12 }, (_, i) => 84 + i), 16, 17, 18]);
+    // Inside the loop again, the loop is back in charge.
+    const fourth = run((seen) => seen.includes(1));
+    expect(fourth).toEqual([...Array.from({ length: 13 }, (_, i) => 19 + i), 0, 1]);
+    // Starting over drops one that waits.
+    core.send({ t: 'loc', bar: 7 });
+    core.send({ t: 'play', bar: 0 });
+    const fifth = run((seen) => seen.includes(17));
+    expect(fifth.slice(-3)).toEqual([15, 16, 17]);
+    expect(core.take().some((m) => m.t === 'error')).toBe(false);
+    core.dispose();
+  });
+
   it('plays sections live, with a tempo track and the analog chords', () => {
     const song = DEMO_SONGS[0].create();
     song.arrangement.length = 4;

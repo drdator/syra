@@ -94,6 +94,11 @@ pub fn handle(core: &mut SynthCore, m: &Value) {
         "hold" => core.set_hold(is_true(m.get("on"))),
         "adv" => core.set_advance(is_true(m.get("on"))),
         "skip" => core.skip_section(),
+        "loc" => {
+            if let Some(bar) = num(m.get("bar")) {
+                core.locate(bar);
+            }
+        }
         "tm" => core.set_tempo_map(m.get("p")),
         "lt" => {
             if let Some(v) = num(m.get("v")) {

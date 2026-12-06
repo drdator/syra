@@ -4,7 +4,6 @@ import { useStore } from '../ctx';
 import { formatParam, paramName } from '../format';
 import { followParam } from '../laneFocus';
 import { MidiTag } from '../midi';
-import { touchDevice } from '../touchDevice';
 import { openParamMenu } from './paramMenu';
 
 /**
@@ -14,14 +13,14 @@ import { openParamMenu } from './paramMenu';
  *  - 2-option 'select' params (wave, filter mode): both options are printed side by side and the
  *    current one is raised, with the param's name underneath like a knob label.
  *
- * With `queue`, a Shift-click while playing does not switch at once: the change waits until the
- * instrument's pattern ends, and the lamp blinks until then. A second Shift-click takes it back.
- * On a phone or tablet, where there is no Shift, every tap on such a switch waits like that (and
- * switches at once when nothing plays): there a change in time with the music is the one wanted.
+ * With `queue` (Mute and Solo), a click while playing does not switch at once: the change waits
+ * until the instrument's pattern ends, so it lands in time, and the lamp blinks until then. A
+ * second click takes it back. A Shift-click switches at once, as every click does when nothing
+ * plays.
  *
  * With `exclusive` (Mute and Solo), an Option-click (Alt) works the same switch of every instrument
  * at once, as in Logic Pro: on a switch that is off it turns this one on and all the others off; on
- * one that is on it turns them all off. With Shift as well, those changes wait like a Shift-click.
+ * one that is on it turns them all off. Those changes wait like a click, and not with Shift as well.
  * On the other switches an Alt-click clears recorded automation, as it does on a knob.
  */
 export function ParamToggle(props: {
@@ -44,7 +43,7 @@ export function ParamToggle(props: {
   const names = (): [string, string] => props.names ?? (isChoice ? [spec.options![0], spec.options![1]] : ['Off', 'On']);
   const label = () => props.label ?? spec.label;
   /** Whether this click is to wait for the end of the pattern. */
-  const waits = (e: MouseEvent) => !!props.queue && (e.shiftKey || touchDevice());
+  const waits = (e: MouseEvent) => !!props.queue && !e.shiftKey && state.transport.playing;
 
   const button = (
     <button
@@ -58,7 +57,7 @@ export function ParamToggle(props: {
       title={
         `${props.title ?? paramName(props.id)} (${isChoice ? names()[value()] : formatParam(props.id, value()).toLowerCase()}` +
         `${queued() !== undefined ? `, turns ${formatParam(props.id, queued()!).toLowerCase()} when the pattern ends` : ''})` +
-        `${props.queue ? (touchDevice() ? '\nWhile playing it switches when the pattern ends' : '\nShift-click to switch when the pattern ends') : ''}` +
+        `${props.queue ? '\nWhile playing it switches when the pattern ends; Shift-click to switch at once' : ''}` +
         `${props.exclusive ? `\nOption-click (Alt) for this one only; on a lit one, to turn them all off` : ''}`
       }
       onClick={(e) => {
@@ -72,7 +71,7 @@ export function ParamToggle(props: {
           return;
         }
         if (waits(e)) {
-          // Flip where the switch is heading, so a second Shift-click (or tap) takes the wait back.
+          // Flip where the switch is heading, so a second click takes the wait back.
           actions.queueParam(props.id, (queued() ?? value()) === 1 ? 0 : 1);
           return;
         }

@@ -2305,6 +2305,14 @@ span.audio-chip {
   font-weight: 700;
 }
 
+/* Where playback goes when the bar that plays ends: hollow until it is there, and blinking. */
+.ruler-bar.queued {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  animation: syra-blink 0.5s steps(2, jump-none) infinite;
+}
+
 .loop-band {
   position: absolute;
   bottom: -2px;

@@ -47,6 +47,7 @@ export class FakeEngine implements Engine {
   setHold(on: boolean) { this.rec('setHold', [on]); }
   setAdvance(on: boolean) { this.rec('setAdvance', [on]); }
   skipSection() { this.rec('skipSection', []); }
+  locate(bar: number) { this.rec('locate', [bar]); }
   setTempoMap(points: TempoPoint[]) { this.rec('setTempoMap', [points]); }
   latchTempo(bpm: number) { this.rec('latchTempo', [bpm]); }
   /** Calls made inside atomically() are recorded between 'atomically' and 'atomically-end'. */
