@@ -920,7 +920,7 @@ describe('knob', () => {
     expect(knob.querySelector('.auto-mark')).toBeNull();
   });
 
-  it('while playing, a click on Mute or Solo waits for the end of the pattern; a Shift-click switches at once', () => {
+  it('while playing, a click on Dist, Mute or Solo waits for the end of the pattern; a Shift-click switches at once', () => {
     const shiftClick = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
     store.setState('transport', 'playing', true);
     const mute = $('[data-param="drumB.mute"]');
@@ -949,10 +949,21 @@ describe('knob', () => {
     expect(spies.queueParam).not.toHaveBeenCalled();
     expect(spies.setParam).toHaveBeenLastCalledWith('drumB.mute', 1);
 
-    // Dist has no such wait.
-    $('[data-param="bass2.dist"]').click();
-    expect(spies.queueParam).not.toHaveBeenCalled();
+    // Dist waits like them.
+    const dist = $('[data-param="bass2.dist"]');
+    dist.click();
+    expect(spies.queueParam).toHaveBeenLastCalledWith('bass2.dist', 1);
+    expect(dist.classList.contains('queued')).toBe(true);
+    expect(dist.getAttribute('aria-checked')).toBe('false');
+    shiftClick(dist);
     expect(spies.setParam).toHaveBeenLastCalledWith('bass2.dist', 1);
+    expect(dist.classList.contains('queued')).toBe(false);
+
+    // The other switches have no such wait.
+    spies.queueParam.mockClear();
+    $('[data-param="delay.triplet"]').click();
+    expect(spies.queueParam).not.toHaveBeenCalled();
+    expect(spies.setParam).toHaveBeenLastCalledWith('delay.triplet', 1);
 
     // Stopped, there is no pattern to wait for: the switch is thrown at once.
     store.setState('transport', 'playing', false);

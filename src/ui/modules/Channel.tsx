@@ -64,7 +64,7 @@ export function MixGroup(props: { device: DeviceId }) {
       <Knob id={`${d}.reverbSend`} size="sm" label="Reverb" />
       <Knob id={`${d}.duck`} size="sm" />
       <div class="mix-switches">
-        <ParamToggle id={`${d}.dist`} title="Send this channel through the distortion" />
+        <ParamToggle id={`${d}.dist`} title="Send this channel through the distortion" queue />
         <ParamToggle id={`${d}.mute`} title="Mute this channel" queue exclusive />
         <ParamToggle id={`${d}.solo`} title="Solo this channel: silence every channel that is not soloed" queue exclusive />
       </div>
