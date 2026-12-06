@@ -14,7 +14,7 @@ import type { MeterLevels } from '../engine/types';
 import type { BassId, DrumId, TrackId } from '../model/ids';
 import type { Appended, NewSection } from '../model/live';
 import type { ParamId } from '../model/params';
-import type { BassStep, ChordStep, DrumHit, LoopRegion, PlayMode, SectionMode, Song } from '../model/types';
+import type { AnyPattern, BassStep, ChordStep, DrumHit, LoopRegion, PlayMode, SectionMode, Song } from '../model/types';
 
 export type AudioStatus = 'off' | 'starting' | 'on' | 'error';
 
@@ -135,6 +135,13 @@ export interface Actions {
   setRolling(on: boolean): void;
   /** The sections cut off a rolling set, oldest first, with their numbers in the set. */
   playedSections(): readonly { number: number; section: NewSection }[];
+  /**
+   * Patterns an agent has named in this set ("track/name" -> pattern), kept in memory like
+   * playedSections so a name stays good after the sections that played it are cut.
+   */
+  namedPatterns(): ReadonlyMap<string, AnyPattern>;
+  /** Remember patterns by name ("track/name"); a name given again means its new pattern. */
+  namePatterns(entries: Iterable<[string, AnyPattern]>): void;
   /** Song mode: set the bar playback starts from; if playing, jump there. */
   locate(bar: number): void;
   setTempo(bpm: number): void;

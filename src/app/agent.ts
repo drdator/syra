@@ -86,7 +86,7 @@ type Repeat = (n: number) => NewSection;
  * One section of an add_sections call. `named`: the patterns named by the sections before it in
  * the call. A section given as { repeat: n } plays section n of the set again.
  */
-function readSection(raw: unknown, k: number, named: Map<string, AnyPattern>, repeat: Repeat): NewSection {
+function readSection(raw: unknown, k: number, named: Map<string, AnyPattern>, known: ReadonlyMap<string, AnyPattern>, repeat: Repeat): NewSection {
   const s = asRecord(raw, `section ${k + 1}`);
   if (s.repeat !== undefined) {
     if (typeof s.repeat !== 'number' || !Number.isInteger(s.repeat)) throw new Error(`section ${k + 1}: repeat takes a section number`);
@@ -124,10 +124,11 @@ function readSection(raw: unknown, k: number, named: Map<string, AnyPattern>, re
     tracks[track as TrackId] = Array.from({ length: bars }, (_, b) => {
       const tok = tokens[b % tokens.length];
       if (tok === '-') return null;
-      const p = local.get(`${track}/${tok}`) ?? named.get(`${track}/${tok}`);
+      const key = `${track}/${tok}`;
+      const p = local.get(key) ?? named.get(key) ?? known.get(key);
       if (p) return p;
       if (SLOT.test(tok)) return slotIndex(tok);
-      throw new Error(`${what}: arrangement.${track} plays ${tok}, which is neither one of its patterns nor a slot (A1..D8)`);
+      throw new Error(`${what}: arrangement.${track} plays ${tok}, which is neither one of its patterns, a ${track} pattern named earlier in the set, nor a slot (A1..D8)`);
     });
   }
   for (const [key, p] of local) {
@@ -168,14 +169,15 @@ function readSection(raw: unknown, k: number, named: Map<string, AnyPattern>, re
 }
 
 /** Per track: the patterns `bars` play, by slot name, and which slot each bar plays. */
-function sectionContent(song: Song, from: number, to: number) {
+function sectionContent(song: Song, from: number, to: number, names: Map<string, string>) {
   const out: Record<string, { patterns: Record<string, unknown>; bars: string }> = {};
   for (const t of TRACK_IDS) {
     const cells = song.arrangement.tracks[t].slice(from, to);
     if (cells.every((c) => c < 0)) continue;
     const patterns: Record<string, unknown> = {};
-    for (const c of cells) if (c >= 0) patterns[patternName(c)] ??= formatPattern(t, song.patterns[t][c]);
-    out[t] = { patterns, bars: cells.map((c) => (c < 0 ? '-' : patternName(c))).join(' ') };
+    const label = (c: number) => names.get(`${t}/${JSON.stringify(song.patterns[t][c])}`) ?? patternName(c);
+    for (const c of cells) if (c >= 0) patterns[label(c)] ??= formatPattern(t, song.patterns[t][c]);
+    out[t] = { patterns, bars: cells.map((c) => (c < 0 ? '-' : label(c))).join(' ') };
   }
   return out;
 }
@@ -207,7 +209,7 @@ function barSeconds(song: Song, from: number, to: number, now: number): number {
 /** Hints about a measured section, compared with `ref` (what plays now). */
 function levelNotes(l: Levels, ref: Levels | null): string[] {
   const notes: string[] = [];
-  if (l.clipped) notes.push('it clips: bring levels or distortion down');
+  if (l.overloaded) notes.push(`it overloads the master limiter (${l.limiterOverDb} dB over): bring levels or distortion down`);
   const heard = (Object.entries(l.devices) as [string, number][]).filter(([, v]) => v > -Infinity);
   if (heard.length) {
     const [top, max] = heard.reduce((m, x) => (x[1] > m[1] ? x : m));
@@ -226,18 +228,30 @@ const showLevels = (l: Levels) => ({
   seconds: l.seconds,
   peakDb: l.peakDb,
   rmsDb: l.rmsDb,
-  clipped: l.clipped,
+  limiterOverDb: l.limiterOverDb,
+  overloaded: l.overloaded,
   instrumentPeakDb: Object.fromEntries(Object.entries(l.devices).map(([d, v]) => [d, Number.isFinite(v) ? v : 'silent'])),
 });
 
-function readSections(raw: unknown, repeat: Repeat): NewSection[] {
+/** The sections of a call, and the patterns it names ("track/name"). */
+function readSections(raw: unknown, known: ReadonlyMap<string, AnyPattern>, repeat: Repeat): { list: NewSection[]; named: Map<string, AnyPattern> } {
   if (!Array.isArray(raw)) throw new Error('sections must be a list');
   const named = new Map<string, AnyPattern>();
-  return raw.map((s, k) => readSection(s, k, named, repeat));
+  return { list: raw.map((s, k) => readSection(s, k, named, known, repeat)), named };
 }
 
-/** A section in the form add_sections takes, its patterns named p1, p2... per track. */
-function formatSection(sec: NewSection) {
+/** Per track, the name the agent last gave each pattern (by content). */
+function namesByContent(known: ReadonlyMap<string, AnyPattern>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [key, p] of known) {
+    const [track, name] = key.split('/');
+    out.set(`${track}/${JSON.stringify(p)}`, name);
+  }
+  return out;
+}
+
+/** A section in the form add_sections takes: its patterns under the names the agent gave them, or p1, p2... */
+function formatSection(sec: NewSection, known: Map<string, string>) {
   const patterns: Record<string, Record<string, unknown>> = {};
   const arrangement: Record<string, string> = {};
   for (const t of TRACK_IDS) {
@@ -252,7 +266,8 @@ function formatSection(sec: NewSection) {
         const key = JSON.stringify(c);
         let n = names.get(key);
         if (!n) {
-          n = `p${names.size + 1}`;
+          n = known.get(`${t}/${key}`);
+          for (let k = names.size + 1; !n || Object.hasOwn(own, n); k++) n = `p${k}`;
           names.set(key, n);
           own[n] = formatPattern(t, c);
         }
@@ -306,6 +321,33 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
   };
   const played = (n: number) => actions.playedSections().find((p) => p.number === n)?.section;
   const repeat: Repeat = (n) => structuredClone(played(n) ?? sectionAsNew(song(), inSong(n, 'repeat')));
+  const known = () => actions.namedPatterns();
+
+  /**
+   * Render `list` (in place of section `replaceFrom` on, if given) after what is in the song,
+   * offline, and measure it beside the section playing now.
+   */
+  async function measure(list: NewSection[], replaceFrom?: number) {
+    const base = structuredClone(song());
+    const arr = base.arrangement;
+    const cur = playingSection();
+    const from = replaceFrom === undefined ? base : { ...base, ...dropSections(base, replaceFrom) };
+    const r = appendSections(from, list);
+    const ranges: { from: number; to: number }[] = [];
+    let bar = r.firstBar;
+    for (const x of list) {
+      ranges.push({ from: bar, to: bar + x.bars });
+      bar += x.bars;
+    }
+    const [ref, ...levels] = await analyzeBars(withAppended(from, r), [{ from: cur < 0 ? 0 : arr.sections[cur].start, to: sectionEnd(arr, cur) }, ...ranges]);
+    return report(cur < 0 ? 'start' : arr.sections[cur].name, ref, list.map((x) => x.name), levels);
+  }
+
+  const report = (playing: string, ref: Levels, names: string[], levels: Levels[]) => ({
+    playingNow: { name: playing, ...showLevels(ref) },
+    sections: levels.map((l, k) => ({ name: names[k], ...showLevels(l), notes: levelNotes(l, ref) })),
+    note: 'Rendered offline from each section\'s first bar with its own settings; knobs the player holds now are not in it.',
+  });
 
   return {
     describe_instrument: () => ({
@@ -356,12 +398,12 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
       let shown: Record<string, unknown> = {};
       if (args.section !== undefined) {
         const again = typeof args.section === 'number' ? played(args.section) : undefined;
-        if (again) shown = { shownSection: { number: args.section, played: true, ...formatSection(again) } };
+        if (again) shown = { shownSection: { number: args.section, played: true, ...formatSection(again, namesByContent(known())) } };
         else {
           const i = inSong(args.section, 'section');
           const from = arr.sections[i].start;
           const to = sectionEnd(arr, i);
-          shown = { shownSection: { number: args.section, content: sectionContent(s, from, to), curves: sectionCurves(s, from, to) } };
+          shown = { shownSection: { number: args.section, content: sectionContent(s, from, to, namesByContent(known())), curves: sectionCurves(s, from, to) } };
         }
       }
       return {
@@ -409,44 +451,31 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
       })),
 
     check_sections: async (args) => {
-      const base = structuredClone(song());
-      const arr = base.arrangement;
+      if (args.sections !== undefined) {
+        const replaceFrom = args.replaceFrom === undefined ? undefined : inSong(args.replaceFrom, 'replaceFrom');
+        return measure(readSections(args.sections, known(), repeat).list, replaceFrom);
+      }
+      const arr = song().arrangement;
       const cur = playingSection();
       const range = (i: number) => ({ from: i < 0 ? 0 : arr.sections[i].start, to: sectionEnd(arr, i) });
-      let target = base;
-      const names: string[] = [];
-      const ranges: { from: number; to: number }[] = [];
-      if (args.sections !== undefined) {
-        const list = readSections(args.sections, repeat);
-        let from = base;
-        if (args.replaceFrom !== undefined) from = { ...base, ...dropSections(base, inSong(args.replaceFrom, 'replaceFrom')) };
-        const r = appendSections(from, list);
-        target = withAppended(from, r);
-        let bar = r.firstBar;
-        for (const x of list) {
-          names.push(x.name);
-          ranges.push({ from: bar, to: bar + x.bars });
-          bar += x.bars;
-        }
-      } else {
-        const picks = Array.isArray(args.existing) ? args.existing.map((x) => inSong(x, 'existing')) : [cur + 1 < arr.sections.length ? cur + 1 : cur];
-        for (const i of picks) {
-          names.push(arr.sections[i]?.name ?? 'start');
-          ranges.push(range(i));
-        }
-      }
-      const [ref, ...levels] = await analyzeBars(target, [range(cur), ...ranges]);
-      return {
-        playingNow: { name: cur < 0 ? 'start' : arr.sections[cur].name, ...showLevels(ref) },
-        sections: levels.map((l, k) => ({ name: names[k], ...showLevels(l), notes: levelNotes(l, ref) })),
-        note: 'Rendered offline from each section\'s first bar with its own settings; knobs the player holds now are not in it.',
-      };
+      const picks = Array.isArray(args.existing) ? args.existing.map((x) => inSong(x, 'existing')) : [cur + 1 < arr.sections.length ? cur + 1 : cur];
+      const [ref, ...levels] = await analyzeBars(structuredClone(song()), [range(cur), ...picks.map(range)]);
+      return report(cur < 0 ? 'start' : arr.sections[cur].name, ref, picks.map((i) => arr.sections[i]?.name ?? 'start'), levels);
     },
 
-    add_sections: (args) => {
-      const list = readSections(args.sections, repeat);
-      const replaceFrom = args.replaceFrom === undefined ? undefined : inSong(args.replaceFrom, 'replaceFrom');
-      const r = actions.appendSections(list, replaceFrom);
+    add_sections: async (args) => {
+      const { list, named } = readSections(args.sections, known(), repeat);
+      const replaceFrom = () => (args.replaceFrom === undefined ? undefined : inSong(args.replaceFrom, 'replaceFrom'));
+      let check: Awaited<ReturnType<typeof measure>> | undefined;
+      if (args.check === true) {
+        check = await measure(list, replaceFrom());
+        if (check.sections.some((x) => x.overloaded)) {
+          return { added: [], refused: 'a section overloads the master limiter, so nothing was added: bring its levels or distortion down and try again', check };
+        }
+      }
+      // Measuring takes a moment, while playback goes on: the song is read again now.
+      const r = actions.appendSections(list, replaceFrom());
+      actions.namePatterns(named);
       const arr = song().arrangement;
       const first = arr.sections.length - list.length;
       return {
@@ -455,6 +484,7 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
         note: state.transport.hold
           ? 'The player has Hold on: the playing section repeats until they press Next.'
           : 'Playback moves on into these when the playing section ends its pass.',
+        ...(check ? { check } : {}),
       };
     },
 

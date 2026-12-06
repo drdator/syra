@@ -285,6 +285,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   let trimmed = 0;
   /** The sections cut off so far, oldest first. */
   let played: { number: number; section: NewSection }[] = [];
+  /** Patterns an agent named in this set (Actions.namedPatterns). */
+  let named = new Map<string, AnyPattern>();
   /** Forces a chase on the next position update (mode change, whole-song load). */
   let needChase = true;
 
@@ -1376,6 +1378,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     closeGroup();
     installSong(song);
     played = [];
+    named = new Map();
     setState('transport', { rolling: false, played: 0 });
   }
 
@@ -1498,6 +1501,10 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     startLiveSet,
     setRolling,
     playedSections: () => played,
+    namedPatterns: () => named,
+    namePatterns: (entries) => {
+      for (const [key, p] of entries) named.set(key, clone(p));
+    },
     locate,
     setTempo,
     setShuffle,

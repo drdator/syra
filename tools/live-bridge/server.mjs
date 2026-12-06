@@ -2,11 +2,16 @@
 /**
  * SYRA live bridge: lets an agent play along with someone playing SYRA in a browser.
  *
- *   agent  <-- MCP over stdio -->  this bridge  <-- HTTP (server-sent events + POST) -->  browser
+ *   agent  <-- MCP over stdio, or HTTP POST /mcp -->  this bridge  <-- HTTP (server-sent events + POST) -->  browser
  *
  * The agent calls tools (add_sections, get_session, ...). The bridge sends each call to the
  * browser that is connected with the session code, which runs it against the song that is
  * playing (src/app/agent.ts) and posts the answer back. No dependencies: plain Node 18+.
+ *
+ * An agent that does not start the bridge itself connects over HTTP instead: POST /mcp with
+ * the session code as "Authorization: Bearer <code>" (or ?code=). Each JSON-RPC request is
+ * answered in its HTTP response (MCP streamable HTTP, without streams). Run the bridge with
+ * --http to serve only that, without reading stdin.
  *
  *   SYRA_LIVE_HOST  address to listen on (default 127.0.0.1; 0.0.0.0 to let another machine in)
  *   SYRA_LIVE_PORT  port (default 7357)
@@ -21,8 +26,9 @@ const HOST = process.env.SYRA_LIVE_HOST || '127.0.0.1';
 const PORT = Number(process.env.SYRA_LIVE_PORT) || 7357;
 const CODE = process.env.SYRA_LIVE_CODE || randomBytes(3).toString('hex').toUpperCase();
 const CALL_TIMEOUT_MS = 10_000;
-/** check_sections renders audio in the browser, which takes a while for long sections. */
-const SLOW_TOOLS = new Set(['check_sections']);
+/** These can render audio in the browser, which takes a while for long sections. */
+const SLOW_TOOLS = new Set(['check_sections', 'add_sections']);
+const STDIO = !process.argv.includes('--http');
 const SLOW_TIMEOUT_MS = 90_000;
 
 const log = (...a) => console.error('[syra-live]', ...a);
@@ -48,7 +54,7 @@ const waiting = new Map();
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version',
   // Chrome asks before a public page may talk to a local address.
   'Access-Control-Allow-Private-Network': 'true',
 };
@@ -111,6 +117,7 @@ const http = createServer(async (req, res) => {
     }
     return send(res, 200, { ok: true });
   }
+  if (url.pathname === '/mcp') return mcpOverHttp(req, res, url);
   if (req.method === 'GET' && url.pathname === '/') return send(res, 200, { bridge: 'syra-live', connected: browser !== null });
   send(res, 404, { error: 'not found' });
 });
@@ -145,11 +152,12 @@ How playback works: the song is a row of sections. Playback repeats the section 
 
 Long sets: sections are numbered from the start of the set, and a number always means the same section. A set started with new_session is rolling: once playback has moved into the next section, the ones before it are cut from the song so the set can go on for as long as it is played (it is a performance, nothing is kept afterwards). What was cut stays available to bring back: list_played lists it, get_session with its number shows it in add_sections form, and a section given as {"repeat": n} (optionally with name and mode) plays it again; you can also copy its patterns into a new section and vary them. Callbacks to earlier material are what make a long set feel like one set.
 
-Workflow: call get_session first (and describe_instrument once for the param list). It tells you how long the playing section has left (timing) and when each queued section starts (startsInSeconds), and how loud each instrument is right now (levelsNow). It is kept short; to see a section's patterns and its automation and tempo curves (in the same form add_sections takes, so you can continue a sweep), pass its number as section. Keep your own calls lean too: reuse patterns by slot name instead of writing them out again. In a rolling set a slot name holds only while a section that plays it is still in the song: a cut frees the slots only cut sections played, and new patterns go into them. Take slot names from a recent get_session, and to bring back older material use repeat or copy the patterns. You cannot hear: before adding sections, especially loud or new-sounding ones, run check_sections with the same sections; it renders them offline and reports levels, clipping, buried instruments and the jump in loudness from what plays now. Fix what it flags (levels are 0..1 knobs like bass1.level, chord.level), then add them. To change your mind about what is queued, replace it with add_sections and replaceFrom, or take it away with clear_queued; update_section renames a section or switches it between loop and once (making the playing loop "once" lets playback move on after its pass). Build on what plays: keep the tempo and key, reuse the groove (play its patterns by slot name, like "B3"), keep the knob settings the player has unless asked to change them. Turn durations into bars: a bar lasts 240 / tempo seconds (about 1.8 s at 132 bpm); round to musical lengths (4, 8, 16 bars). Write the seam into the music: a fill or a snare roll in the last bar of a build-up, a crash on the downbeat, filters opening over a build.
+Workflow: call get_session first (and describe_instrument once for the param list). It tells you how long the playing section has left (timing) and when each queued section starts (startsInSeconds), and how loud each instrument is right now (levelsNow). It is kept short; to see a section's patterns and its automation and tempo curves (in the same form add_sections takes, so you can continue a sweep), pass its number as section. Keep your own calls lean too. Give patterns short names (bass1 "acid", drumB "kick"): a name lasts the whole set, even after the sections that played it were cut, so later calls play it again by name without writing it out, and get_session shows patterns under your names. A name given again with a new pattern means the new one from then on. Slot names (A1..D8) also work, but only while a section playing that slot is still in the song. You cannot hear: before adding sections, especially loud or new-sounding ones, check them. add_sections with "check": true renders them offline first and adds them only if they do not overload the master limiter, returning the levels either way; check_sections only measures. Both report levels, how hard the limiter works, buried instruments and the jump in loudness from what plays now. Fix what they flag (levels are 0..1 knobs like bass1.level, chord.level). To change your mind about what is queued, replace it with add_sections and replaceFrom, or take it away with clear_queued; update_section renames a section or switches it between loop and once (making the playing loop "once" lets playback move on after its pass). Build on what plays: keep the tempo and key, reuse the groove (play its patterns by name), keep the knob settings the player has unless asked to change them. Turn durations into bars: a bar lasts 240 / tempo seconds (about 1.8 s at 132 bpm); round to musical lengths (4, 8, 16 bars). Write the seam into the music: a fill or a snare roll in the last bar of a build-up, a crash on the downbeat, filters opening over a build.
 
 Notation (one token per 16th step; a pattern of n tokens is n steps long, at most 16; it repeats every bar):
-- bass1, bass2: "A1^ - A1 C2~ D2 - - -": notes C1..C4 (A1 is MIDI 33), ^ accent, ~ slide into the next note, - rest.
-- chord: "A2:min7 - - - A2:min7~ A2:min7 - -": root C2..C5, chord ids from describe_instrument, ~ ties into the next step.
+- bass1, bass2: "A1^ - A1 C2~ D2 - - -": notes C1..C4 (A1 is MIDI 33), ^ accent, ~ slide into the next note, - rest, _ holds the note before (_~ holds it and slides on).
+- chord: "A2:min7 - - - A2:min7 _ - -": root C2..C5, chord ids from describe_instrument, ~ ties into the next step, _ holds the chord before.
+- In bass and chord lines tok*n is tok n times: a chord held for a bar is "D3:min9 _*15", eight rests are "-*8".
 - drumA (808: bd sd lt mt ht rs cp cb cy oh ch), drumB (909: bd sd lt mt ht rs cp cr rd oh ch): {"bd": "x...x...x...x...", "oh": "..x...x...x...x."}, x hit, X accented hit, . none.
 - pcf: "x...x...": each x opens the filter on the channel pcf.target names.
 
@@ -221,13 +229,14 @@ const TOOLS = [
       properties: {
         sections: { type: 'array', items: section, minItems: 1 },
         replaceFrom: { type: 'integer', description: 'Number of a queued section: it and every section after it are replaced.' },
+        check: { type: 'boolean', description: 'Render and measure first (like check_sections), and add only if no section overloads the limiter. Returns the measurements.' },
       },
     },
   },
   {
     name: 'check_sections',
     description:
-      'Listen before you add: render sections offline and measure them, without changing anything. Give the same sections (and replaceFrom) as for add_sections, or existing: [numbers] to measure sections still in the song (default: the next one). Reports peak and average level, clipping, each instrument\'s peak, and notes compared with what plays now. Takes a few seconds.',
+      'Listen before you add: render sections offline and measure them, without changing anything. Give the same sections (and replaceFrom) as for add_sections, or existing: [numbers] to measure sections still in the song (default: the next one). Reports peak and average level, how hard the master limiter works (overloaded: turn it down), each instrument\'s peak, and notes compared with what plays now. Takes a few seconds.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -263,21 +272,17 @@ const TOOLS = [
   },
 ];
 
-function reply(id, result) {
-  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
-}
-
-function replyError(id, code, message) {
-  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n');
-}
+const reply = (id, result) => ({ jsonrpc: '2.0', id, result });
+const replyError = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
 
 const text = (value, isError = false) => ({
   content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 1) }],
   ...(isError ? { isError: true } : {}),
 });
 
+/** The answer to one JSON-RPC message, or null for a notification. */
 async function handle(msg) {
-  const { id, method, params } = msg;
+  const { id, method, params } = msg ?? {};
   switch (method) {
     case 'initialize':
       return reply(id, {
@@ -301,19 +306,50 @@ async function handle(msg) {
       return reply(id, r.ok ? text(r.result) : text(r.error, true));
     }
     default:
-      if (id !== undefined && !method?.startsWith('notifications/')) replyError(id, -32601, `unknown method ${method}`);
+      return id !== undefined && !method?.startsWith('notifications/') ? replyError(id, -32601, `unknown method ${method}`) : null;
   }
 }
 
-const rl = createInterface({ input: process.stdin });
-rl.on('line', (line) => {
-  if (!line.trim()) return;
-  let msg;
-  try {
-    msg = JSON.parse(line);
-  } catch {
-    return replyError(null, -32700, 'parse error');
+/** handle(), with a failure turned into a JSON-RPC error. */
+const answer = (msg) => handle(msg).catch((err) => (msg?.id !== undefined ? replyError(msg.id, -32603, String(err?.message ?? err)) : null));
+
+/** A page on another site must not drive the bridge through the player's browser. */
+const localOrigin = (origin) => !origin || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+
+async function mcpOverHttp(req, res, url) {
+  if (!localOrigin(req.headers.origin)) return send(res, 403, { error: 'origin not allowed' });
+  const auth = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? url.searchParams.get('code');
+  if (auth !== CODE) return send(res, 401, replyError(null, -32001, 'wrong or missing session code (Authorization: Bearer <code>)'));
+  if (req.method !== 'POST') {
+    res.writeHead(405, { ...CORS, Allow: 'POST' });
+    return res.end();
   }
-  handle(msg).catch((err) => msg.id !== undefined && replyError(msg.id, -32603, String(err?.message ?? err)));
-});
-rl.on('close', () => process.exit(0));
+  let body;
+  try {
+    body = JSON.parse(await readBody(req));
+  } catch {
+    return send(res, 400, replyError(null, -32700, 'parse error'));
+  }
+  const answers = (await Promise.all((Array.isArray(body) ? body : [body]).map(answer))).filter(Boolean);
+  if (answers.length === 0) {
+    res.writeHead(202, CORS);
+    return res.end();
+  }
+  send(res, 200, Array.isArray(body) ? answers : answers[0]);
+}
+
+if (STDIO) {
+  const rl = createInterface({ input: process.stdin });
+  rl.on('line', async (line) => {
+    if (!line.trim()) return;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return process.stdout.write(JSON.stringify(replyError(null, -32700, 'parse error')) + '\n');
+    }
+    const out = await answer(msg);
+    if (out) process.stdout.write(JSON.stringify(out) + '\n');
+  });
+  rl.on('close', () => process.exit(0));
+}

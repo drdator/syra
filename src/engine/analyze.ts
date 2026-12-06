@@ -5,6 +5,7 @@
  * the loop region or live sections.
  */
 import { realDsp } from '../dsp';
+import { LIMITER_CEILING } from '../dsp/fx/Limiter';
 import type { DspFactory } from '../dsp/types';
 import { DEVICE_IDS, MAX_STEPS, type DeviceId } from '../model/ids';
 import type { Song } from '../model/types';
@@ -12,8 +13,14 @@ import { SynthCore } from './core/SynthCore';
 
 const RATE = 44100;
 const CHUNK = 1024;
-/** Peaks at or above this (after the limiter) count as clipping. */
-const CLIP = 0.999;
+/**
+ * The master limiter keeps the output below its ceiling whatever goes in, so the output never
+ * clips; what is heard is how hard it has to work. The demo songs go up to about 3 dB over the
+ * ceiling, on under 0.05% of samples; with every level turned all the way up they go 8 to 10 dB
+ * over, on 1 to 2%. Beyond either of these a mix counts as overloaded.
+ */
+const OVERLOAD_DB = 6;
+const OVERLOAD_PERCENT = 0.5;
 
 export interface Levels {
   /** First bar, and the bar after the last. */
@@ -23,7 +30,11 @@ export interface Levels {
   /** Master output: highest peak, and the average level (RMS) over the stretch, dBFS. */
   peakDb: number;
   rmsDb: number;
-  clipped: boolean;
+  /** Into the master limiter: how far its highest peak goes over the ceiling (dB, 0 if never), and on what share of samples (%). */
+  limiterOverDb: number;
+  limitedPercent: number;
+  /** The limiter has to squash it hard (see OVERLOAD_DB): turn it down. */
+  overloaded: boolean;
   /** Each instrument's highest peak after its fader, dBFS; -Infinity when it is silent. */
   devices: Record<DeviceId, number>;
 }
@@ -38,7 +49,26 @@ export async function analyzeBars(song: Song, ranges: readonly { from: number; t
 }
 
 async function analyzeRange(song: Song, from: number, to: number, dsp: DspFactory): Promise<Levels> {
-  const core = new SynthCore(RATE, dsp);
+  let into = 0;
+  let over = 0;
+  const watched: DspFactory = {
+    ...dsp,
+    limiter: (sr) => {
+      const inner = dsp.limiter(sr);
+      return {
+        processStereo(l, r, a, b) {
+          for (let i = a; i < b; i++) {
+            const x = Math.max(Math.abs(l[i]), Math.abs(r[i]));
+            if (x > into) into = x;
+            if (x > LIMITER_CEILING) over++;
+          }
+          inner.processStereo(l, r, a, b);
+        },
+        reset: () => inner.reset(),
+      };
+    },
+  };
+  const core = new SynthCore(RATE, watched);
   core.loadSong(song);
   core.setMode('song');
   core.song.loopEnabled = false;
@@ -76,13 +106,17 @@ async function analyzeRange(song: Song, from: number, to: number, dsp: DspFactor
   }
   const devices = {} as Record<DeviceId, number>;
   DEVICE_IDS.forEach((d, i) => (devices[d] = db(peaks[i])));
+  const limiterOverDb = into > LIMITER_CEILING ? db(into / LIMITER_CEILING) : 0;
+  const limitedPercent = Math.round((1000 * over) / frames) / 10;
   return {
     from,
     to,
     seconds: Math.round((frames / RATE) * 10) / 10,
     peakDb: db(peak),
     rmsDb: db(Math.sqrt(sum / (2 * frames))),
-    clipped: peak >= CLIP,
+    limiterOverDb,
+    limitedPercent,
+    overloaded: limiterOverDb > OVERLOAD_DB || limitedPercent > OVERLOAD_PERCENT,
     devices,
   };
 }

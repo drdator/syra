@@ -17,7 +17,7 @@ describe('analyzeBars', () => {
     expect(kick.devices.drumB).toBeGreaterThan(-20);
     expect(kick.devices.chord).toBe(-Infinity);
     expect(kick.rmsDb).toBeLessThan(kick.peakDb);
-    expect(kick.clipped).toBe(false);
+    expect(kick.overloaded).toBe(false);
     // The second stretch starts at bar 2 even though the kick plays before it.
     expect(silence.devices.drumB).toBe(-Infinity);
     expect(silence.rmsDb).toBeLessThan(-60);
