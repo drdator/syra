@@ -3,9 +3,11 @@
  * reading and writing them over the agent link. A pattern of n tokens has length n (1..16).
  *
  *   bass   'A2^ - C3~ -'   a note in scientific pitch (C2 = MIDI 36, range C1..C4), '^' accent,
- *                          '~' slide into the next step; '-' a rest
+ *                          '~' slide into the next step; '-' a rest; '_' holds the note before
+ *                          (slides into the same note), '_~' holds it and slides on
  *   chord  'A3:min7^ - -'  root (C3 = MIDI 48, range C2..C5) ':' chord id (CHORD_TYPES), '^' accent,
- *                          '~' tie into the next step; '-' a rest
+ *                          '~' tie into the next step; '-' a rest; '_' holds the chord before
+ *   bass and chord lines: 'tok*n' is tok n times ('D3:min9 _*15' holds a chord for a bar)
  *   drums  { bd: 'x...X...' } one row per voice: '.' none, 'x' hit, 'X' accented hit
  *   pcf    'x...x...'      'x' a trigger, '.' none
  * '|' tokens and spaces in rows are ignored, so bars can be grouped for reading.
@@ -20,6 +22,39 @@ const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 
 
 const tokensOf = (text: string) => text.split(/\s+/).filter((t) => t && t !== '|');
 
+/** The tokens of a bass or chord line with 'tok*n' written out. */
+function lineTokens(text: string): string[] {
+  return tokensOf(text).flatMap((tok) => {
+    const m = /^(.+)\*(\d+)$/.exec(tok);
+    if (!m) return [tok];
+    const n = Number(m[2]);
+    if (n < 1 || n > MAX_STEPS) throw new Error(`bad repeat ${tok}: n must be 1 to ${MAX_STEPS}`);
+    return Array<string>(n).fill(m[1]);
+  });
+}
+
+/**
+ * The tokens of a line written back short: a held step as '_' (the tie into it is implied, so the
+ * step before drops its '~'), and three or more equal tokens in a row as 'tok*n'.
+ */
+function shortLine(steps: readonly { gate: boolean }[], held: (i: number) => boolean, token: (i: number) => string, tie: (i: number) => boolean): string {
+  const toks = steps.map((s, i) => {
+    if (!s.gate) return '-';
+    const t = held(i) ? '_' : token(i);
+    return tie(i) && !(i + 1 < steps.length && held(i + 1)) ? `${t}~` : t;
+  });
+  const out: string[] = [];
+  for (let i = 0; i < toks.length; ) {
+    let j = i + 1;
+    while (j < toks.length && toks[j] === toks[i]) j++;
+    const n = j - i;
+    if (n >= 3) out.push(`${toks[i]}*${n}`);
+    else for (let k = i; k < j; k++) out.push(toks[k]);
+    i = j;
+  }
+  return out.join(' ');
+}
+
 function checkLength(n: number, what: string) {
   if (n < 1 || n > MAX_STEPS) throw new Error(`${what} needs 1 to ${MAX_STEPS} steps, got ${n}`);
 }
@@ -32,12 +67,19 @@ function midiOf(letter: string, sharp: string, octave: string): number {
 const pitchName = (midi: number) => `${NOTE_NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
 
 export function parseBass(text: string): BassPattern {
-  const tokens = tokensOf(text);
+  const tokens = lineTokens(text);
   checkLength(tokens.length, 'a bass line');
   const p = emptyBassPattern();
   p.length = tokens.length;
   tokens.forEach((tok, i) => {
     if (tok === '-') return;
+    if (tok === '_' || tok === '_~') {
+      const prev = p.steps[i - 1];
+      if (!prev?.gate) throw new Error(`'_' at step ${i + 1} holds the note before it, but there is none`);
+      prev.slide = true;
+      p.steps[i] = { ...prev, accent: false, slide: tok === '_~' };
+      return;
+    }
     const m = /^([A-G])(#?)(\d)([~^]*)$/.exec(tok);
     if (!m) throw new Error(`bad bass token ${tok}`);
     const midi = midiOf(m[1], m[2], m[3]);
@@ -49,19 +91,29 @@ export function parseBass(text: string): BassPattern {
 }
 
 export function formatBass(p: BassPattern): string {
-  return p.steps
-    .slice(0, p.length)
-    .map((s) => (s.gate ? `${pitchName(36 + s.note + 12 * s.oct)}${s.accent ? '^' : ''}${s.slide ? '~' : ''}` : '-'))
-    .join(' ');
+  const steps = p.steps.slice(0, p.length);
+  const held = (i: number) => {
+    const a = steps[i - 1];
+    const b = steps[i];
+    return i > 0 && a.gate && a.slide && b.gate && !b.accent && a.note === b.note && a.oct === b.oct;
+  };
+  return shortLine(steps, held, (i) => `${pitchName(36 + steps[i].note + 12 * steps[i].oct)}${steps[i].accent ? '^' : ''}`, (i) => steps[i].slide);
 }
 
 export function parseChords(text: string): ChordPattern {
-  const tokens = tokensOf(text);
+  const tokens = lineTokens(text);
   checkLength(tokens.length, 'a chord line');
   const p = emptyChordPattern();
   p.length = tokens.length;
   tokens.forEach((tok, i) => {
     if (tok === '-') return;
+    if (tok === '_' || tok === '_~') {
+      const prev = p.steps[i - 1];
+      if (!prev?.gate) throw new Error(`'_' at step ${i + 1} holds the chord before it, but there is none`);
+      prev.tie = true;
+      p.steps[i] = { ...prev, accent: false, tie: tok === '_~' };
+      return;
+    }
     const m = /^([A-G])(#?)(\d):([a-z0-9]+)([~^]*)$/.exec(tok);
     if (!m) throw new Error(`bad chord token ${tok}`);
     const midi = midiOf(m[1], m[2], m[3]);
@@ -75,12 +127,14 @@ export function parseChords(text: string): ChordPattern {
 }
 
 export function formatChords(p: ChordPattern): string {
-  return p.steps
-    .slice(0, p.length)
-    .map((s) =>
-      s.gate ? `${pitchName(48 + s.note + 12 * s.oct)}:${CHORD_TYPES[s.chord].id}${s.accent ? '^' : ''}${s.tie ? '~' : ''}` : '-',
-    )
-    .join(' ');
+  const steps = p.steps.slice(0, p.length);
+  const held = (i: number) => {
+    const a = steps[i - 1];
+    const b = steps[i];
+    return i > 0 && a.gate && a.tie && b.gate && !b.accent && a.note === b.note && a.oct === b.oct && a.chord === b.chord;
+  };
+  const token = (i: number) => `${pitchName(48 + steps[i].note + 12 * steps[i].oct)}:${CHORD_TYPES[steps[i].chord].id}${steps[i].accent ? '^' : ''}`;
+  return shortLine(steps, held, token, (i) => steps[i].tie);
 }
 
 /** Drum pattern from rows keyed by voice name. All rows have the same number of steps. */

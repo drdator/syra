@@ -12,8 +12,14 @@ import { loadWasm } from './wasm/render';
 
 const RATE = 44100;
 const CHUNK = 1024;
-/** Peaks at or above this (after the limiter) count as clipping. */
-const CLIP = 0.999;
+/**
+ * The master limiter keeps the output below its ceiling whatever goes in, so the output never
+ * clips; what is heard is how hard it has to work. The demo songs go up to about 3 dB over the
+ * ceiling, on under 0.05% of samples; with every level turned all the way up they go 8 to 11 dB
+ * over, on 1 to 2%. Beyond either of these a mix counts as overloaded.
+ */
+const OVERLOAD_DB = 6;
+const OVERLOAD_PERCENT = 0.5;
 
 export interface Levels {
   /** First bar, and the bar after the last. */
@@ -23,7 +29,11 @@ export interface Levels {
   /** Master output: highest peak, and the average level (RMS) over the stretch, dBFS. */
   peakDb: number;
   rmsDb: number;
-  clipped: boolean;
+  /** Into the master limiter: how far its highest peak goes over the ceiling (dB, 0 if never), and on what share of samples (%). */
+  limiterOverDb: number;
+  limitedPercent: number;
+  /** The limiter has to squash it hard (see OVERLOAD_DB): turn it down. */
+  overloaded: boolean;
   /**
    * Each instrument's highest peak after its fader, dBFS; -Infinity when it is silent. (From the
    * engine's meter reports, 25 a second.)
@@ -66,17 +76,18 @@ async function analyzeRange(wasm: BufferSource | WebAssembly.Module, song: Song,
     let frames = 0;
     const end = to * MAX_STEPS;
     let t0 = Date.now();
+    const reported = (): FromWorklet[] => {
+      const bytes = core.events();
+      return bytes ? (JSON.parse(decoder.decode(bytes)) as FromWorklet[]) : [];
+    };
     for (;;) {
       core.process(left, right);
       let done = false;
-      const reports = core.events();
-      if (reports) {
-        for (const m of JSON.parse(decoder.decode(reports)) as FromWorklet[]) {
-          if (m.t === 'pos') {
-            if (m.step >= end || !m.playing) done = true;
-          } else if (m.t === 'meter') {
-            for (let d = 0; d < DEVICE_IDS.length; d++) if (m.d[d] > peaks[d]) peaks[d] = m.d[d];
-          }
+      for (const m of reported()) {
+        if (m.t === 'pos') {
+          if (m.step >= end || !m.playing) done = true;
+        } else if (m.t === 'meter') {
+          for (let d = 0; d < DEVICE_IDS.length; d++) if (m.d[d] > peaks[d]) peaks[d] = m.d[d];
         }
       }
       for (let i = 0; i < CHUNK; i++) {
@@ -95,13 +106,21 @@ async function analyzeRange(wasm: BufferSource | WebAssembly.Module, song: Song,
     }
     const devices = {} as Record<DeviceId, number>;
     DEVICE_IDS.forEach((d, i) => (devices[d] = db(peaks[i])));
+    // What went into the master limiter over the stretch: the engine counts, and tells when asked.
+    send({ t: 'lim' });
+    const load = reported().find((m) => m.t === 'lim');
+    if (!load) throw new Error('the engine did not report its limiter');
+    const limiterOverDb = load.peak > load.ceil ? db(load.peak / load.ceil) : 0;
+    const limitedPercent = Math.round((1000 * load.over) / frames) / 10;
     return {
       from,
       to,
       seconds: Math.round((frames / RATE) * 10) / 10,
       peakDb: db(peak),
       rmsDb: db(Math.sqrt(sum / (2 * frames))),
-      clipped: peak >= CLIP,
+      limiterOverDb,
+      limitedPercent,
+      overloaded: limiterOverDb > OVERLOAD_DB || limitedPercent > OVERLOAD_PERCENT,
       devices,
     };
   } finally {

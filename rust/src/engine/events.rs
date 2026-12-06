@@ -8,12 +8,16 @@
 //!                                  `bpm` = the tempo playing, `trimmed` = bars cut off the front so far,
 //!                                  `a` = active pattern per track
 //!   {"t":"meter","d":[..5 device peaks..],"m":[left,right]}           post-fader peaks since the last one
+//!   {"t":"lim","peak":1.31,"over":412,"ceil":0.98}                     asked for with `lim`: the highest level
+//!                                  into the master limiter since the last one, the frames it was over
+//!                                  the limiter's ceiling on, and that ceiling
 //! ```
 
 use std::fmt::Write;
 
 use super::position_queue::PositionRecord;
-use super::synth_core::{SynthCore, DEVICE_COUNT, MODE_SONG};
+use super::synth_core::{LimiterLoad, SynthCore, DEVICE_COUNT, MODE_SONG};
+use crate::dsp::fx::limiter::LIMITER_CEILING;
 
 /// Most positions kept for a listener that has stopped listening; the oldest go first.
 const MAX_POSITIONS: usize = 256;
@@ -24,6 +28,7 @@ pub struct EventSink {
     applied: Vec<(i16, f64)>,
     meters: [f32; DEVICE_COUNT + 2],
     has_meters: bool,
+    limiter: Option<LimiterLoad>,
 }
 
 impl Default for EventSink {
@@ -39,11 +44,12 @@ impl EventSink {
             applied: Vec::with_capacity(MAX_APPLIED),
             meters: [0.0; DEVICE_COUNT + 2],
             has_meters: false,
+            limiter: None,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.positions.is_empty() && self.applied.is_empty() && !self.has_meters
+        self.positions.is_empty() && self.applied.is_empty() && !self.has_meters && self.limiter.is_none()
     }
 
     /// Move everything the core has to report into the sink. Does not allocate.
@@ -61,6 +67,16 @@ impl EventSink {
                 self.positions.clear();
             }
             self.positions.push(p);
+        }
+        if let Some(new) = core.take_limiter_report() {
+            // The last one was not read: the two stretches as one.
+            self.limiter = Some(match self.limiter {
+                Some(kept) => LimiterLoad {
+                    peak: if new.peak > kept.peak { new.peak } else { kept.peak },
+                    over: kept.over + new.over,
+                },
+                None => new,
+            });
         }
         if let Some(m) = core.take_meters() {
             if self.has_meters {
@@ -125,6 +141,16 @@ impl EventSink {
                 "],\"m\":[{},{}]}}",
                 finite(self.meters[DEVICE_COUNT] as f64),
                 finite(self.meters[DEVICE_COUNT + 1] as f64)
+            );
+        }
+        if let Some(load) = self.limiter.take() {
+            sep(out, &mut n);
+            let _ = write!(
+                out,
+                "{{\"t\":\"lim\",\"peak\":{},\"over\":{},\"ceil\":{}}}",
+                finite(load.peak),
+                load.over,
+                LIMITER_CEILING
             );
         }
         n
