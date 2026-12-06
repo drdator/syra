@@ -689,6 +689,26 @@ button.audio-chip:hover:not(:disabled) {
   font-weight: 700;
 }
 
+.licences {
+  margin: 2px -6px 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.licences pre {
+  max-height: 240px;
+  margin: 6px 6px 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--ink-3);
+  font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .help-sheet dd {
   margin: 2px 0 11px;
   font-size: 12.5px;
