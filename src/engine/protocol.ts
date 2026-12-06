@@ -10,6 +10,7 @@
  *   unlatch hand every latched param back to its automation (Engine.releaseLatches)
  *   live / hold / adv / skip   live sections (Engine.setLive, setHold, setAdvance, skipSection)
  *   loc     { bar }  go to a bar at the next bar line (Engine.locate)
+ *   shift   { bars } the first bars of the arrangement were cut off (Engine.shiftBack)
  *   tm      the tempo track (Engine.setTempoMap)
  *   lt      the player's tempo, live (Engine.latchTempo)
  *   batch   several of these, handled together between two audio blocks (Engine.atomically)
@@ -22,7 +23,8 @@
  *   chord   audition a chord (MIDI root, chord type)
  *
  * Worklet -> main (FromWorklet):
- *   pos     a position update; `a` = active pattern per track in TRACK_IDS order
+ *   pos     a position update; `a` = active pattern per track in TRACK_IDS order, `trimmed` = bars
+ *           cut off the front so far (Engine.shiftBack)
  *   meter   `d` = post-fader device peaks (DEVICE_IDS order), `m` = master [L, R]
  *   pq      a queued param change was applied (dense index, value)
  *   error   something threw inside the worklet (audio keeps running)
@@ -47,6 +49,7 @@ export type ToWorklet =
   | { t: 'adv'; on: boolean }
   | { t: 'skip' }
   | { t: 'loc'; bar: number }
+  | { t: 'shift'; bars: number }
   | { t: 'tm'; p: TempoPoint[] }
   | { t: 'lt'; v: number }
   | { t: 'batch'; ms: ToWorklet[] }
@@ -65,7 +68,7 @@ export type ToWorklet =
   | { t: 'chord'; note: number; type: number; accent: boolean };
 
 export type FromWorklet =
-  | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; bpm: number; a: number[] }
+  | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; bpm: number; trimmed: number; a: number[] }
   | { t: 'meter'; d: number[]; m: [number, number] }
   | { t: 'pq'; i: number; v: number }
   | { t: 'error'; message: string };

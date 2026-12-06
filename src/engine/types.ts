@@ -59,6 +59,11 @@
  *    GLIDE_STEPS and holds it like a latched knob: while its section repeats, until
  *    releaseLatches() or stop(), or until playback enters a section with tempo points of its own.
  *    Entering a section (live), the tempo glides to wherever it is heading.
+ *  - TRIMMING (a long live set): shiftBack(n) tells the engine that the first n bars of the
+ *    arrangement are gone. Song mode goes on from the same place, which is now n bars earlier
+ *    in song time: nothing is heard. Send it inside atomically(), before the shortened
+ *    arrangement, automation and tempo track. Positions report the bars cut so far (trimmed),
+ *    so a listener can tell a position reported before the cut from one after it.
  *  - ATOMIC CHANGES: everything called inside atomically(fn) reaches the audio thread together,
  *    so playback never sees half of it (for example new patterns without the bars that play them).
  *  - BASS: a step with gate=true plays midi = BASS_BASE_NOTE + note + 12 * oct. If the previous
@@ -101,6 +106,8 @@ export interface EnginePosition {
   bar: number;
   /** The tempo playing (bpm): the song's, or in song mode the tempo track's or the player's. */
   tempo: number;
+  /** Bars cut off the front of the arrangement since loadSong (shiftBack); step counts after them. */
+  trimmed: number;
   /** Pattern index currently sounding per track; -1 if the track is silent (song mode gap). */
   active: Record<TrackId, number>;
 }
@@ -153,6 +160,8 @@ export interface Engine {
   skipSection(): void;
   /** Song mode, playing: go to the start of `bar` at the next bar line (see LOCATE above). */
   locate(bar: number): void;
+  /** The first `bars` bars were cut off the arrangement (see TRIMMING above). */
+  shiftBack(bars: number): void;
   /** The tempo track (see TEMPO above). */
   setTempoMap(points: TempoPoint[]): void;
   /** Live: the player's tempo (see TEMPO above). */

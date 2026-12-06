@@ -3,10 +3,10 @@
  * agent, say), and the sections that have not played yet taken away again. Pure functions over a
  * Song; the store applies their results.
  */
-import { ensureAnchor, hasAnchor, insertEvent, setAnchorValue, truncateEvents, valueAt } from './automation';
-import { createEmptySong } from './factory';
-import { MAX_SECTIONS, MAX_SECTION_NAME, MAX_SONG_BARS, MAX_TEMPO, MIN_TEMPO, PATTERN_COUNT, STEPS_PER_BAR, TRACK_IDS, type TrackId } from './ids';
-import { isPatternEmpty } from './ops';
+import { automatedParams, chaseAt, ensureAnchor, hasAnchor, insertEvent, setAnchorValue, sortEvents, truncateEvents, valueAt } from './automation';
+import { createEmptySong, emptyPattern } from './factory';
+import { MAX_SECTIONS, MAX_SECTION_NAME, MAX_SONG_BARS, MAX_TEMPO, MIN_TEMPO, PATTERN_COUNT, STEPS_PER_BAR, TRACK_IDS, patternName, type TrackId } from './ids';
+import { clonePattern, isPatternEmpty } from './ops';
 import { clampParam, isParamId, type ParamId } from './params';
 import { anchorTempo, clampTempo, insertTempo, tempoAt, truncateTempo } from './tempo';
 import type { AnyPattern, Arrangement, AutomationEvent, SectionMode, Song, TempoPoint } from './types';
@@ -122,6 +122,7 @@ export function appendSections(song: Song, list: readonly NewSection[]): Appende
       for (let b = 0; b < sec.bars; b++) {
         const c = cells?.[b] ?? null;
         if (typeof c === 'number' && !(Number.isInteger(c) && c >= 0 && c < PATTERN_COUNT)) throw new Error(`${what}: ${t} refers to slot ${c}, which does not exist`);
+        if (typeof c === 'number' && isPatternEmpty(slots[t][c])) throw new Error(`${what}: ${t} slot ${patternName(c)} is empty; use - for silence`);
         tracks[t].push(c === null ? -1 : typeof c === 'number' ? c : slotFor(t, c));
       }
     }
@@ -197,4 +198,99 @@ export function dropSections(song: Song, index: number): { arrangement: Arrangem
     automation: truncateEvents(song.automation, length * STEPS_PER_BAR),
     tempoMap: truncateTempo(song.tempoMap, length * STEPS_PER_BAR),
   };
+}
+
+/**
+ * Section `i` as appendSections takes it, so it can be played again: its patterns, every automated
+ * knob's value where it starts and its automation inside, its tempo the same way.
+ */
+export function sectionAsNew(song: Song, i: number): NewSection {
+  const arr = song.arrangement;
+  const from = i < 0 ? 0 : arr.sections[i].start;
+  const to = sectionEnd(arr, i);
+  const a = from * STEPS_PER_BAR;
+  const b = to * STEPS_PER_BAR;
+  const tracks: NewSection['tracks'] = {};
+  for (const t of TRACK_IDS) {
+    const cells = arr.tracks[t].slice(from, to);
+    if (cells.every((c) => c < 0)) continue;
+    const copies = new Map<number, AnyPattern>();
+    tracks[t] = cells.map((c) => {
+      if (c < 0) return null;
+      let p = copies.get(c);
+      if (!p) copies.set(c, (p = clonePattern(song.patterns[t][c])));
+      return p;
+    });
+  }
+  const automation: NewSection['automation'] = [];
+  for (const [p, v] of chaseAt(song.automation, a)) automation.push({ t: 0, p, v });
+  for (const e of song.automation) if (e.t > a && e.t < b) automation.push({ t: e.t - a, p: e.p, v: e.v });
+  const sec = arr.sections[i];
+  const out: NewSection = { name: sec?.name ?? 'Start', mode: sec?.mode ?? 'once', bars: to - from, tracks, automation };
+  if (song.tempoMap.length) {
+    out.tempo = [{ t: 0, bpm: tempoAt(song.tempoMap, a, song.tempo) }];
+    for (const p of song.tempoMap) if (p.t > a && p.t < b) out.tempo.push({ t: p.t - a, bpm: p.bpm });
+  }
+  return out;
+}
+
+export interface Trimmed {
+  /** Bars cut off the front. */
+  bars: number;
+  /** The sections that were cut, as sectionAsNew gives them (the bars before the first section are not one). */
+  cut: NewSection[];
+  /** The song from section `upTo` on: arrangement, automation, tempo track and the values they start from. */
+  song: Song;
+  /** Pattern slots only the cut bars played, now empty. */
+  freed: { track: TrackId; index: number }[];
+}
+
+/**
+ * The song without the bars before section `upTo`, as a long live set sheds what has played:
+ * section `upTo` starts it, automation and tempo carry on from where they were, and the pattern
+ * slots nothing plays any more are emptied for new sections.
+ */
+export function trimSections(song: Song, upTo: number): Trimmed {
+  const arr = song.arrangement;
+  if (!Number.isInteger(upTo) || upTo < 0 || upTo >= arr.sections.length) throw new Error(`there is no section ${upTo}`);
+  const bars = arr.sections[upTo].start;
+  const cut: NewSection[] = [];
+  for (let i = 0; i < upTo; i++) cut.push(sectionAsNew(song, i));
+  const at = bars * STEPS_PER_BAR;
+  const out = structuredClone(song);
+  const length = arr.length - bars;
+  const tracks = perTrack((t) => arr.tracks[t].slice(bars));
+  const freed: Trimmed['freed'] = [];
+  for (const t of TRACK_IDS) {
+    const before = new Set(arr.tracks[t].slice(0, bars));
+    for (const index of before) {
+      if (index < 0 || tracks[t].includes(index)) continue;
+      out.patterns[t][index] = emptyPattern(t) as never;
+      freed.push({ track: t, index });
+    }
+  }
+  const start = arr.loop.start - bars;
+  out.arrangement = {
+    length,
+    tracks,
+    loop: start >= 0 ? { ...arr.loop, start } : { enabled: false, start: 0, end: length },
+    sections: arr.sections.slice(upTo).map((s) => ({ ...s, start: s.start - bars })),
+  };
+  out.arrangement.loop.end = Math.min(length, Math.max(out.arrangement.loop.start + 1, arr.loop.end - bars));
+
+  const events: AutomationEvent[] = [];
+  for (const p of automatedParams(song.automation)) {
+    const v = valueAt(song.automation, p, at, song.params[p]);
+    out.params[p] = v;
+    events.push({ t: 0, p, v });
+  }
+  for (const e of song.automation) if (e.t > at) events.push({ t: e.t - at, p: e.p, v: e.v });
+  out.automation = sortEvents(events);
+
+  if (song.tempoMap.length) {
+    out.tempo = tempoAt(song.tempoMap, at, song.tempo);
+    const map = [{ t: 0, bpm: out.tempo }, ...song.tempoMap.filter((p) => p.t > at).map((p) => ({ t: p.t - at, bpm: p.bpm }))];
+    out.tempoMap = map.length > 1 ? map : [];
+  }
+  return { bars, cut, song: out, freed };
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { valueAt } from './automation';
 import { createDemoSong } from './demo';
-import { PATTERN_COUNT } from './ids';
-import { appendSections, blankLiveSong, dropSections, sectionAt, withAppended, type NewSection } from './live';
+import { PATTERN_COUNT, TRACK_IDS } from './ids';
+import { appendSections, blankLiveSong, dropSections, sectionAt, trimSections, withAppended, type NewSection } from './live';
+import { isPatternEmpty } from './ops';
+import { tempoAt } from './tempo';
 import { parseBass, parseDrums } from './notation';
 import { songProblems } from './serialize';
 import type { Song } from './types';
@@ -101,5 +103,65 @@ describe('dropSections', () => {
     expect(automation.every((e) => e.t < 32)).toBe(true);
     expect(() => dropSections(song, 3)).toThrow(/no section 3/);
     expect(() => dropSections(song, 0)).toThrow(/first bar/);
+  });
+});
+
+describe('trimSections', () => {
+  /** A set of three sections: patterns shared and not, a filter sweep across the cut, a tempo ramp. */
+  function set(): Song {
+    return apply(blankLiveSong('Set', 130), [
+      {
+        name: 'Intro', mode: 'once', bars: 4, tracks: { drumB: [kick, kick, kick, hats], bass1: [riff, riff, null, riff] },
+        automation: [{ t: 0, p: 'bass1.cutoff', v: 0.2 }, { t: 40, p: 'bass1.cutoff', v: 0.6 }],
+        tempo: [{ t: 32, bpm: 130 }, { t: 63, bpm: 134 }],
+      },
+      {
+        name: 'Groove', mode: 'loop', bars: 2, tracks: { drumB: [hats, hats], bass2: [riff, riff] },
+        automation: [{ t: 16, p: 'bass1.cutoff', v: 0.9 }, { t: 0, p: 'delay.feedback', v: 0.5 }],
+      },
+      { name: 'Drop', mode: 'loop', bars: 2, tracks: { drumB: [kick, hats] }, automation: [] },
+    ]);
+  }
+
+  it('the song from the section on plays as before: same patterns, knob values and tempo at every step', () => {
+    const song = set();
+    const r = trimSections(song, 1);
+    expect(r.bars).toBe(4);
+    expect(songProblems(r.song)).toEqual([]);
+    expect(r.song.arrangement.sections.map((s) => [s.start, s.name])).toEqual([[0, 'Groove'], [2, 'Drop']]);
+    for (let t = 0; t < 4 * 16; t++) {
+      const was = t + 64;
+      for (const tr of TRACK_IDS) {
+        const a = song.arrangement.tracks[tr][was >> 4];
+        const b = r.song.arrangement.tracks[tr][t >> 4];
+        expect(b < 0 ? null : r.song.patterns[tr][b]).toEqual(a < 0 ? null : song.patterns[tr][a]);
+      }
+      for (const p of ['bass1.cutoff', 'delay.feedback'] as const) {
+        expect(valueAt(r.song.automation, p, t, r.song.params[p])).toBeCloseTo(valueAt(song.automation, p, was, song.params[p]), 12);
+      }
+      expect(tempoAt(r.song.tempoMap, t, r.song.tempo)).toBe(tempoAt(song.tempoMap, was, song.tempo));
+    }
+  });
+
+  it('empties the slots only the cut bars played, and the cut sections can be played again as they were', () => {
+    const song = set();
+    const r = trimSections(song, 1);
+    // The riff on bass1 played only in the intro; the kick and hats play on.
+    expect(r.freed).toEqual([{ track: 'bass1', index: song.arrangement.tracks.bass1[0] }]);
+    expect(isPatternEmpty(r.song.patterns.bass1[song.arrangement.tracks.bass1[0]])).toBe(true);
+
+    const again = apply(r.song, [{ ...r.cut[0], mode: 'loop' }]);
+    const at = again.arrangement.sections[2].start;
+    for (let b = 0; b < 4; b++) {
+      for (const tr of TRACK_IDS) {
+        const a = song.arrangement.tracks[tr][b];
+        const c = again.arrangement.tracks[tr][at + b];
+        expect(c < 0 ? null : again.patterns[tr][c]).toEqual(a < 0 ? null : song.patterns[tr][a]);
+      }
+    }
+    for (let t = 0; t < 64; t++) {
+      expect(valueAt(again.automation, 'bass1.cutoff', at * 16 + t, again.params['bass1.cutoff'])).toBeCloseTo(valueAt(song.automation, 'bass1.cutoff', t, song.params['bass1.cutoff']), 12);
+      expect(tempoAt(again.tempoMap, at * 16 + t, again.tempo)).toBe(tempoAt(song.tempoMap, t, song.tempo));
+    }
   });
 });
