@@ -1,4 +1,4 @@
-//! Kit B rim shot (`src/dsp/drums/kitB/Rim.ts`).
+//! Kit B rim shot.
 //!
 //! Three short, high, inharmonic decaying sines (a rim "ping" around 1.7 kHz with partials below
 //! and above it), started at a non-zero phase for a hard edge, plus a 1 ms band-passed noise

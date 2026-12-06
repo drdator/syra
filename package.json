@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "pretest": "npm run wasm",
     "test": "vitest run",
-    "test:parity": "vitest run --config rust/parity/vitest.config.ts && cargo test --release --manifest-path rust/Cargo.toml",
+    "test:engine": "vitest run --config rust/scenarios/vitest.config.ts && cargo test --release --manifest-path rust/Cargo.toml",
     "ios": "npm run build && ios/build-engine.sh && cd ios && xcodegen generate",
     "live-bridge": "node tools/live-bridge/server.mjs"
   },

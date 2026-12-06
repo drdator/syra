@@ -1,4 +1,4 @@
-//! Small DSP building blocks private to Kit B (`src/dsp/drums/kitB/dsp.ts`). Everything here is
+//! Small DSP building blocks private to Kit B. Everything here is
 //! allocation-free after construction and deterministic.
 
 use crate::math;

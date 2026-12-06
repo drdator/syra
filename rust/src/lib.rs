@@ -10,8 +10,8 @@
 //!  - [`host`]: the engine behind a realtime audio callback, fed from another thread.
 //!  - [`ffi`]: the C API.
 //!
-//! This is a port of the TypeScript engine in `src/dsp` and `src/engine/core`; see PORTING.md for
-//! the rules that keep the two sounding the same.
+//! It renders the same samples on every target: see README.md for the rules that keep it so, and
+//! TESTING.md for how that is checked.
 
 pub mod math;
 pub mod util;

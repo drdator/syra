@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/Metal.ts`.
-//!
 //! The metallic family (cy, oh, ch) shares one source, as in the classic circuit design:
 //! six band-limited square oscillators at inharmonic frequencies, summed. The sum is so dense in
 //! partials above a few kHz that, once band-filtered, it reads as metallic noise.

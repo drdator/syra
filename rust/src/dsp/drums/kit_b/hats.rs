@@ -1,4 +1,4 @@
-//! Kit B open + closed hi-hat pair (`src/dsp/drums/kitB/Hats.ts`).
+//! Kit B open + closed hi-hat pair.
 //!
 //! Both hats read one shared metallic source (so a choked open hat and the closed hat that
 //! chokes it are the same "cymbal"), and each hat has its own colouring filter, bit crusher,

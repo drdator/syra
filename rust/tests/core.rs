@@ -1,0 +1,295 @@
+//! The whole engine (scenarios from `rust/scenarios/core.gen.ts`): the param registry against
+//! the app's, offline renders of the demo songs, and live sessions of protocol messages, with
+//! the audio and every report checked against `golden/core.txt`. Everything goes through the C
+//! API. See TESTING.md.
+//!
+//!   npx vitest run --config rust/scenarios/vitest.config.ts core.gen     (from the repo root)
+//!   cargo test --test core -- --nocapture
+#![cfg(feature = "core")]
+
+mod common;
+
+use serde_json::Value;
+use syra_engine::dsp::bass::bass_voice::{decay_seconds_for, slide_tau_for};
+use syra_engine::dsp::fx::reverb::rt60_for;
+use syra_engine::engine::channel_filter::{filter_hz_for, filter_position_for};
+use syra_engine::engine::ducker::{duck_depth_for, duck_release_beats_for};
+use syra_engine::engine::params::{ParamKind, Params};
+use syra_engine::ffi::*;
+
+/// The golden file of these tests.
+const SUITE: &str = "core";
+
+/// The engine's params are the app's (src/model/params.ts): the same ids in the same order (the
+/// two talk in indexes), with the same kinds, defaults and ranges.
+#[test]
+fn registry_matches() {
+    let params = Params::new();
+    let reference = common::load_json("core_params");
+    let reference = reference.as_array().unwrap();
+    assert_eq!(params.len(), reference.len(), "param count");
+    for (i, r) in reference.iter().enumerate() {
+        let s = &params.specs[i];
+        assert_eq!(s.id, r["id"].as_str().unwrap(), "id of param {i}");
+        let kind = match s.kind {
+            ParamKind::Knob => "knob",
+            ParamKind::Switch => "switch",
+            ParamKind::Select => "select",
+        };
+        assert_eq!(kind, r["kind"].as_str().unwrap(), "kind of {}", s.id);
+        assert_eq!(s.def, r["def"].as_f64().unwrap(), "default of {}", s.id);
+        assert_eq!(s.max, r["max"].as_f64().unwrap(), "max of {}", s.id);
+        assert_eq!(params.index(&s.id), Some(i));
+    }
+}
+
+/// The knob curves the app shows in real units (src/model/curves.ts) are the engine's.
+#[test]
+fn curves_match() {
+    let c = common::load_json("core_curves");
+    let list = |key: &str| -> Vec<f64> { c[key].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+    let check = |what: &str, inputs: &[f64], f: fn(f64) -> f64| {
+        let shown = list(what);
+        assert_eq!(shown.len(), inputs.len(), "{what}");
+        assert!(inputs.len() > 80, "{what}: {} values only", inputs.len());
+        for (&x, &app) in inputs.iter().zip(&shown) {
+            let engine = f(x);
+            // The two `pow`s may differ in the last place.
+            assert!(
+                (engine - app).abs() <= 1e-12 * engine.abs().max(1.0),
+                "{what} at {x}: the engine has {engine}, the app shows {app}"
+            );
+        }
+    };
+    let knobs = list("knobs");
+    check("decaySeconds", &knobs, decay_seconds_for);
+    check("slideTau", &knobs, slide_tau_for);
+    check("rt60", &knobs, rt60_for);
+    check("filterPosition", &knobs, filter_position_for);
+    check("filterHz", &list("positions"), filter_hz_for);
+    check("duckDepth", &knobs, duck_depth_for);
+    check("duckReleaseBeats", &knobs, duck_release_beats_for);
+}
+
+/// Bytes handed to the engine the way a host does: copied into memory it allocated.
+struct Bytes {
+    ptr: *mut u8,
+    len: usize,
+}
+
+impl Bytes {
+    fn new(data: &[u8]) -> Self {
+        let ptr = syra_alloc(data.len());
+        unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len()) };
+        Self { ptr, len: data.len() }
+    }
+}
+
+impl Drop for Bytes {
+    fn drop(&mut self) {
+        unsafe { syra_dealloc(self.ptr, self.len) };
+    }
+}
+
+#[test]
+fn offline_renders() {
+    let index = common::load_json("core_renders");
+    let index = index.as_array().unwrap();
+    assert!(index.len() >= 10, "{} renders only; write the scenarios again", index.len());
+    for r in index {
+        let name = r["name"].as_str().unwrap();
+        let song = serde_json::to_vec(&common::load_json(r["song"].as_str().unwrap())).unwrap();
+        let bars = r["bars"].as_f64().unwrap_or(f64::NAN);
+        let tail = r["tail"].as_f64().unwrap_or(f64::NAN);
+        let engine = syra_new(r["sampleRate"].as_f64().unwrap());
+        assert!(!engine.is_null());
+        let song = Bytes::new(&song);
+        let total = unsafe {
+            syra_render_start(engine, song.ptr, song.len, r["patternMode"].as_bool().unwrap() as i32, bars, tail)
+        };
+        let frames = total as usize;
+        assert!(frames > 0, "{name}: nothing to render");
+        let mut left = vec![0f32; frames];
+        let mut right = vec![0f32; frames];
+        // In slices of odd sizes, as the export does between yields.
+        let mut done = 0;
+        let mut k = 0usize;
+        loop {
+            let want = [4096usize, 1, 333, 20000, 128, 77777][k % 6].min(frames - done);
+            k += 1;
+            let n = unsafe { syra_render(engine, left[done..].as_mut_ptr(), right[done..].as_mut_ptr(), want) };
+            if n == 0 {
+                break;
+            }
+            done += n;
+        }
+        assert_eq!(done, frames, "{name}: frames rendered");
+        unsafe { syra_free(engine) };
+        let l = common::assert_golden(SUITE, &format!("{name}_l"), &left);
+        let r = common::assert_golden(SUITE, &format!("{name}_r"), &right);
+        println!("core {name}: {frames} frames, peak {} / {}, rms {} / {}", l.peak, r.peak, l.rms, r.rms);
+        assert!(left.iter().chain(&right).any(|&x| x.abs() > 0.1), "{name}: next to silence");
+    }
+}
+
+/// The reports as numbers, for the golden file: a line of them per report.
+fn events_as_numbers(name: &str, events: &[Value]) -> Vec<f64> {
+    let mut out = Vec::new();
+    let number = |v: &Value| v.as_f64().unwrap_or_else(|| panic!("{name}: not a number in a report: {v}"));
+    for e in events {
+        match e["t"].as_str() {
+            Some("pos") => {
+                out.push(1.0);
+                out.push(e["playing"].as_bool().expect("playing") as u8 as f64);
+                out.push(match e["mode"].as_str() {
+                    Some("pattern") => 0.0,
+                    Some("song") => 1.0,
+                    other => panic!("{name}: mode {other:?}"),
+                });
+                out.push(number(&e["step"]));
+                out.push(number(&e["bpm"]));
+                out.extend(e["a"].as_array().expect("a").iter().map(number));
+            }
+            Some("meter") => {
+                out.push(2.0);
+                out.extend(e["d"].as_array().expect("d").iter().chain(e["m"].as_array().expect("m")).map(number));
+            }
+            Some("pq") => out.extend([3.0, number(&e["i"]), number(&e["v"])]),
+            _ => panic!("{name}: unexpected report {e}"),
+        }
+    }
+    out
+}
+
+/// Two lists of reports are the same.
+fn assert_events_match(name: &str, actual: &[Value], expected: &[Value]) {
+    let describe = |list: &[Value], i: usize| list.get(i).map_or("(none)".to_string(), |v| v.to_string());
+    for i in 0..actual.len().max(expected.len()) {
+        let (a, e) = match (actual.get(i), expected.get(i)) {
+            (Some(a), Some(e)) => (a, e),
+            _ => panic!(
+                "{name}: {} reports, {} expected; report {i}: {} expected {}",
+                actual.len(),
+                expected.len(),
+                describe(actual, i),
+                describe(expected, i)
+            ),
+        };
+        let same = if a["t"] == "pq" && e["t"] == "pq" {
+            a["i"].as_f64() == e["i"].as_f64() && a["v"].as_f64() == e["v"].as_f64()
+        } else {
+            a == e
+        };
+        assert!(same, "{name}: report {i} differs\n  got      {a}\n  expected {e}");
+    }
+}
+
+fn events_of(engine: *mut Engine, into: &mut Vec<Value>) {
+    unsafe {
+        let len = syra_events(engine);
+        if len == 0 {
+            return;
+        }
+        let text = std::slice::from_raw_parts(syra_events_ptr(engine), len);
+        let list: Value = serde_json::from_slice(text).expect("reports are JSON");
+        into.extend(list.as_array().expect("a JSON array").iter().cloned());
+    }
+}
+
+#[test]
+fn live_sessions() {
+    let index = common::load_json("core_live");
+    let index = index.as_array().unwrap();
+    assert!(index.len() >= 22, "{} sessions only; write the scenarios again", index.len());
+    for name in index {
+        let name = name.as_str().unwrap();
+        let session = common::load_json(name);
+        let sample_rate = session["sampleRate"].as_f64().unwrap();
+        let frames = session["frames"].as_u64().unwrap() as usize;
+        let ops = session["ops"].as_array().unwrap();
+
+        // Straight through the engine, as the worklet drives it.
+        let engine = syra_new(sample_rate);
+        assert!(!engine.is_null());
+        let mut left = vec![0f32; frames];
+        let mut right = vec![0f32; frames];
+        let mut events: Vec<Value> = Vec::new();
+        let mut pos = 0usize;
+        for op in ops {
+            if op["op"] == "m" {
+                let text = Bytes::new(&serde_json::to_vec(&op["m"]).unwrap());
+                assert_eq!(unsafe { syra_message(engine, text.ptr, text.len) }, 1);
+            } else {
+                let n = op["n"].as_u64().unwrap() as usize;
+                unsafe { syra_process(engine, left[pos..].as_mut_ptr(), right[pos..].as_mut_ptr(), n) };
+                pos += n;
+            }
+            events_of(engine, &mut events);
+        }
+        unsafe { syra_free(engine) };
+        assert_eq!(pos, frames, "{name}: frames");
+        common::assert_golden(SUITE, &format!("{name}_l"), &left);
+        common::assert_golden(SUITE, &format!("{name}_r"), &right);
+        common::assert_golden64(SUITE, &format!("{name}_events"), &events_as_numbers(name, &events));
+        let count = |kind: &str| events.iter().filter(|e| e["t"] == kind).count();
+        println!(
+            "core {name}: {frames} frames, {} messages, reports: {} pos, {} meter, {} pq",
+            ops.iter().filter(|o| o["op"] == "m").count(),
+            count("pos"),
+            count("meter"),
+            count("pq")
+        );
+
+        // And behind the audio-callback host: messages posted, then picked up by the next render.
+        // The audio must be the very same samples.
+        let host = syra_host_new(sample_rate);
+        assert!(!host.is_null());
+        let mut host_left = vec![0f32; frames];
+        let mut host_right = vec![0f32; frames];
+        let mut host_events: Vec<Value> = Vec::new();
+        let mut pos = 0usize;
+        let poll = |into: &mut Vec<Value>| unsafe {
+            let mut ptr: *const u8 = std::ptr::null();
+            let len = syra_host_poll(host, &mut ptr);
+            if len > 0 {
+                let list: Value =
+                    serde_json::from_slice(std::slice::from_raw_parts(ptr, len)).expect("reports are JSON");
+                into.extend(list.as_array().unwrap().iter().cloned());
+            }
+        };
+        for op in ops {
+            if op["op"] == "m" {
+                let text = serde_json::to_vec(&op["m"]).unwrap();
+                assert_eq!(unsafe { syra_host_post(host, text.as_ptr(), text.len()) }, 1);
+            } else {
+                let n = op["n"].as_u64().unwrap() as usize;
+                unsafe { syra_host_render(host, host_left[pos..].as_mut_ptr(), host_right[pos..].as_mut_ptr(), n) };
+                pos += n;
+                poll(&mut host_events);
+            }
+        }
+        unsafe { syra_host_flush(host) };
+        poll(&mut host_events);
+        unsafe { syra_host_free(host) };
+        assert!(left == host_left && right == host_right, "{name}: the host renders other samples than the engine");
+        // The same positions and applied params too. (Not in the same order between the two kinds:
+        // a message's reports come with those of the render that picks it up. And not the meters:
+        // a report that is not read in time is merged into the next one.)
+        for kind in ["pos", "pq"] {
+            let only = |list: &[Value]| -> Vec<Value> { list.iter().filter(|e| e["t"] == kind).cloned().collect() };
+            assert_events_match(&format!("{name} (host, {kind})"), &only(&host_events), &only(&events));
+        }
+    }
+}
+
+#[test]
+fn bad_input_is_refused() {
+    assert!(syra_new(0.0).is_null());
+    assert!(syra_new(f64::NAN).is_null());
+    assert!(syra_host_new(-1.0).is_null());
+    let engine = syra_new(48000.0);
+    let text = b"{not json";
+    assert_eq!(unsafe { syra_message(engine, text.as_ptr(), text.len()) }, 0);
+    assert_eq!(unsafe { syra_events(engine) }, 0);
+    unsafe { syra_free(engine) };
+}

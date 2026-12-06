@@ -1,4 +1,4 @@
-//! Sample-accurate step clock (port of `src/engine/core/StepClock.ts`).
+//! Sample-accurate step clock.
 //!
 //! Time is measured in absolute frames (a double holding an integer count of frames rendered
 //! since the core was created). The unshuffled grid time of clock step n is

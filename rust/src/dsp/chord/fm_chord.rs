@@ -1,4 +1,4 @@
-//! FmChord: the FM engine of the chord synth. (Port of `src/dsp/chord/FmChord.ts`.)
+//! FmChord: the FM engine of the chord synth.
 //!
 //! A voice is two identical FM stacks tuned a few cents apart (Detune), which is what makes a
 //! held chord shimmer. A stack is a sine (the carrier, at the note) whose phase is pushed back and

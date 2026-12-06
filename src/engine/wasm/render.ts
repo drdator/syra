@@ -1,15 +1,24 @@
 /**
- * Loading the Rust engine's WebAssembly module on the main thread, and offline rendering with
- * it: Engine.renderWav for the engines that run the Rust core (the counterpart of wav.ts, which
- * renders with the TypeScript core). A render runs in its own instance of the module, so it
- * works before start() and while playing.
+ * Loading the engine's WebAssembly module on the main thread, and offline rendering with it:
+ * Engine.renderWav. A render runs in its own instance of the module (not an
+ * OfflineAudioContext), so it works before start() and while playing, and the file is exactly
+ * what the live engine plays. Deterministic: same song + options = same bytes.
  */
 import type { Song } from '../../model/types';
-import { clampInt } from '../core/SongState';
 import type { RenderOptions } from '../types';
-import { CHUNK, DEFAULT_RENDER_RATE, encodeWavBlob, now, yieldToEventLoop, type RenderedAudio } from '../wav';
+import { encodeWavBlob, now, yieldToEventLoop, type RenderedAudio } from '../wav';
 import { WasmCore } from './api';
 import wasmUrl from './syra_engine.wasm?url';
+
+export const DEFAULT_RENDER_RATE = 44100;
+/** Frames rendered per call into the module (the size does not change the result). */
+const CHUNK = 4096;
+
+/** The sample rate a render runs at: the one asked for, within what the engine takes. */
+export function renderRate(asked: unknown): number {
+  if (typeof asked !== 'number' || !Number.isFinite(asked)) return DEFAULT_RENDER_RATE;
+  return Math.min(192000, Math.max(8000, Math.round(asked)));
+}
 
 export interface LoadedWasm {
   /** The module's bytes: what a worklet is given to compile for itself. */
@@ -37,17 +46,18 @@ export function loadWasm(): Promise<LoadedWasm> {
 }
 
 /**
- * Render a song to float stereo with the Rust engine, in slices of about `sliceMs` of CPU time,
- * yielding to the event loop between them so the page stays responsive (0 = in one go).
- * Same options and same result as renderSongToFloat in wav.ts.
+ * Render a song to float stereo, in slices of about `sliceMs` of CPU time, yielding to the event
+ * loop between them so the page stays responsive (0 = in one go). Pattern mode renders `bars`
+ * bars of the selected patterns (4 if not given); song mode the whole arrangement once, loop
+ * off; then `tailSeconds` (2 if not given) for what rings on.
  */
-export async function renderSongToFloatWasm(
+export async function renderSongToFloat(
   wasm: BufferSource | WebAssembly.Module,
   song: Song,
   options: RenderOptions,
   sliceMs = 12,
 ): Promise<RenderedAudio> {
-  const sampleRate = clampInt(options.sampleRate, 8000, 192000, DEFAULT_RENDER_RATE);
+  const sampleRate = renderRate(options.sampleRate);
   const core = new WasmCore(wasm, sampleRate);
   try {
     const number = (v: unknown) => (typeof v === 'number' ? v : NaN); // NaN = the default
@@ -74,10 +84,10 @@ export async function renderSongToFloatWasm(
   }
 }
 
-/** Engine.renderWav with the Rust engine. Progress: rendering reports 0..0.9, encoding 0.9..1. */
-export async function renderWavWasm(song: Song, options: RenderOptions): Promise<Blob> {
+/** Engine.renderWav. Progress: rendering reports 0..0.9, encoding 0.9..1. */
+export async function renderWav(song: Song, options: RenderOptions, wasm?: BufferSource | WebAssembly.Module): Promise<Blob> {
   const report = options.onProgress;
-  const { module } = await loadWasm();
-  const audio = await renderSongToFloatWasm(module, song, { ...options, onProgress: report ? (f: number) => report(f * 0.9) : undefined });
+  const module = wasm ?? (await loadWasm()).module;
+  const audio = await renderSongToFloat(module, song, { ...options, onProgress: report ? (f: number) => report(f * 0.9) : undefined });
   return encodeWavBlob(audio, report ? (f) => report(0.9 + 0.1 * f) : undefined);
 }

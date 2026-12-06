@@ -1,5 +1,4 @@
-//! Half-band FIR interpolator / decimator pair (factor 2), used to oversample the distortion
-//! (port of `src/dsp/fx/halfband.ts`).
+//! Half-band FIR interpolator / decimator pair (factor 2), used to oversample the distortion.
 //!
 //! A half-band low-pass with N = 4K - 1 taps and centre tap c = 2K - 1 has every other tap equal
 //! to zero (h[i] = 0 for i - c even, i != c) and h[c] = 1/2. The polyphase decomposition therefore

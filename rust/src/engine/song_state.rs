@@ -1,11 +1,9 @@
 //! The core's own copy of the song's sequencing data (patterns, selection, arrangement,
 //! automation), held in pre-allocated arrays so the audio thread never chases object graphs or
-//! allocates while sequencing (port of `src/engine/core/SongState.ts`). Every writer sanitizes
-//! its input: indices are clamped, garbage becomes a rest / silence, so a malformed message can
-//! never make playback fail.
+//! allocates while sequencing. Every writer sanitizes its input: indices are clamped, garbage
+//! becomes a rest / silence, so a malformed message can never make playback fail.
 //!
-//! Song data arrives as JSON (`serde_json::Value`): the same documents the TypeScript engine is
-//! given as objects.
+//! Song data arrives as JSON (`serde_json::Value`): the documents the app keeps as objects.
 
 use serde_json::Value;
 

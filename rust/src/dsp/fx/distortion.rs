@@ -1,4 +1,4 @@
-//! Waveshaping distortion, 8x oversampled (port of `src/dsp/fx/Distortion.ts`).
+//! Waveshaping distortion, 8x oversampled.
 //!
 //! Signal path per input sample:
 //!   x * drive -> 2x half-band up (47 taps) -> 2x up (19 taps) -> 2x up (15 taps) -> shaper at 8x

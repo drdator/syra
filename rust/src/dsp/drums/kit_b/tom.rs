@@ -1,4 +1,4 @@
-//! Kit B tom (`src/dsp/drums/kitB/Tom.ts`).
+//! Kit B tom.
 //!
 //! One struct, three registers. A sine with a pitch envelope that starts 80 % above the resting
 //! pitch and settles with a time constant of 22 ms, soft-clipped for punch, plus a little

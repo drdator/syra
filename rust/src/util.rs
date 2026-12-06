@@ -1,4 +1,4 @@
-//! Tiny helpers shared by all DSP units (port of `src/dsp/util.ts`). Behaviour is fixed: renders
+//! Tiny helpers shared by all DSP units. Behaviour is fixed: renders
 //! must stay identical.
 
 use crate::math;
@@ -119,8 +119,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rng_matches_the_typescript_one() {
-        // First values of `new Rng()` in src/dsp/util.ts.
+    fn rng_gives_the_numbers_it_always_gave() {
+        // Every noise source hangs on these: another sequence is another sound.
         let mut r = Rng::default();
         let got: Vec<u32> = (0..4).map(|_| r.next_u32()).collect();
         assert_eq!(got, vec![1_359_758_873, 3_761_132_862, 2_075_758_394, 25_405_621]);

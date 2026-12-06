@@ -1,7 +1,6 @@
 //! 2:1 decimator: linear-phase half-band FIR (Kaiser-windowed sinc) followed by dropping every
 //! other sample. Coefficients are computed in the constructor; every second tap of a half-band
 //! filter is zero, so only the centre tap and the odd-offset pairs are evaluated.
-//! Port of `src/dsp/bass/Decimator.ts`.
 
 use std::f64::consts::PI;
 

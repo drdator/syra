@@ -1,5 +1,4 @@
-//! Feed-forward compressor with soft knee, usable mono (one device) or stereo-linked (master bus)
-//! (port of `src/dsp/fx/Compressor.ts`).
+//! Feed-forward compressor with soft knee, usable mono (one device) or stereo-linked (master bus).
 //!
 //! Detector: instantaneous peak |x| (stereo: max(|l|, |r|)) -> dB -> static gain computer (soft
 //! knee) -> gain-reduction smoothing in the dB domain with separate attack / release one-poles

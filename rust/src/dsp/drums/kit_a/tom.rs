@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/Tom.ts`.
-//!
 //! lt / mt / ht: a damped sine resonator with a slight downward pitch sweep (starts 20 % sharp,
 //! 25 ms time constant) and a short burst of low-passed noise for the stick.
 //!

@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/Rim.ts`.
-//!
 //! rs: rim shot. Two inharmonic damped sines (455 Hz and 1710 Hz, 1 : 3.76) through a 2-pole
 //! high-pass at 520 Hz, then a soft clipper for a hard, woody edge. Very short (T60 ~ 50 ms).
 

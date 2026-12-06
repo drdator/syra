@@ -12,7 +12,7 @@ import { MessageEngine, plainSong } from './MessageEngine';
 import type { NativeHandlers } from './native';
 import type { ToWorklet } from './protocol';
 import type { RenderOptions } from './types';
-import { renderWavWasm } from './wasm/render';
+import { renderWav } from './wasm/render';
 
 export class NativeEngine extends MessageEngine {
   private isRunning = false;
@@ -73,7 +73,7 @@ export class NativeEngine extends MessageEngine {
 
   renderWav(song: Song, options: RenderOptions): Promise<Blob> {
     // Copy first: the render yields to the event loop and must not see later edits.
-    return renderWavWasm(plainSong(song), options);
+    return renderWav(plainSong(song), options);
   }
 
   dispose(): void {

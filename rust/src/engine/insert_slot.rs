@@ -1,5 +1,4 @@
-//! Routing state of one insert effect: a distortion, the pattern filter or the compressor (port
-//! of `src/engine/core/InsertSlot.ts`).
+//! Routing state of one insert effect: a distortion, the pattern filter or the compressor.
 //!
 //! `want` is where the params say the unit should sit (a target index, -1 = nowhere); `cur` is
 //! where it actually sits. A change never jumps: the unit's wet/dry mix ramps down to dry on the

@@ -1,5 +1,5 @@
 //! Param routing, derived once from the registry ids so that applying a param on the audio
-//! thread is a table lookup and a match (port of `src/engine/core/paramRoutes.ts`).
+//! thread is a table lookup and a match.
 
 use super::ids::{BASS_SYNTH_PARAMS, CHORD_ID, CHORD_SYNTH_PARAMS, DEVICE_IDS, DRUM_IDS, TRACK_IDS};
 use super::params::Params;

@@ -1,4 +1,4 @@
-//! SYRA drum Kit B (`src/dsp/drums/kitB/KitB.ts`): the punchy kit (909 family of sounds), fully
+//! SYRA drum Kit B: the punchy kit (909 family of sounds), fully
 //! synthesized.
 //!
 //! Voice files: kick, snare, tom (lt/mt/ht), rim, clap, cymbals (cr/rd), hats (oh/ch pair with

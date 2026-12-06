@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/KitA.ts`.
-//!
 //! Kit A: the warm analog-style kit. Every sound is synthesized (see the voice files for each
 //! voice's design).
 //!

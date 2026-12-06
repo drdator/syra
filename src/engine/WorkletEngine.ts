@@ -1,21 +1,14 @@
 /**
  * The engine in the browser: owns the AudioContext and an AudioWorkletNode, and passes the
- * protocol messages of MessageEngine to the worklet. The worklet runs the Rust engine compiled to
- * WebAssembly (wasmWorklet.ts), or, when asked to or when that cannot be loaded, the TypeScript
- * engine it was ported from (worklet.ts). The two take the same messages and render the same
- * samples.
+ * protocol messages of MessageEngine to the worklet (worklet.ts), which runs the engine: Rust,
+ * compiled to WebAssembly.
  */
 import type { Song } from '../model/types';
 import { MessageEngine, plainSong } from './MessageEngine';
-import { PROCESSOR_NAME, PROCESSOR_NAME_WASM, type FromWorklet, type ToWorklet } from './protocol';
+import { PROCESSOR_NAME, type FromWorklet, type ToWorklet } from './protocol';
 import type { RenderOptions } from './types';
-import { renderWav } from './wav';
-import { loadWasm, renderWavWasm } from './wasm/render';
-import wasmWorkletUrl from './wasmWorklet.ts?worker&url';
+import { loadWasm, renderWav } from './wasm/render';
 import workletUrl from './worklet.ts?worker&url';
-
-/** Which engine runs in the worklet: the Rust one (WebAssembly) or the TypeScript one. */
-export type EngineKind = 'wasm' | 'js';
 
 export class WorkletEngine extends MessageEngine {
   private ctx: AudioContext | null = null;
@@ -23,16 +16,14 @@ export class WorkletEngine extends MessageEngine {
   private starting: Promise<void> | null = null;
   private isRunning = false;
   private disposed = false;
-  /** The engine in use; 'wasm' falls back to 'js' if the module cannot be loaded. */
-  private kind: EngineKind;
   private readonly encoder = new TextEncoder();
   private readonly decoder = new TextDecoder();
 
-  constructor(kind: EngineKind = 'wasm') {
+  constructor() {
     super();
-    this.kind = kind;
     // Fetch the module ahead of the first click, so that start() does not wait for the network.
-    if (kind === 'wasm') void loadWasm().catch(() => undefined);
+    // (If it fails here, start() tries again and says so.)
+    void loadWasm().catch(() => undefined);
   }
 
   get running(): boolean {
@@ -64,22 +55,14 @@ export class WorkletEngine extends MessageEngine {
     this.ctx = ctx;
     // Resume first, while we are still inside the user gesture's task.
     const resumed = ctx.state === 'suspended' ? ctx.resume() : Promise.resolve();
-    let wasm: ArrayBuffer | null = null;
-    if (this.kind === 'wasm') {
-      try {
-        wasm = (await loadWasm()).bytes;
-      } catch (err) {
-        console.warn('[engine] the WebAssembly engine could not be loaded; using the JavaScript engine', err);
-        this.kind = 'js';
-      }
-    }
-    await ctx.audioWorklet.addModule(wasm ? wasmWorkletUrl : workletUrl);
+    const [wasm] = await Promise.all([loadWasm(), ctx.audioWorklet.addModule(workletUrl)]);
     if (this.disposed || this.ctx !== ctx) throw new Error('engine disposed during start');
-    const node = new AudioWorkletNode(ctx, wasm ? PROCESSOR_NAME_WASM : PROCESSOR_NAME, {
+    const node = new AudioWorkletNode(ctx, PROCESSOR_NAME, {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
-      processorOptions: wasm ? { wasm } : undefined,
+      // The worklet compiles the module for itself, from its bytes.
+      processorOptions: { wasm: wasm.bytes },
     });
     node.port.onmessage = (e: MessageEvent<FromWorklet | ArrayBuffer>) => this.onMessage(e.data);
     node.onprocessorerror = () => console.error('[engine] audio worklet processor error');
@@ -90,7 +73,7 @@ export class WorkletEngine extends MessageEngine {
     this.isRunning = true;
   }
 
-  /** The TypeScript worklet posts report objects; the WebAssembly one a JSON array of them, as bytes. */
+  /** The worklet posts its reports as a JSON array of them, in bytes; its own failures as an object. */
   private onMessage(data: FromWorklet | ArrayBuffer): void {
     if (!(data instanceof ArrayBuffer)) {
       this.receive(data);
@@ -109,12 +92,8 @@ export class WorkletEngine extends MessageEngine {
   protected send(msg: ToWorklet): void {
     const port = this.node?.port;
     if (!port) return;
-    if (this.kind === 'wasm') {
-      const bytes = this.encoder.encode(JSON.stringify(msg));
-      port.postMessage(bytes.buffer, [bytes.buffer]);
-    } else {
-      port.postMessage(msg);
-    }
+    const bytes = this.encoder.encode(JSON.stringify(msg));
+    port.postMessage(bytes.buffer, [bytes.buffer]);
   }
 
   protected suspend(): Promise<void> | null {
@@ -129,8 +108,7 @@ export class WorkletEngine extends MessageEngine {
 
   renderWav(song: Song, options: RenderOptions): Promise<Blob> {
     // Copy first: the render yields to the event loop and must not see later edits.
-    const copy = plainSong(song);
-    return this.kind === 'wasm' ? renderWavWasm(copy, options) : renderWav(copy, options);
+    return renderWav(plainSong(song), options);
   }
 
   dispose(): void {

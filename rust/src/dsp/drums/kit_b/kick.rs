@@ -1,4 +1,4 @@
-//! Kit B bass drum (`src/dsp/drums/kitB/Kick.ts`).
+//! Kit B bass drum.
 //!
 //! A sine whose pitch falls from several times the fundamental down to about 50 Hz in two
 //! exponential stages (a 2.5 ms snap plus a longer sweep), soft-clipped for a slightly squared

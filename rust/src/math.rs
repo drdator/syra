@@ -1,8 +1,9 @@
 //! Math with JavaScript's meaning, the same on every target.
 //!
-//! The engine was first written in TypeScript and its renders are compared against that version,
-//! so arithmetic follows JS: every number is an `f64`, and the helpers here have the rounding and
-//! integer-conversion rules of their `Math.*` namesakes.
+//! The engine was first written in TypeScript, and it still renders what that one did: its
+//! arithmetic follows JS. Every number is an `f64`, and the helpers here have the rounding and
+//! integer-conversion rules of their `Math.*` namesakes. (The songs, and the app around the
+//! engine, are JavaScript's to this day: a value means the same on both sides.)
 //!
 //! Transcendental functions come from the pure-Rust `libm` crate, never from `std` (`f64::sin`
 //! and friends call the platform's C library, which differs between macOS, iOS and WebAssembly).

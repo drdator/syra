@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/Clap.ts`.
-//!
 //! cp: hand clap. White noise through a band-pass at 1 kHz (Q 2.2), gated by four fast
 //! sawtooth-shaped bursts 10 ms apart (each jumps up and decays with a 2.6 ms time constant), and
 //! a separate, wider band-passed noise tail (1.1 kHz, Q 1.4) that starts with the last burst and

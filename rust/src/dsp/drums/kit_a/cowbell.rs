@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/Cowbell.ts`.
-//!
 //! cb: two band-limited square oscillators (540 Hz and 800 Hz) summed through a band-pass
 //! (1 kHz, Q 0.9), with a two-stage decay: a sharp strike (8 ms time constant) on top of a
 //! longer ring (110 ms time constant).

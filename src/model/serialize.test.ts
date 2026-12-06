@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decaySecondsFor } from '../dsp/bass/BassVoice';
+import { decaySecondsFor } from './curves';
 import { MAX_SECTION_NAME, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { PARAM_IDS, defaultParams } from './params';
 import { createEmptySong } from './factory';

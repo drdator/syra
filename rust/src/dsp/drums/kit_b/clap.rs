@@ -1,4 +1,4 @@
-//! Kit B clap (`src/dsp/drums/kitB/Clap.ts`).
+//! Kit B clap.
 //!
 //! White noise through a band-pass centred at 1.6 kHz (Q 1.6) mixed with a little high-passed
 //! "air" above 4 kHz, shaped by an envelope of four fast bursts (at 0, 7, 14.5 and 23 ms, each

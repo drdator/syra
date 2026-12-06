@@ -3,17 +3,13 @@ import { DEMO_SONGS } from '../model/demo';
 import { DEVICE_IDS, TRACK_IDS } from '../model/ids';
 import { PRESETS, presetParams } from '../model/presets';
 import type { Song } from '../model/types';
-import { SynthCore } from './core/SynthCore';
+import { LiveCore } from './test/wasm';
 
 const FS = 48000;
 
-/** Play `bars` bars through the real engine and report what came out. */
+/** Play `bars` bars through the engine and report what came out. */
 function play(song: Song, mode: 'song' | 'pattern', fromBar: number, bars: number, keep = false) {
-  const core = new SynthCore(FS);
-  core.loadSong(song);
-  core.setMode(mode);
-  core.settle();
-  core.play(fromBar);
+  const core = new LiveCore(FS).start(song, mode, fromBar);
   const frames = Math.round((bars * 16 * FS * 60) / (song.tempo * 4));
   const L = new Float32Array(128);
   const R = new Float32Array(128);
@@ -24,19 +20,19 @@ function play(song: Song, mode: 'song' | 'pattern', fromBar: number, bars: numbe
   let finite = true;
   let power = 0;
   for (let done = 0; done < frames; done += 128) {
-    core.process(L, R, 128);
+    core.process(L, R);
     if (keep) left.set(L, done);
-    while (core.positions.shift());
-    core.applied.count = 0;
     for (let i = 0; i < 128; i++) {
       const m = Math.max(Math.abs(L[i]), Math.abs(R[i]));
       if (!Number.isFinite(m)) finite = false;
       else if (m > peak) peak = m;
       power += (L[i] * L[i] + R[i] * R[i]) / 2;
     }
-    const meters = core.takeMeters();
-    if (meters) for (let d = 0; d < devices.length; d++) devices[d] = Math.max(devices[d], meters[d]);
+    for (const m of core.take()) {
+      if (m.t === 'meter') for (let d = 0; d < devices.length; d++) devices[d] = Math.max(devices[d], m.d[d]);
+    }
   }
+  core.dispose();
   return { finite, peak, devices, left, rmsDb: 10 * Math.log10(power / frames) };
 }
 
@@ -46,7 +42,7 @@ const fullBar = (song: Song) => {
   throw new Error('no bar with every track');
 };
 
-describe('the demo songs through the real engine', () => {
+describe('the demo songs through the engine', () => {
   for (const d of DEMO_SONGS) {
     it(`${d.name}: its full section is clean, as loud as a finished track, and every instrument is in it`, () => {
       const song = d.create();
@@ -84,7 +80,7 @@ function apart(a: Float32Array, b: Float32Array) {
   return diff / all;
 }
 
-describe('the presets through the real engine', () => {
+describe('the presets through the engine', () => {
   // What a preset does to a finished song: the first demo, in which every instrument plays.
   const demo = DEMO_SONGS[0];
 

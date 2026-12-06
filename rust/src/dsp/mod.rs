@@ -1,6 +1,6 @@
 //! The DSP units. Each family is behind its own feature so it can be built and tested alone.
 //!
-//! Rules for every unit (from `src/dsp/types.ts`):
+//! Rules for every unit:
 //!  - The constructor takes the sample rate (44100, 48000, 88200, 96000 must all work).
 //!  - `process` is called with arbitrary sub-block ranges `[from, to)`, from 0 samples up to a
 //!    full block, because the engine splits blocks at sequencer events. `from == to` is a no-op.
