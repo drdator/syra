@@ -61,7 +61,7 @@ export abstract class MessageEngine implements Engine {
       this.idle.setPlaying(m.playing);
       const active = {} as Record<TrackId, number>;
       for (let i = 0; i < TRACK_IDS.length; i++) active[TRACK_IDS[i]] = m.a[i] ?? -1;
-      const pos: EnginePosition = { playing: m.playing, mode: m.mode, step: m.step, bar: Math.floor(m.step / 16), tempo: m.bpm, active };
+      const pos: EnginePosition = { playing: m.playing, mode: m.mode, step: m.step, bar: Math.floor(m.step / 16), tempo: m.bpm, trimmed: m.trimmed ?? 0, active };
       for (const cb of this.positionListeners) cb(pos);
     } else if (m.t === 'meter') {
       if (this.idle.report([...m.d, ...m.m])) this.rest();
@@ -163,6 +163,10 @@ export abstract class MessageEngine implements Engine {
 
   locate(bar: number): void {
     if (Number.isFinite(bar)) this.post({ t: 'loc', bar });
+  }
+
+  shiftBack(bars: number): void {
+    if (Number.isInteger(bars) && bars > 0) this.post({ t: 'shift', bars });
   }
 
   setTempoMap(points: TempoPoint[]): void {

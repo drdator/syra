@@ -8,6 +8,7 @@ import { CHORD_ARPS, CHORD_ARP_RATES, CHORD_TYPES } from '../../model/chords';
 import { DEMO_SONGS } from '../../model/demo';
 import { createEmptySong, emptyChordStep } from '../../model/factory';
 import { MAX_STEPS, TRACK_IDS } from '../../model/ids';
+import { trimSections } from '../../model/live';
 import { PARAM_IDS, paramIndex } from '../../model/params';
 import type { ChordPattern, ChordStep, Song } from '../../model/types';
 import type { ToWorklet } from '../protocol';
@@ -361,6 +362,123 @@ describe('the WebAssembly engine', () => {
     expect(positions.some((p) => p.bpm === 96)).toBe(true);
     expect(new Set(positions.map((p) => p.bpm)).size).toBeGreaterThan(20);
     expect(positions[positions.length - 1]).toMatchObject({ playing: false, bpm: song.tempo });
+  });
+
+  describe('cutting what has played off the front (a rolling live set)', () => {
+    /** Two sections, with knob and tempo points on the line between them. */
+    function twoSections(): Song {
+      const song = DEMO_SONGS[0].create();
+      song.arrangement.length = 6;
+      song.arrangement.loop = { enabled: false, start: 0, end: 6 };
+      song.arrangement.sections = [
+        { start: 0, mode: 'once', name: 'a' },
+        { start: 2, mode: 'loop', name: 'b' },
+      ];
+      song.params['bass1.cutoff'] = 0.2;
+      song.automation = [
+        { t: 0, p: 'bass1.cutoff', v: 0.2 },
+        { t: 24, p: 'bass1.cutoff', v: 0.9 },
+        { t: 32, p: 'bass1.cutoff', v: 0.4 },
+        { t: 72, p: 'bass1.cutoff', v: 0.8 },
+      ];
+      song.tempoMap = [
+        { t: 0, bpm: song.tempo },
+        { t: 32, bpm: song.tempo + 12 },
+        { t: 64, bpm: song.tempo - 6 },
+      ];
+      return song;
+    }
+
+    /** What the store sends when playback has entered section `upTo`: the cut, then the shorter song. */
+    function cut(song: Song, upTo: number): ToWorklet {
+      const r = trimSections(song, upTo);
+      return {
+        t: 'batch',
+        ms: [
+          { t: 'shift', bars: r.bars },
+          { t: 'tempo', v: r.song.tempo },
+          { t: 'tm', p: r.song.tempoMap },
+          ...r.freed.map((f) => ({ t: 'pat' as const, track: TRACK_IDS.indexOf(f.track), index: f.index, pattern: r.song.patterns[f.track][f.index] })),
+          { t: 'arr', arrangement: r.song.arrangement },
+          { t: 'auto', events: r.song.automation },
+        ],
+      };
+    }
+
+    /** Play the song live for `blocks` blocks; `onPosition` may answer a position with messages. */
+    function play(song: Song, blocks: number, onPosition: (pos: Extract<ReturnType<LiveCore['take']>[number], { t: 'pos' }>) => ToWorklet[]) {
+      const core = new LiveCore(44100);
+      for (const m of [{ t: 'load', song }, { t: 'mode', mode: 'song' }, { t: 'live', on: true }, { t: 'play', bar: 0 }] as ToWorklet[]) core.send(m);
+      const left = new Float32Array(blocks * 128);
+      const right = new Float32Array(blocks * 128);
+      const positions: { step: number; trimmed: number; block: number; bpm: number; a: number[] }[] = [];
+      for (let b = 0; b < blocks; b++) {
+        core.process(left.subarray(b * 128, (b + 1) * 128), right.subarray(b * 128, (b + 1) * 128));
+        for (const m of core.take()) {
+          expect(m.t).not.toBe('error');
+          if (m.t !== 'pos' || !m.playing) continue;
+          positions.push({ step: m.step, trimmed: m.trimmed, block: b, bpm: m.bpm, a: m.a });
+          for (const answer of onPosition(m)) core.send(answer);
+        }
+      }
+      core.dispose();
+      return { left, right, positions };
+    }
+
+    it('is not heard: the same samples, the same steps at the same time, two bars earlier', () => {
+      const song = twoSections();
+      const blocks = 6000; // about 17 s: section a, then b more than once round
+      const whole = play(song, blocks, () => []);
+      let done = false;
+      const rolled = play(song, blocks, (pos) => {
+        if (done || pos.step < 32) return [];
+        done = true;
+        return [cut(song, 1)];
+      });
+      expect(done).toBe(true);
+      expect(peakOf(whole.left)).toBeGreaterThan(0.1);
+      expect(Buffer.from(rolled.left.buffer).equals(Buffer.from(whole.left.buffer))).toBe(true);
+      expect(Buffer.from(rolled.right.buffer).equals(Buffer.from(whole.right.buffer))).toBe(true);
+
+      // Step for step: the same block, tempo and patterns; the cut steps count from section b.
+      expect(rolled.positions.length).toBe(whole.positions.length);
+      expect(whole.positions.filter((p) => p.step === 32).length).toBeGreaterThan(1);
+      for (const [i, p] of rolled.positions.entries()) {
+        const w = whole.positions[i];
+        // The report that set the cut off was made before it.
+        const before = w.step < 32 || (w.step === 32 && i === whole.positions.findIndex((x) => x.step === 32));
+        expect(p).toEqual({ ...w, step: before ? w.step : w.step - 32, trimmed: before ? 0 : 2 });
+      }
+    });
+
+    it('moves a locate that waits with the song, and counts the bars cut until the next song', () => {
+      const song = twoSections();
+      let sent = 0;
+      const run = play(song, 2400, (pos) => {
+        // In section b (bars 2 to 5): ask for bar 4, and cut in the same breath.
+        if (sent === 0 && pos.step === 33) {
+          sent = 1;
+          return [{ t: 'loc', bar: 4 }, cut(song, 1)];
+        }
+        // Ignored: not a whole number of bars, or more than a song can hold.
+        if (sent === 1 && pos.step === 5) {
+          sent = 2;
+          return [{ t: 'shift', bars: 0.5 }, { t: 'shift', bars: -1 }, { t: 'shift', bars: 1e9 }, { t: 'shift', bars: 'x' as never }, { t: 'shift' } as never];
+        }
+        if (sent === 2 && pos.step === 40) {
+          sent = 3;
+          return [{ t: 'load', song }];
+        }
+        return [];
+      });
+      const steps = run.positions.map((p) => p.step);
+      // Bar 2 (now bar 0) plays out, then playback is in what was bar 4: bar 2 of the shorter song.
+      const at = steps.indexOf(33);
+      expect(steps.slice(at, at + 17)).toEqual([33, ...Array.from({ length: 14 }, (_, i) => 2 + i), 32, 33]);
+      expect(run.positions.slice(at + 1, at + 17).every((p) => p.trimmed === 2)).toBe(true);
+      expect(sent).toBe(3);
+      expect(run.positions[run.positions.length - 1].trimmed).toBe(0);
+    });
   });
 
   it('copes with messages and blocks of any size, and with garbage', () => {
