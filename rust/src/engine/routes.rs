@@ -42,6 +42,8 @@ pub const R_CHORD: u8 = 20;
 pub const R_CH_DUCK: u8 = 21;
 /// name = "source" | "amount" | "release" | "shape": the ducker shared by all channels
 pub const R_DUCK: u8 = 22;
+/// dev = device index: the channel's filter (low-pass, off, high-pass)
+pub const R_CH_FILTER: u8 = 23;
 
 pub struct ParamRoutes {
     pub kind: Vec<u8>,
@@ -79,7 +81,7 @@ pub fn build_param_routes(params: &Params) -> ParamRoutes {
         track[i] = index_of(&TRACK_IDS, head);
         let dev_idx = index_of(&DEVICE_IDS, head);
         if dev_idx >= 0 && parts.len() == 2 {
-            // Channel params first: every device has level/pan/delaySend/reverbSend/dist/mute/solo/duck.
+            // Channel params first: every device has level/pan/delaySend/reverbSend/dist/mute/solo/duck/filter.
             let k = match last {
                 "level" => R_CH_LEVEL,
                 "pan" => R_CH_PAN,
@@ -89,6 +91,7 @@ pub fn build_param_routes(params: &Params) -> ParamRoutes {
                 "mute" => R_CH_MUTE,
                 "solo" => R_CH_SOLO,
                 "duck" => R_CH_DUCK,
+                "filter" => R_CH_FILTER,
                 _ => R_NONE,
             };
             if k != R_NONE {

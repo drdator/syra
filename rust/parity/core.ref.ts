@@ -107,6 +107,29 @@ describe('core references: offline renders', () => {
     writeJson('core_song_tempo', tm);
     render('core_render_song_tempo', 'core_song_tempo', tm, false, null, 1, 44100);
     render('core_render_pattern_tempo', 'core_song_tempo', tm, true, 3, 0.5, 48000);
+    // One with the channel filters: a low-pass and a high-pass that stay, one that sits inside the
+    // dead zone, and two swept by automation (a ramp through the middle, and jumps from end to end).
+    const fl = DEMO_SONGS[2].create();
+    fl.arrangement.length = Math.min(fl.arrangement.length, 6);
+    fl.params['bass1.filter'] = 0.22;
+    fl.params['drumA.filter'] = 0.71;
+    fl.params['bass2.filter'] = 0.515;
+    fl.automation = [
+      ...fl.automation.filter((e) => !e.p.endsWith('.filter')),
+      { t: 0, p: 'chord.filter', v: 0 },
+      { t: 40, p: 'chord.filter', v: 1 },
+      { t: 64.5, p: 'chord.filter', v: 0.5 },
+      { t: 0, p: 'drumB.filter', v: 0.5 },
+      { t: 16, p: 'drumB.filter', v: 0.5 },
+      { t: 16, p: 'drumB.filter', v: 1 },
+      { t: 24, p: 'drumB.filter', v: 1 },
+      { t: 24, p: 'drumB.filter', v: 0 },
+      { t: 48, p: 'drumB.filter', v: 0.3 },
+      { t: 48, p: 'drumB.filter', v: 0.5 },
+    ].sort((a, b) => a.t - b.t);
+    writeJson('core_song_filter', fl);
+    render('core_render_song_filter', 'core_song_filter', fl, false, null, 1, 44100);
+    render('core_render_pattern_filter', 'core_song_filter', fl, true, 2, 0.5, 48000);
     writeJson('core_renders', index);
   });
 });

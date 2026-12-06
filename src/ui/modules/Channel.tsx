@@ -37,7 +37,8 @@ export function Meter(props: { level: () => number; label: string; horizontal?: 
 
 /**
  * The mixer channel of a device, on the device's own panel next to its sound controls: meter,
- * level, pan, the two effect sends, the beat duck, and the distortion, mute and solo switches.
+ * level, pan, the filter (not on a phone, where it is on the mixer page), the two effect sends,
+ * the beat duck, and the distortion, mute and solo switches.
  */
 export function MixGroup(props: { device: DeviceId }) {
   const { state } = useStore();
@@ -47,6 +48,7 @@ export function MixGroup(props: { device: DeviceId }) {
       <Meter level={() => state.meters.devices[d]} label={`${TRACK_LABELS[d]} output level`} />
       <Knob id={`${d}.level`} />
       <Knob id={`${d}.pan`} size="sm" />
+      <Knob id={`${d}.filter`} size="sm" />
       <Knob id={`${d}.delaySend`} size="sm" label="Delay" />
       <Knob id={`${d}.reverbSend`} size="sm" label="Reverb" />
       <Knob id={`${d}.duck`} size="sm" />

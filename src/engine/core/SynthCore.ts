@@ -19,7 +19,8 @@
  *
  * Signal flow per device (bass1, bass2, drumA, drumB, chord), each mono in its own scratch buffer:
  *   device -> Distortion (own instance, if <dev>.dist) -> PatternFilter (if pcf.target)
- *   -> Compressor mono (if comp.target) -> duck (if <dev>.duck, times duck.amount; set off by duck.source: the beat
+ *   -> Compressor mono (if comp.target) -> channel filter (<dev>.filter: low-pass, off or high-pass)
+ *   -> duck (if <dev>.duck, times duck.amount; set off by duck.source: the beat
  *   or a kit's bass drum) -> fader (level, mute, solo)
  *   -> equal-power pan -> master
  *   and two post-fader mono sends -> Delay and -> Reverb (each adds stereo wet to master).
@@ -61,6 +62,7 @@ import {
 import { PARAMS, PARAM_COUNT, PARAM_IDS, isParamId, paramIndex, type ParamId } from '../../model/params';
 import { isRamped } from '../../model/automation';
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../../model/types';
+import { ChannelFilter } from './ChannelFilter';
 import { Ducker, duckDepthFor } from './Ducker';
 import { InsertSlot } from './InsertSlot';
 import { PositionQueue } from './PositionQueue';
@@ -71,6 +73,7 @@ import {
   R_CH_MUTE,
   R_CH_PAN,
   R_CH_DUCK,
+  R_CH_FILTER,
   R_DUCK,
   R_CH_RSEND,
   R_CH_SEND,
@@ -273,6 +276,8 @@ export class SynthCore {
   /** What sets the envelope off: DUCK_ON_BEAT, or 1 + the index of the kit whose bass drum does. */
   private duckSource = DUCK_ON_BEAT;
   private readonly duckBuf = new Float32Array(BLOCK);
+  /** Each channel's filter. */
+  private readonly filters: ChannelFilter[];
   private mCur = 0;
   private mTgt = 0;
   private readonly smooth: number;
@@ -307,6 +312,7 @@ export class SynthCore {
     this.devBuf = DEVICE_IDS.map(() => new Float32Array(BLOCK));
     this.smooth = smoothCoef(GAIN_SMOOTH_SECONDS, sampleRate);
     this.ducker = new Ducker(sampleRate);
+    this.filters = DEVICE_IDS.map(() => new ChannelFilter(sampleRate));
     this.queueLead = Math.max(1, Math.round(QUEUE_LEAD_SECONDS * sampleRate));
     const ramp = Math.max(1, Math.round(INSERT_RAMP_SECONDS * sampleRate));
     this.distSlots = DEVICE_IDS.map(() => new InsertSlot(ramp));
@@ -589,6 +595,7 @@ export class SynthCore {
       this.sCur[d] = this.sTgt[d];
       this.rsCur[d] = this.rsTgt[d];
       this.dkCur[d] = this.dkTgt[d];
+      this.filters[d].settle();
       if (this.distSlots[d].settle()) this.dists[d].reset();
     }
     this.mCur = this.mTgt;
@@ -743,6 +750,7 @@ export class SynthCore {
       this.insertMono(this.dists[d], this.distSlots[d], buf, a, b);
       if (this.pcfSlot.cur === d) this.insertMono(this.pcf, this.pcfSlot, buf, a, b);
       if (this.compSlot.cur === d) this.insertMono(this.comp, this.compSlot, buf, a, b);
+      this.filters[d].process(buf, a, b);
       if (this.dkCur[d] !== 0 || this.dkTgt[d] !== 0) this.duck(d, buf, a, b, ducked);
       this.mixChannel(d, buf, a, b);
     }
@@ -1407,6 +1415,9 @@ export class SynthCore {
       case R_CH_DUCK:
         this.dkKnob[dev] = v;
         this.dkTgt[dev] = duckDepthFor(v * this.duckAmount);
+        break;
+      case R_CH_FILTER:
+        this.filters[dev].set(v);
         break;
       case R_DUCK:
         if (r.name[i] === 'source') this.duckSource = v;

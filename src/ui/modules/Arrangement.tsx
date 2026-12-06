@@ -4,8 +4,8 @@ import {
   MAX_SONG_BARS,
   PATTERN_COUNT,
   PATTERNS_PER_BANK,
+  DEVICE_IDS,
   STEPS_PER_BAR,
-  TRACK_IDS,
   patternName,
   type TrackId,
 } from '../../model/ids';
@@ -16,11 +16,14 @@ import { AutomationLane } from './AutomationLane';
 import { LiveStrip } from './LiveStrip';
 import { sectionAt, sectionEnd } from '../../model/live';
 import { laneReveal } from '../laneFocus';
+import { page, showPage } from '../page';
 import { TRACK_HUES, TRACK_LABELS, useStore } from '../ctx';
 import { gridKeyNav } from './gridNav';
 import { createPainter } from './paint';
 
 const BANKS = [0, 1, 2, 3];
+/** The rows, top to bottom: the instruments as everywhere else, then the filter's patterns. */
+const ROWS: readonly TrackId[] = [...DEVICE_IDS, 'pcf'];
 const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7];
 
 interface Cell {
@@ -36,13 +39,15 @@ export function Arrangement() {
   // Collapsed by default in pattern mode; follows mode switches, user may override.
   const [open, setOpen] = createSignal(songMode());
   createEffect(on(songMode, (m) => setOpen(m), { defer: true }));
-  // Asked to show a control's automation (from a knob's menu): open, and bring the lane into view.
+  // Asked to show a control's automation (from a knob's menu): open, and bring the lane into view
+  // (on a phone, the page it is on).
   let laneEl: HTMLDivElement | undefined;
   createEffect(
     on(
       laneReveal,
       () => {
         setOpen(true);
+        showPage('song');
         queueMicrotask(() => laneEl?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }));
       },
       { defer: true },
@@ -95,11 +100,11 @@ export function Arrangement() {
 
   /** Every cell in the box from cell a to cell b (tracks by row). */
   const box = (a: Cell, b: Cell) => {
-    const r0 = TRACK_IDS.indexOf(a.track);
-    const r1 = TRACK_IDS.indexOf(b.track);
+    const r0 = ROWS.indexOf(a.track);
+    const r1 = ROWS.indexOf(b.track);
     const out: string[] = [];
     for (let r = Math.min(r0, r1); r <= Math.max(r0, r1); r++) {
-      for (let bar = Math.min(a.bar, b.bar); bar <= Math.max(a.bar, b.bar); bar++) out.push(keyOf({ track: TRACK_IDS[r], bar }));
+      for (let bar = Math.min(a.bar, b.bar); bar <= Math.max(a.bar, b.bar); bar++) out.push(keyOf({ track: ROWS[r], bar }));
     }
     return out;
   };
@@ -212,7 +217,12 @@ export function Arrangement() {
   };
 
   return (
-    <section class="arrangement" classList={{ open: open(), 'song-mode': songMode() }} aria-label="Arrangement" data-page="song">
+    <section
+      class="arrangement"
+      classList={{ open: open(), 'song-mode': songMode(), shown: page() === 'song' }}
+      aria-label="Arrangement"
+      data-page="song"
+    >
       <div class="arr-toolbar">
         <button
           type="button"
@@ -405,7 +415,7 @@ export function Arrangement() {
                 </div>
               </div>
               <div class="arr-rows">
-                <For each={TRACK_IDS}>
+                <For each={ROWS}>
                   {(t, r) => (
                     <div class="arr-row" role="row" style={{ '--hue': TRACK_HUES[t] }}>
                       <span class="arr-track">{TRACK_LABELS[t]}</span>

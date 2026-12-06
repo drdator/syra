@@ -47,6 +47,17 @@ export function formatParam(id: ParamId, value: number, chordMode = 0): string {
     const db = -40 * Math.log10(1 - v);
     return db > 59.5 ? '−∞ dB' : `−${Math.max(1, Math.round(db))} dB`;
   }
+  if (id.endsWith('.filter')) {
+    // A channel's filter, shown as which one and where it cuts. Same curve as the engine
+    // (filterPositionFor and filterHzFor in engine/core/ChannelFilter.ts: off within 0.02 of the
+    // centre, then a low-pass from 20 kHz down to 100 Hz to the left and a high-pass from 20 Hz up
+    // to 8 kHz to the right); format.test.ts holds them together.
+    const d = clamp(value, 0, 1) - 0.5;
+    const a = Math.min(1, (Math.abs(d) - 0.02) / 0.48);
+    if (!(a > 1e-9)) return 'Off';
+    const hz = d < 0 ? 20000 * Math.pow(0.005, a) : 20 * Math.pow(400, a);
+    return `${d < 0 ? 'LP' : 'HP'} ${hz < 999.5 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(hz < 9950 ? 1 : 0)} kHz`}`;
+  }
   if (id === 'duck.release') {
     // Shown as a part of the beat. Same curve as the engine (duckReleaseBeatsFor in
     // engine/core/Ducker.ts: 0.1, 0.7 and 2 beats at the ends and the centre); format.test.ts holds them together.

@@ -44,7 +44,7 @@ describe('param registry', () => {
   });
 
   it('gives every device the whole channel strip, with the beat duck off', () => {
-    expect(CHANNEL_PARAMS).toEqual(['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute', 'solo', 'duck']);
+    expect(CHANNEL_PARAMS).toEqual(['level', 'pan', 'delaySend', 'reverbSend', 'dist', 'mute', 'solo', 'duck', 'filter']);
     for (const d of DEVICE_IDS) {
       for (const name of CHANNEL_PARAMS) expect(isParamId(`${d}.${name}`), `${d}.${name}`).toBe(true);
       const duck = PARAMS[paramIndex(`${d}.duck`)];

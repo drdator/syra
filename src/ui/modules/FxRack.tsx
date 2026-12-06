@@ -4,6 +4,7 @@ import { COMP_TARGETS, DUCK_SOURCES, PCF_TARGETS } from '../../model/params';
 import { Knob } from '../controls/Knob';
 import { ParamSelect, ParamToggle } from '../controls/Switches';
 import { TRACK_HUES, usePlayStep, useStore } from '../ctx';
+import { page } from '../page';
 import { Meter, meterPosition } from './Channel';
 import { ModuleFrame } from './Module';
 import { gridKeyNav } from './gridNav';
@@ -38,7 +39,13 @@ function Unit(props: { title: string; class?: string; hue?: string; note?: strin
 export function EffectsPanel() {
   const { state } = useStore();
   return (
-    <section class="module module-fx" style={{ '--hue': TRACK_HUES.fx }} aria-label="Effects and master" data-page="fx">
+    <section
+      class="module module-fx"
+      classList={{ shown: page() === 'fx' }}
+      style={{ '--hue': TRACK_HUES.fx }}
+      aria-label="Effects and master"
+      data-page="fx"
+    >
       <header class="mod-head">
         <h2 class="mod-title">
           <span class="mod-key" aria-hidden="true" />
