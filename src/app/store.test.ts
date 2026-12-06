@@ -194,6 +194,14 @@ describe('audio', () => {
     expect(s.meters.devices.drumA).toBe(1.2);
     expect(s.meters.devices.chord).toBe(0.7);
     expect(s.meters.master).toEqual([0.3, 0.4]);
+    // A meter falls at a steady rate (meters.test.ts): a moment later, with nothing sounding, the
+    // levels are still nearly there; a higher peak shows at once.
+    engine.emitMeter({ devices: { bass1: 0, bass2: 0.25, drumA: 0, drumB: 0, chord: 0 }, master: [0, 0.9] });
+    expect(s.meters.devices.drumA).toBeGreaterThan(0.6);
+    expect(s.meters.devices.drumA).toBeLessThanOrEqual(1.2);
+    expect(s.meters.devices.bass2).toBe(0.25);
+    expect(s.meters.master[0]).toBeGreaterThan(0.15);
+    expect(s.meters.master[1]).toBe(0.9);
   });
 });
 

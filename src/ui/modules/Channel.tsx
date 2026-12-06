@@ -16,20 +16,31 @@ export function meterPosition(db: number): number {
   return (db + 48) / 51;
 }
 
-/** One meter bar, vertical unless `horizontal`; updates a single transform. */
-export function Meter(props: { level: () => number; label: string; horizontal?: boolean }) {
-  const scale = () => `${props.horizontal ? 'scaleX' : 'scaleY'}(${meterFraction(props.level())})`;
+/**
+ * One meter bar, vertical unless `horizontal`. Its colours lie along its length and stay there
+ * (styles.css: green up to a safe level, yellow over that, red for the last 3 dB before clipping
+ * and past it). A dark cover hides the part above the level, and only that cover's transform
+ * changes.
+ */
+export function Meter(props: { level: () => number; label: string; horizontal?: boolean; turns?: boolean }) {
+  // `turns`: the layout says which way it lies (the mixer's: upright on the board, lying in a
+  // phone's rows), so the bar gets its length as a number and the style sheet scales the cover.
+  const cover = () =>
+    props.turns
+      ? { '--meter': String(meterFraction(props.level())) }
+      : { transform: `${props.horizontal ? 'scaleX' : 'scaleY'}(${1 - meterFraction(props.level())})` };
   return (
     <div
       class="meter"
-      classList={{ 'meter-h': props.horizontal }}
+      classList={{ 'meter-h': props.horizontal, 'meter-turns': props.turns }}
       role="meter"
       aria-label={props.label}
       aria-valuemin={0}
       aria-valuemax={1}
       aria-valuenow={Math.round(props.level() * 100) / 100}
     >
-      <div class="meter-fill" classList={{ hot: props.level() >= 1 }} style={{ transform: scale() }} />
+      <div class="meter-fill" />
+      <div class="meter-cover" style={cover()} />
       <div class="meter-zero" aria-hidden="true" />
     </div>
   );

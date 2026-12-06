@@ -106,6 +106,7 @@ export function App(props: { store: AppStore }) {
         <MobileTabs />
         <main class="rack">
           <Arrangement />
+          <MixerPanel />
           <div class="rack-grid">
             <BassModule device="bass1" />
             <BassModule device="bass2" />
@@ -117,7 +118,6 @@ export function App(props: { store: AppStore }) {
               <EffectsPanel />
             </div>
           </div>
-          <MixerPanel />
         </main>
         <ParamMenu />
         <Show when={store.state.notice}>

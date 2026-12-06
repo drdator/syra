@@ -84,6 +84,7 @@ import { createDemoSong } from '../model/demo';
 import { appendSections, blankLiveSong, dropSections, sectionAt, type Appended, type NewSection } from '../model/live';
 import { clampTempo, rampTempo, truncateTempo } from '../model/tempo';
 import type { AppState, AppStore, Actions, Notice, PatternOp } from './types';
+import { fallenMeters } from './meters';
 
 export * from './types';
 
@@ -571,8 +572,15 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     });
   });
 
+  // The meters go up at once and fall at a steady rate: by as much as the time since the last
+  // report allows (a quarter of a second at most, should the reports have paused).
+  let meterAt = 0;
   const unsubMeter = engine.onMeter((levels) => {
-    if (!disposed) setState('meters', reconcile(levels));
+    if (disposed) return;
+    const now = performance.now();
+    const seconds = Math.min(0.25, Math.max(0, (now - meterAt) / 1000));
+    meterAt = now;
+    setState('meters', reconcile(fallenMeters(unwrap(state.meters), levels, seconds)));
   });
 
   const unsubQueued = engine.onQueuedParam((id, v) => {
