@@ -1,11 +1,13 @@
 import { For, Show, createEffect, createSignal, on, type JSX } from 'solid-js';
 import type { PatternOp } from '../../app/types';
 import { BANK_NAMES, MAX_STEPS, PATTERNS_PER_BANK, patternName, type TrackId } from '../../model/ids';
+import { patternTarget } from '../../midi/targets';
 import type { BassPattern, ChordPattern, DrumPattern, PcfPattern } from '../../model/types';
 import { Stepper } from '../controls/Stepper';
 import { TRACK_LABELS, useStore } from '../ctx';
 import { editorsFull, toggleEditorsFull } from '../editorFull';
 import { ArrowLeft, ArrowRight, CollapseIcon, CopyIcon, Dice, Eraser, ExpandIcon, PasteIcon } from '../icons';
+import { MidiTag } from '../midi';
 
 const BANK_IDX = [0, 1, 2, 3];
 const SLOT_IDX = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -81,6 +83,7 @@ export function PatternSelect(props: { track: TrackId }) {
                 }}
                 data-track={track}
                 data-pattern={index()}
+                data-midi={patternTarget(track, index())}
                 aria-pressed={isSel()}
                 title={
                   isSel() && queued()
@@ -90,6 +93,7 @@ export function PatternSelect(props: { track: TrackId }) {
                 onClick={() => actions.selectPattern(track, index())}
               >
                 <span class="slot-num">{slot + 1}</span>
+                <MidiTag target={patternTarget(track, index())} />
               </button>
             );
           }}

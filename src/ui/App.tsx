@@ -2,6 +2,7 @@ import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
 import { Show, onCleanup, onMount } from 'solid-js';
 import type { AppStore } from '../app/types';
+import { createMidi, type Midi } from '../midi';
 import { ParamMenu } from './controls/paramMenu';
 import { StoreProvider } from './ctx';
 import { cameraSide, watchCameraSide } from './cameraSide';
@@ -14,6 +15,7 @@ import { ChordModule } from './modules/ChordModule';
 import { DrumModule } from './modules/DrumModule';
 import { EffectsPanel, FilterModule } from './modules/FxRack';
 import { MixerPanel } from './modules/Mixer';
+import { MidiDock, MidiProvider, desktopMidiPort } from './midi';
 import { MobileTabs } from './MobileTabs';
 import { ZoomHint } from './ZoomHint';
 
@@ -39,8 +41,12 @@ function KnobDefs() {
   );
 }
 
-export function App(props: { store: AppStore }) {
+export function App(props: { store: AppStore; midi?: Midi }) {
   const store = props.store;
+  // MIDI is the app's own unless one is handed in (a test's, with a controller it plays itself).
+  const ownMidi = props.midi ? null : createMidi(store, { port: desktopMidiPort() });
+  const midi = props.midi ?? ownMidi!;
+  onCleanup(() => ownMidi?.dispose());
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -90,44 +96,48 @@ export function App(props: { store: AppStore }) {
 
   return (
     <StoreProvider value={store}>
-      <div
-        class="syra"
-        classList={{
-          'is-song': store.state.transport.mode === 'song',
-          'is-playing': store.state.transport.playing,
-        }}
-        data-camera={cameraSide() ?? undefined}
-      >
-        <KnobDefs />
-        <Header />
-        <AudioAlert />
-        <ZoomHint />
-        <p class="rotate-hint">Turn your phone sideways: one instrument per screen, a tab for each.</p>
-        <MobileTabs />
-        <main class="rack">
-          <Arrangement />
-          <MixerPanel />
-          <div class="rack-grid">
-            <BassModule device="bass1" />
-            <BassModule device="bass2" />
-            <DrumModule device="drumA" />
-            <DrumModule device="drumB" />
-            <ChordModule />
-            <div class="rack-stack">
-              <FilterModule />
-              <EffectsPanel />
+      <MidiProvider value={midi}>
+        <div
+          class="syra"
+          classList={{
+            'is-song': store.state.transport.mode === 'song',
+            'is-playing': store.state.transport.playing,
+            'midi-learning': midi.state.learning,
+          }}
+          data-camera={cameraSide() ?? undefined}
+        >
+          <KnobDefs />
+          <Header />
+          <AudioAlert />
+          <ZoomHint />
+          <p class="rotate-hint">Turn your phone sideways: one instrument per screen, a tab for each.</p>
+          <MobileTabs />
+          <main class="rack">
+            <Arrangement />
+            <MixerPanel />
+            <div class="rack-grid">
+              <BassModule device="bass1" />
+              <BassModule device="bass2" />
+              <DrumModule device="drumA" />
+              <DrumModule device="drumB" />
+              <ChordModule />
+              <div class="rack-stack">
+                <FilterModule />
+                <EffectsPanel />
+              </div>
             </div>
-          </div>
-        </main>
-        <ParamMenu />
-        <Show when={store.state.notice}>
-          {(n) => (
-            <div class={`toast toast-${n().kind}`} role={n().kind === 'error' ? 'alert' : 'status'} aria-live="polite">
-              {n().text}
-            </div>
-          )}
-        </Show>
-      </div>
+          </main>
+          <ParamMenu />
+          <MidiDock />
+          <Show when={store.state.notice}>
+            {(n) => (
+              <div class={`toast toast-${n().kind}`} role={n().kind === 'error' ? 'alert' : 'status'} aria-live="polite">
+                {n().text}
+              </div>
+            )}
+          </Show>
+        </div>
+      </MidiProvider>
     </StoreProvider>
   );
 }

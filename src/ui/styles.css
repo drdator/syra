@@ -2604,6 +2604,222 @@ span.audio-chip {
   font-size: 11.5px;
 }
 
+/* --- MIDI learn (desktop) -------------------------------------------------------------------
+   While learning, every control that can be mapped wears a violet tint (the one colour nothing
+   else on the panel has); one that is mapped says to what, and the one picked has a frame. */
+.syra {
+  --midi: #b79cff;
+  --midi-ink: #e6dcff;
+  --midi-well: #1d1830;
+}
+
+.midi-button.on {
+  background: #2c2545;
+  border-color: #5a4a94;
+  color: var(--midi-ink);
+}
+
+.transport [data-midi] {
+  position: relative;
+}
+
+.midi-learning [data-param],
+.midi-learning [data-midi] {
+  cursor: pointer;
+}
+
+.midi-tag {
+  position: absolute;
+  inset: -2px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: rgba(183, 156, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(183, 156, 255, 0.4);
+  pointer-events: none;
+}
+
+.midi-tag.mapped {
+  background: rgba(183, 156, 255, 0.36);
+}
+
+.midi-tag.sel {
+  background: rgba(183, 156, 255, 0.46);
+  box-shadow:
+    inset 0 0 0 2px var(--midi),
+    0 0 0 3px rgba(183, 156, 255, 0.3);
+}
+
+.midi-tag b {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--midi-well);
+  color: var(--midi-ink);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+/* The page keeps its last row clear of the dock. */
+.syra.midi-learning {
+  padding-bottom: 64px;
+}
+
+.midi-dock {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  border-top: 1px solid #5a4a94;
+  background: var(--midi-well);
+  box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.5);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.midi-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 9px 14px;
+}
+
+.midi-title {
+  color: var(--midi);
+  font-size: 11.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.midi-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-3);
+}
+
+.midi-device.ok {
+  color: var(--ink-2);
+}
+
+.midi-device.bad {
+  color: #ffb3ad;
+}
+
+.midi-lamp {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+
+.midi-device.ok .midi-lamp {
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+}
+
+.midi-device.bad .midi-lamp {
+  background: var(--rec);
+}
+
+.midi-now {
+  flex: 1 1 280px;
+  min-width: 0;
+  color: var(--ink-2);
+}
+
+.midi-now b {
+  color: var(--ink);
+}
+
+.midi-heard {
+  color: var(--midi);
+  font-style: normal;
+}
+
+.midi-dock .tool {
+  border: 1px solid var(--line-2);
+}
+
+.midi-dock .tool[aria-pressed='true'],
+.midi-dock .tool[aria-expanded='true'] {
+  background: rgba(183, 156, 255, 0.2);
+  color: var(--midi-ink);
+}
+
+.midi-dock .midi-done {
+  border-color: transparent;
+  background: var(--midi);
+  color: #17122b;
+}
+
+.midi-dock .midi-done:hover {
+  background: #cdb9ff;
+  color: #17122b;
+}
+
+.midi-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 3px 18px;
+  max-height: 34vh;
+  margin: 0;
+  padding: 8px 14px 10px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.midi-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.midi-pick {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-align: left;
+}
+
+.midi-pick:hover,
+.midi-list li.sel .midi-pick {
+  background: rgba(183, 156, 255, 0.16);
+  color: var(--ink);
+}
+
+.midi-source {
+  flex: 0 0 152px;
+  color: var(--midi);
+  font-variant-numeric: tabular-nums;
+}
+
+.midi-target {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.midi-all {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
 .toast {
   position: fixed;
   bottom: 26px;
@@ -4522,6 +4738,19 @@ span.audio-chip {
     padding: 0 7px;
   }
 
+}
+
+/* MIDI is for a desk with a controller on it: the phone layouts have none of it. */
+@media (orientation: landscape) and (max-height: 500px), (orientation: portrait) and (max-width: 600px) {
+  .midi-button,
+  .midi-dock,
+  .midi-tag {
+    display: none;
+  }
+
+  .syra.midi-learning {
+    padding-bottom: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

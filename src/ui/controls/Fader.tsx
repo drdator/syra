@@ -1,5 +1,6 @@
 import { Show } from 'solid-js';
 import type { ParamId } from '../../model/params';
+import { MidiTag } from '../midi';
 import { createParamControl } from './paramControl';
 
 /**
@@ -55,6 +56,7 @@ export function Fader(props: { id: ParamId }) {
         <span class="auto-mark" aria-hidden="true" />
       </Show>
       <span class="fader-value">{c.text()}</span>
+      <MidiTag target={props.id} />
     </div>
   );
 }
