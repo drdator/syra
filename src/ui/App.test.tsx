@@ -62,12 +62,18 @@ describe('param coverage', () => {
     expect([...counts.keys()].sort()).toEqual([...PARAM_IDS].sort());
   });
 
-  it('the mixer page has each channel\'s mixer controls and the master level a second time, once each', () => {
+  it('the mixer has each channel\'s mixer controls and the master level a second time; the level as a fader and as a knob', () => {
     const ids = $$('.mixer [data-param]').map((el) => el.dataset.param!);
+    // The board shows the fader and a phone's page the knob: each layout its one.
     const want = ['bass1', 'bass2', 'drumA', 'drumB', 'chord'].flatMap((d) =>
-      ['level', 'pan', 'filter', 'delaySend', 'reverbSend', 'duck', 'dist', 'mute', 'solo'].map((k) => `${d}.${k}`),
+      ['level', 'level', 'pan', 'filter', 'delaySend', 'reverbSend', 'duck', 'dist', 'mute', 'solo'].map((k) => `${d}.${k}`),
     );
-    expect(ids).toEqual([...want, 'master.level']);
+    expect(ids).toEqual([...want, 'master.level', 'master.level']);
+    for (const id of ['bass1.level', 'bass2.level', 'drumA.level', 'drumB.level', 'chord.level', 'master.level']) {
+      expect($$(`.mixer [data-param="${id}"]`).map((el) => el.className.split(' ')[0]), id).toEqual(['fader', 'knob']);
+    }
+    expect($$('.mixer .fader')).toHaveLength(6);
+    expect($$('.module .fader')).toHaveLength(0);
   });
 });
 
@@ -936,6 +942,21 @@ describe('knob', () => {
 
   it('the mixer page: a channel\'s controls there and on its own page are the same ones', () => {
     const pair = (id: string) => [$(`.module [data-param="${id}"]`), $(`.mixer [data-param="${id}"]`)];
+    // A panel of its own under the arrangement, opened and closed by its name like it; closed
+    // to begin with.
+    expect($('.arrangement').nextElementSibling).toBe($('.mixer'));
+    const toggle = $('.mixer .arr-toggle');
+    expect(toggle.textContent).toBe('Mixer');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect($('.mixer').classList.contains('open')).toBe(false);
+    toggle.click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.getAttribute('title')).toBe('Hide the mixer');
+    expect($('.mixer').classList.contains('open')).toBe(true);
+    // The arrangement's own toggle is another matter.
+    expect($('.arrangement .arr-toggle').getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    expect($('.mixer').classList.contains('open')).toBe(false);
     // A row for each channel, named, with its meter; and the master output under them.
     expect($$('.mixer .mixer-row').map((r) => r.getAttribute('aria-label'))).toEqual([
       'Bass 1 mixer channel',
@@ -966,6 +987,94 @@ describe('knob', () => {
     $('.mixer [data-param="chord.solo"]').dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
     expect(spies.exclusiveSwitch).toHaveBeenLastCalledWith('chord.solo', false);
     expect($$('.module [data-param$=".solo"]').filter((e) => e.getAttribute('aria-checked') === 'true').map((e) => e.dataset.param)).toEqual(['chord.solo']);
+  });
+
+  it('a meter keeps its colours in place and uncovers them up to the level', () => {
+    // The part of the bar that stays covered, from the cover's transform or (the mixer's, which
+    // the layout turns) one less the length it is given.
+    const covered = (meter: Element) => {
+      const cover = meter.querySelector<HTMLElement>('.meter-cover')!;
+      const given = cover.style.getPropertyValue('--meter');
+      return given !== '' ? 1 - Number(given) : Number(/^scale[XY]\((.+)\)$/.exec(cover.style.transform)![1]);
+    };
+    const strip = $('.module-bass .ctl-group.mix .meter');
+    const board = $('.mixer .mixer-row .meter');
+    const out = $$('.output-meter .meter');
+    for (const m of [strip, board, ...out]) {
+      expect(m.querySelectorAll('.meter-fill')).toHaveLength(1);
+      expect(m.querySelector<HTMLElement>('.meter-fill')!.getAttribute('style')).toBeNull(); // the colours never move
+      expect(covered(m)).toBe(1);
+    }
+    expect(strip.querySelector<HTMLElement>('.meter-cover')!.style.transform).toMatch(/^scaleY/);
+    expect(out[0].querySelector<HTMLElement>('.meter-cover')!.style.transform).toMatch(/^scaleX/);
+
+    // 0 dB is 48 of the scale's 51 dB up; -12 dB (where yellow starts) 36; past +3 dB it is full.
+    store.setState('meters', 'devices', 'bass1', 1);
+    store.setState('meters', 'master', [10 ** (-12 / 20), 4]);
+    expect(covered(strip)).toBeCloseTo(3 / 51, 10);
+    expect(covered(board)).toBeCloseTo(3 / 51, 10);
+    expect(covered(out[0])).toBeCloseTo(15 / 51, 10);
+    expect(covered(out[1])).toBe(0);
+    expect(covered($$('.mixer .mixer-master .meter')[0])).toBeCloseTo(15 / 51, 10);
+  });
+
+  it('the mixer\'s fader: a slider like a knob, whose cap goes as far as the pointer, up and down only', () => {
+    const fader = $('.mixer .fader[data-param="drumB.level"]');
+    const knobs = () => [$('.mixer .knob[data-param="drumB.level"]'), $('.module [data-param="drumB.level"]')];
+    const level = () => store.state.live['drumB.level'];
+    const at = (x: number, y: number, pointerType = 'mouse', more: PointerEventInit = {}) => ({ clientX: x, clientY: y, pointerType, ...more });
+    expect(fader.getAttribute('role')).toBe('slider');
+    expect(fader.getAttribute('aria-orientation')).toBe('vertical');
+    expect(fader.getAttribute('aria-label')).toBe('Drum B Level');
+    store.setState('live', 'drumB.level', 0.5);
+    expect(fader.getAttribute('aria-valuenow')).toBe('0.5');
+    expect(fader.querySelector('.fader-value')!.textContent).toBe(fader.getAttribute('aria-valuetext'));
+    expect(fader.querySelector<HTMLElement>('.fader-cap')!.style.bottom).toBe('50%');
+    expect(fader.querySelector<HTMLElement>('.fader-mark')!.style.bottom).toBe('75%'); // where a double-click puts it
+
+    // A press changes nothing; a drag is one gesture. (No layout here, so the rail counts as 180 px.)
+    pointer('pointerdown', fader, at(100, 200));
+    expect(spies.beginGesture).toHaveBeenCalledWith('drumB.level');
+    expect(spies.setParam).not.toHaveBeenCalled();
+    pointer('pointermove', fader, at(100, 164));
+    expect(level()).toBeCloseTo(0.5 + 36 / 180, 10);
+    for (const k of knobs()) expect(Number(k.getAttribute('aria-valuenow'))).toBeCloseTo(0.7, 10);
+    expect(fader.querySelector<HTMLElement>('.fader-cap')!.style.bottom).toBe(`${level() * 100}%`);
+    // Sideways counts for nothing; with Shift it goes a fifth as far.
+    pointer('pointermove', fader, at(190, 164));
+    expect(level()).toBeCloseTo(0.7, 10);
+    pointer('pointermove', fader, at(190, 119, 'mouse', { shiftKey: true }));
+    expect(level()).toBeCloseTo(0.7 + 45 / 900, 10);
+    // It stops at its ends.
+    pointer('pointermove', fader, at(190, -400));
+    expect(level()).toBe(1);
+    pointer('pointermove', fader, at(190, 900));
+    expect(level()).toBe(0);
+    pointer('pointerup', fader, at(190, 900));
+    expect(spies.endGesture).toHaveBeenCalledWith('drumB.level');
+
+    // Under a finger too it goes up and down only (a knob there also turns sideways).
+    store.setState('live', 'drumB.level', 0.5);
+    pointer('pointerdown', fader, at(100, 200, 'touch'));
+    pointer('pointermove', fader, at(160, 200, 'touch'));
+    expect(level()).toBe(0.5);
+    pointer('pointermove', fader, at(160, 182, 'touch'));
+    expect(level()).toBeCloseTo(0.6, 10);
+    pointer('pointerup', fader, at(160, 182, 'touch'));
+
+    // The keys, a double-click, and Alt-click as on a knob.
+    key(fader, 'ArrowDown');
+    expect(level()).toBeCloseTo(0.59, 10);
+    key(fader, 'End');
+    expect(level()).toBe(1);
+    fader.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(spies.resetParam).toHaveBeenLastCalledWith('drumB.level');
+    expect(level()).toBe(0.75);
+    store.setState('automated', 'drumB.level', true);
+    expect(fader.classList.contains('automated')).toBe(true);
+    expect(fader.querySelector('.auto-mark')).not.toBeNull();
+    pointer('pointerdown', fader, at(100, 200, 'mouse', { altKey: true }));
+    expect(spies.clearAutomation).toHaveBeenLastCalledWith('drumB.level');
   });
 
   it('Alt-click on the other switches still clears their automation and does not switch them', () => {

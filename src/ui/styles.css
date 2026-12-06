@@ -781,7 +781,8 @@ span.audio-chip {
 }
 
 .module,
-.arrangement {
+.arrangement,
+.mixer {
   background: var(--panel);
   border: 1px solid var(--edge);
   border-radius: 10px;
@@ -1208,6 +1209,11 @@ span.audio-chip {
 /* --- meter --- */
 
 .meter {
+  /* Which way the level rises, and where the colours change on the -48..+3 dB scale: green up to
+     -12 dB (a safe level), yellow to -3 dB, and red from there to clipping (0 dB) and past it. */
+  --meter-up: to top;
+  --meter-safe: calc(100% * 36 / 51);
+  --meter-hot: calc(100% * 45 / 51);
   position: relative;
   flex: none;
   align-self: center;
@@ -1219,19 +1225,31 @@ span.audio-chip {
   border-radius: 2px;
 }
 
+/* The whole bar in its colours, which never move... */
 .meter-fill {
   position: absolute;
   inset: 0;
-  background: var(--hue);
-  transform-origin: bottom;
-  /* Its own layer: the meters move 25 times a second, and as a layer the GPU only rescales the
-     bar instead of the page repainting around it (measured: about a fifth of SYRA's CPU while
-     playing). */
-  will-change: transform;
+  background: linear-gradient(
+    var(--meter-up),
+    var(--ok) 0 var(--meter-safe),
+    var(--key-3) var(--meter-safe) var(--meter-hot),
+    var(--rec) var(--meter-hot)
+  );
 }
 
-.meter-fill.hot {
-  background: var(--rec);
+/* ...and the cover over what is above the level, from the far end. */
+.meter-cover {
+  position: absolute;
+  inset: 0;
+  background: var(--well);
+  transform-origin: top;
+  /* Its own layer: the meters move 25 times a second, and as a layer the GPU only rescales the
+     cover instead of the page repainting around it (measured: about a fifth of SYRA's CPU while
+     playing). */
+  will-change: transform;
+  /* The levels come 25 times a second (a peak at once, then a steady fall: app/meters.ts): glide
+     from each to the next, so the bar moves on every frame and not in steps. */
+  transition: transform 50ms linear;
 }
 
 /* 0 dB on the -48..+3 dB scale. */
@@ -1245,13 +1263,14 @@ span.audio-chip {
 }
 
 .meter-h {
+  --meter-up: to right;
   width: auto;
   height: 7px;
   align-self: auto;
 }
 
-.meter-h .meter-fill {
-  transform-origin: left;
+.meter-h .meter-cover {
+  transform-origin: right;
 }
 
 .meter-h .meter-zero {
@@ -2831,14 +2850,323 @@ span.audio-chip {
 }
 
 /* ------------------------------------------------------------------------------------------
+   The mixer: every channel in one place, and the master output. One markup, two layouts: a
+   board of upright strips (below), and on a phone a page of rows (in the phone tier).
+   ------------------------------------------------------------------------------------------ */
+
+.mixer {
+  /* The one colour of every fader, knob and lamp here. */
+  --mixer-accent: #3dd6cc;
+  min-width: 0;
+}
+
+/* A channel's own colour is on the key by its name; its controls are all in the mixer's. */
+.mixer-row > :not(.mixer-name) {
+  --hue: var(--mixer-accent);
+}
+
+.mixer-row {
+  background: var(--panel-lo);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  border-radius: 7px;
+}
+
+.mixer-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-stretch: 116%;
+  white-space: nowrap;
+}
+
+/* --- fader ---
+   A cap on a rail. The rail is as long as the cap's travel (the cap's middle goes from the
+   rail's foot to its top), so the slot behind it runs half a cap further at each end. */
+
+.fader {
+  --cap-h: 16px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 44px;
+  border-radius: 6px;
+  cursor: ns-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+/* Marks down both sides of the rail, an eighth of the range apart. */
+.fader-rail {
+  position: relative;
+  flex: 1;
+  width: 34px;
+  min-height: 72px;
+  margin: calc(var(--cap-h) / 2) 0;
+  background:
+    repeating-linear-gradient(to top, rgba(255, 255, 255, 0.16) 0 1px, transparent 1px calc((100% - 1px) / 8)) left / 4px 100% no-repeat,
+    repeating-linear-gradient(to top, rgba(255, 255, 255, 0.16) 0 1px, transparent 1px calc((100% - 1px) / 8)) right / 4px 100% no-repeat;
+}
+
+.fader-slot {
+  position: absolute;
+  top: calc(var(--cap-h) / -2 + 1px);
+  bottom: calc(var(--cap-h) / -2 + 1px);
+  left: calc(50% - 3px);
+  width: 6px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+/* Lit from the foot of the slot up to the cap. The bit of slot under the rail's foot is lit
+   whenever it shows (at the bottom of its travel the cap is over it): it is the slot's own, from
+   its inner end up to the rail's foot. */
+.fader-fill,
+.fader-slot::after {
+  position: absolute;
+  width: 2px;
+  background: var(--hue);
+}
+
+.fader-fill {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  transform-origin: bottom;
+}
+
+/* (A pixel clear of the slot's end, and rounded like it.) */
+.fader-slot::after {
+  content: '';
+  bottom: 1px;
+  left: 1px;
+  height: calc(var(--cap-h) / 2 - 3px);
+  border-radius: 0 0 1px 1px;
+}
+
+/* Where a double-click puts it: a brighter mark on both sides. */
+.fader-mark {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(to right, var(--ink-2) 0 5px, transparent 5px calc(100% - 5px), var(--ink-2) calc(100% - 5px));
+}
+
+.fader-cap {
+  position: absolute;
+  right: 5px;
+  left: 5px;
+  height: var(--cap-h);
+  margin-bottom: calc(var(--cap-h) / -2);
+  background: linear-gradient(#565a61, #33363b 46%, #2b2d31 54%, #3a3d42);
+  border: 1px solid #0b0b0c;
+  border-radius: 3px;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* The line across the cap: where it is set. */
+.fader-cap::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 3px;
+  left: 3px;
+  height: 2px;
+  background: var(--ink);
+  border-radius: 1px;
+}
+
+.fader-value {
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.fader:hover .fader-value,
+.fader.dragging .fader-value {
+  color: var(--ink);
+}
+
+/* --- the board (every screen but a phone held sideways) ---
+   A strip per channel, side by side: its name; its fader with the meter beside it on the left;
+   Pan, Filter, the two sends and Duck on the right; Dist, Mute and Solo across its foot. The
+   master's strip is the last one, and only as wide as its fader and meters. */
+@media not all and (orientation: landscape) and (max-height: 500px) {
+  /* Closed until its name is clicked, like the arrangement over it. */
+  .mixer:not(.open) .mixer-grid {
+    display: none;
+  }
+
+  .mixer-grid {
+    --mix-knob: 34px;
+    --key-h: 22px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) max-content;
+    gap: 8px;
+    padding: 0 8px 8px;
+  }
+
+  /* Three strips across where six no longer fit, then two. */
+  @media (max-width: 1100px) {
+    .mixer-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  /* (Two across is for a phone held upright: everything a little closer, so that it fits.) */
+  @media (max-width: 620px) {
+    .mixer-grid {
+      --mix-knob: 30px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .mixer .mixer-row {
+      padding: 8px 6px;
+    }
+
+    .mixer .fader {
+      width: 38px;
+    }
+
+    .mixer .mixer-row > .meter,
+    .mixer .mixer-out {
+      margin-right: 8px;
+    }
+
+    .mixer .tgl {
+      gap: 4px;
+      padding: 0 2px;
+    }
+  }
+
+  /* The knobs wear their names here. */
+  .mixer-heads {
+    display: none;
+  }
+
+  .mixer-row {
+    display: grid;
+    grid-template-columns: max-content max-content repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(5, max-content);
+    grid-template-areas:
+      'name  name  name  name'
+      'fader meter pan   filter'
+      'fader meter dsend rsend'
+      'fader meter duck  duck'
+      'keys  keys  keys  keys';
+    justify-items: center;
+    gap: 8px 0;
+    padding: 8px 10px 10px;
+  }
+
+  .mixer-name {
+    grid-area: name;
+    justify-self: start;
+  }
+
+  .mixer-row > .fader {
+    grid-area: fader;
+    align-self: stretch;
+  }
+
+  /* The meter is as long as the fader's travel, beside it: clear of the cap's halves at the
+     ends, and of the fader's value under it. */
+  .mixer-row > .meter,
+  .mixer-out {
+    grid-area: meter;
+    align-self: stretch;
+    height: auto;
+    margin: calc(var(--cap-h, 16px) / 2) 12px calc(var(--cap-h, 16px) / 2 + 16px) 3px;
+  }
+
+  .mixer-out {
+    display: flex;
+    gap: 2px;
+  }
+
+  .mixer-out > .meter {
+    align-self: stretch;
+    height: auto;
+  }
+
+  .mixer .meter-turns .meter-cover {
+    transform: scaleY(calc(1 - var(--meter, 0)));
+  }
+
+  /* The level is the fader. */
+  .mixer-row > .knob[data-param$='.level'] {
+    display: none;
+  }
+
+  .mixer-row > .knob[data-param$='.pan'] {
+    grid-area: pan;
+  }
+
+  .mixer-row > .knob[data-param$='.filter'] {
+    grid-area: filter;
+  }
+
+  .mixer-row > .knob[data-param$='.delaySend'] {
+    grid-area: dsend;
+  }
+
+  .mixer-row > .knob[data-param$='.reverbSend'] {
+    grid-area: rsend;
+  }
+
+  .mixer-row > .knob[data-param$='.duck'] {
+    grid-area: duck;
+  }
+
+  .mixer .knob-face {
+    width: var(--mix-knob);
+    height: var(--mix-knob);
+  }
+
+  .mixer-keys {
+    display: grid;
+    grid-area: keys;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    justify-self: stretch;
+    gap: 4px;
+  }
+
+  .mixer .tgl {
+    justify-content: center;
+    min-width: 0;
+    height: var(--key-h);
+    padding: 0 4px;
+  }
+
+  /* No knobs and no keys: the fader's row takes what the knobs' rows do in the other strips,
+     and the last row stands in for their keys, so every fader is as long. */
+  .mixer-master {
+    grid-template-columns: max-content max-content;
+    grid-template-rows: max-content 1fr var(--key-h);
+    grid-template-areas:
+      'name  name'
+      'fader meter'
+      '.     .';
+  }
+}
+
+/* ------------------------------------------------------------------------------------------
    Phone, landscape: one page per instrument (and Effects, and Song), one at a time; a tab for
    each. The header is one slim row.
    ------------------------------------------------------------------------------------------ */
 
 .mob-tabs,
 .rotate-hint,
-.bar-icon,
-.mixer {
+.bar-icon {
   display: none;
 }
 
@@ -3751,12 +4079,18 @@ span.audio-chip {
   }
 
   /* --- the mixer ---
-     Every channel a row, in the order of the strip on its instrument's page (meter, the
-     knobs, the three keys), and the master output under them. The knobs' names are over the
-     columns, once, so a row is no taller than a knob. */
+     A page like the others, and rows where the board has strips: every channel a row, in the
+     order of the strip on its instrument's page (meter, the knobs, the three keys), and the
+     master output under them. The level is a knob like the others: the page is too low for a
+     fader. The knobs' names are over the columns, once, so a row is no taller than a knob. */
   .rack > .mixer {
     display: flex;
     flex-direction: column;
+  }
+
+  /* Its name is on its tab, and a page is always open. */
+  .mixer > .arr-toolbar {
+    display: none;
   }
 
   .mixer-grid {
@@ -3797,22 +4131,23 @@ span.audio-chip {
   }
 
   .mixer-row {
-    background: var(--panel-lo);
     border-color: rgba(0, 0, 0, 0.55);
-    border-radius: 7px;
   }
 
   .mixer-name {
-    display: flex;
-    align-items: center;
     justify-self: start;
-    gap: 8px;
-    font-size: 12.5px;
-    font-weight: 700;
-    font-stretch: 116%;
-    white-space: nowrap;
   }
 
+  .mixer .fader {
+    display: none;
+  }
+
+  /* The three keys are cells of the row like the knobs. */
+  .mixer-keys {
+    display: contents;
+  }
+
+  /* The meters lie along the row. */
   .mixer-row > .meter,
   .mixer-out {
     justify-self: stretch;
@@ -3822,6 +4157,27 @@ span.audio-chip {
   .mixer-out {
     display: grid;
     gap: 2px;
+  }
+
+  .mixer .meter-turns {
+    --meter-up: to right;
+    align-self: auto;
+    width: auto;
+    height: 7px;
+  }
+
+  .mixer .meter-turns .meter-cover {
+    transform: scaleX(calc(1 - var(--meter, 0)));
+    transform-origin: right;
+  }
+
+  .mixer .meter-turns .meter-zero {
+    top: 0;
+    right: auto;
+    bottom: 0;
+    left: calc(100% * 48 / 51);
+    width: 1px;
+    height: auto;
   }
 
   .mixer .knob {

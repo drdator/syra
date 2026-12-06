@@ -76,6 +76,7 @@ export interface AppState {
    * When stopped it equals song.selected.
    */
   active: Record<TrackId, number>;
+  /** The levels the meters show: up at once to each peak the engine reports, then falling at a steady rate (meters.ts). */
   meters: MeterLevels;
   /** Params that have at least one automation event (for a marker on the control). */
   automated: Partial<Record<ParamId, boolean>>;
