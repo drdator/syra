@@ -40,7 +40,7 @@ export function MixerPanel() {
       <Fader id={`${d}.level`} />
       <For each={KNOBS}>{(k) => <Knob id={`${d}.${k}`} size="sm" />}</For>
       <div class="mixer-keys">
-        <ParamToggle id={`${d}.dist`} title="Send this channel through the distortion" />
+        <ParamToggle id={`${d}.dist`} title="Send this channel through the distortion" queue />
         <ParamToggle id={`${d}.mute`} title="Mute this channel" queue exclusive />
         <ParamToggle id={`${d}.solo`} title="Solo this channel: silence every channel that is not soloed" queue exclusive />
       </div>

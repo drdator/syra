@@ -13,7 +13,7 @@ import { openParamMenu } from './paramMenu';
  *  - 2-option 'select' params (wave, filter mode): both options are printed side by side and the
  *    current one is raised, with the param's name underneath like a knob label.
  *
- * With `queue` (Mute and Solo), a click while playing does not switch at once: the change waits
+ * With `queue` (Dist, Mute and Solo), a click while playing does not switch at once: the change waits
  * until the instrument's pattern ends, so it lands in time, and the lamp blinks until then. A
  * second click takes it back. A Shift-click switches at once, as every click does when nothing
  * plays.
