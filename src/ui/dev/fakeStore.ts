@@ -335,6 +335,8 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     },
     setRolling: (on) => setState('transport', 'rolling', on),
     playedSections: () => [],
+    namedPatterns: () => new Map(),
+    namePatterns: () => {},
     updateSection: (index, patch) => {
       if (state.song.arrangement.sections[index]) setState('song', 'arrangement', 'sections', index, patch);
     },

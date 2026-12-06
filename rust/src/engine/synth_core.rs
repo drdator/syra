@@ -46,6 +46,7 @@ use crate::dsp::bass::BassVoice;
 use crate::dsp::chord::{ChordSynth, MAX_CHORD_NOTES};
 use crate::dsp::drums::kit_a::KitA;
 use crate::dsp::drums::kit_b::KitB;
+use crate::dsp::fx::limiter::LIMITER_CEILING;
 use crate::dsp::fx::{Compressor, Delay, Distortion, Limiter, PatternFilter, Reverb};
 use crate::math;
 use crate::util::smooth_coef;
@@ -89,6 +90,15 @@ const STEPS: i64 = MAX_STEPS as i64;
 const DEFAULT_TEMPO: f64 = 126.0;
 /// The length in bars of a new song's arrangement (`DEFAULT_SONG_BARS`).
 const DEFAULT_SONG_BARS: usize = 16;
+
+/// How hard the master limiter was driven over a stretch (SynthCore::report_limiter).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LimiterLoad {
+    /// The highest level that went into the limiter (1 = full scale).
+    pub peak: f64,
+    /// Frames on which that level was over the limiter's ceiling.
+    pub over: u64,
+}
 
 /// Queued changes that have been applied, oldest first: `count` pairs of param index and value.
 /// The caller reads them after process() or a setter and sets `count` back to 0.
@@ -449,6 +459,14 @@ pub struct SynthCore {
 
     // --- meters ----------------------------------------------------------------------------
     meter_ready: bool,
+
+    // --- how hard the master limiter is driven (see report_limiter) ----------------------------
+    /// Since the last report: the highest level that went into the limiter, and how many frames
+    /// were over its ceiling.
+    lim_peak: f64,
+    lim_over: u64,
+    /// A report that waits to be taken.
+    lim_report: Option<LimiterLoad>,
     meter_period: i64,
     meter_countdown: i64,
 }
@@ -550,6 +568,9 @@ impl SynthCore {
             mute_index,
             solo_index,
             meter_ready: false,
+            lim_peak: 0.0,
+            lim_over: 0,
+            lim_report: None,
             meter_period,
             meter_countdown: meter_period,
             table,
@@ -954,6 +975,20 @@ impl SynthCore {
         }
     }
 
+    /// Report how hard the master limiter has been driven since the last report (or since the
+    /// core was made): what a measurement asks for when its stretch is over. The limiter keeps
+    /// its output under the ceiling whatever goes in, so the output cannot tell.
+    pub fn report_limiter(&mut self) {
+        self.lim_report = Some(LimiterLoad { peak: self.lim_peak, over: self.lim_over });
+        self.lim_peak = 0.0;
+        self.lim_over = 0;
+    }
+
+    /// The report report_limiter() made, once.
+    pub fn take_limiter_report(&mut self) -> Option<LimiterLoad> {
+        self.lim_report.take()
+    }
+
     /// Meter levels since the last call, or `None` if no report is due yet.
     pub fn take_meters(&mut self) -> Option<[f32; DEVICE_COUNT + 2]> {
         if !self.meter_ready {
@@ -1217,6 +1252,8 @@ impl SynthCore {
         let mut mg = m.m_cur;
         let mt = m.m_tgt;
         let c = m.smooth;
+        let mut lim_peak = self.lim_peak;
+        let mut lim_over = self.lim_over;
         for j in a..b {
             if mg != mt {
                 mg += (mt - mg) * c;
@@ -1235,7 +1272,19 @@ impl SynthCore {
             }
             m.mix_l[j] = l as f32;
             m.mix_r[j] = r as f32;
+            // What the limiter is about to see.
+            let pa = m.mix_l[j].abs();
+            let pb = m.mix_r[j].abs();
+            let p = (if pa > pb { pa } else { pb }) as f64;
+            if p > lim_peak {
+                lim_peak = p;
+            }
+            if p > LIMITER_CEILING {
+                lim_over += 1;
+            }
         }
+        self.lim_peak = lim_peak;
+        self.lim_over = lim_over;
         m.m_cur = mg;
         self.limiter.process_stereo(&mut m.mix_l, &mut m.mix_r, a, b);
         let mut pl = m.master_peak_l;
