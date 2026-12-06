@@ -1,0 +1,2094 @@
+{
+ "params": [
+  {
+   "id": "bass1.wave",
+   "label": "Wave",
+   "kind": "select",
+   "def": 0,
+   "options": [
+    "saw",
+    "square"
+   ]
+  },
+  {
+   "id": "bass1.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "bass1.cutoff",
+   "label": "Cutoff",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "bass1.reso",
+   "label": "Reso",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "bass1.envmod",
+   "label": "Env Mod",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "bass1.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.7
+  },
+  {
+   "id": "bass1.accent",
+   "label": "Accent",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "bass1.slide",
+   "label": "Slide",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "bass2.wave",
+   "label": "Wave",
+   "kind": "select",
+   "def": 0,
+   "options": [
+    "saw",
+    "square"
+   ]
+  },
+  {
+   "id": "bass2.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "bass2.cutoff",
+   "label": "Cutoff",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "bass2.reso",
+   "label": "Reso",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "bass2.envmod",
+   "label": "Env Mod",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "bass2.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.7
+  },
+  {
+   "id": "bass2.accent",
+   "label": "Accent",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "bass2.slide",
+   "label": "Slide",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.accent",
+   "label": "Accent",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "drumA.bd.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.bd.tone",
+   "label": "Tone",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.bd.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "drumA.sd.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.sd.tone",
+   "label": "Tone",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.sd.snappy",
+   "label": "Snappy",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.lt.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.lt.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.mt.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.mt.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.ht.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.ht.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.rs.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.cp.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.cb.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.cy.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.cy.tone",
+   "label": "Tone",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.cy.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "drumA.oh.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumA.oh.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "drumA.ch.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.accent",
+   "label": "Accent",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "drumB.bd.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.bd.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.bd.attack",
+   "label": "Attack",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.bd.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "drumB.sd.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.sd.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.sd.tone",
+   "label": "Tone",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.sd.snappy",
+   "label": "Snappy",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.lt.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.lt.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.lt.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "drumB.mt.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.mt.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.mt.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "drumB.ht.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.ht.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.ht.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "drumB.rs.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.cp.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.cr.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.cr.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.rd.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.rd.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.oh.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.oh.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "drumB.ch.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "drumB.ch.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "chord.ratio",
+   "label": "Ratio",
+   "kind": "select",
+   "def": 1,
+   "options": [
+    "0.5",
+    "1",
+    "2",
+    "3",
+    "3.5",
+    "4",
+    "5",
+    "7"
+   ]
+  },
+  {
+   "id": "chord.fm",
+   "label": "FM",
+   "kind": "knob",
+   "def": 0.35
+  },
+  {
+   "id": "chord.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.45
+  },
+  {
+   "id": "chord.attack",
+   "label": "Attack",
+   "kind": "knob",
+   "def": 0.1
+  },
+  {
+   "id": "chord.release",
+   "label": "Release",
+   "kind": "knob",
+   "def": 0.45
+  },
+  {
+   "id": "chord.detune",
+   "label": "Detune",
+   "kind": "knob",
+   "def": 0.3
+  },
+  {
+   "id": "chord.accent",
+   "label": "Accent",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "chord.mode",
+   "label": "Mode",
+   "kind": "select",
+   "def": 0,
+   "options": [
+    "FM",
+    "VA"
+   ]
+  },
+  {
+   "id": "bass1.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.75
+  },
+  {
+   "id": "bass1.pan",
+   "label": "Pan",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "bass1.delaySend",
+   "label": "Delay",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "bass1.reverbSend",
+   "label": "Reverb",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "bass1.dist",
+   "label": "Dist",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "bass1.mute",
+   "label": "Mute",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "bass1.solo",
+   "label": "Solo",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "bass1.duck",
+   "label": "Duck",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "bass1.filter",
+   "label": "Filter",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "bass2.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.75
+  },
+  {
+   "id": "bass2.pan",
+   "label": "Pan",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "bass2.delaySend",
+   "label": "Delay",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "bass2.reverbSend",
+   "label": "Reverb",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "bass2.dist",
+   "label": "Dist",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "bass2.mute",
+   "label": "Mute",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "bass2.solo",
+   "label": "Solo",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "bass2.duck",
+   "label": "Duck",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "bass2.filter",
+   "label": "Filter",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "drumA.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.75
+  },
+  {
+   "id": "drumA.pan",
+   "label": "Pan",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "drumA.delaySend",
+   "label": "Delay",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "drumA.reverbSend",
+   "label": "Reverb",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "drumA.dist",
+   "label": "Dist",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "drumA.mute",
+   "label": "Mute",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "drumA.solo",
+   "label": "Solo",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "drumA.duck",
+   "label": "Duck",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "drumA.filter",
+   "label": "Filter",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "drumB.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.75
+  },
+  {
+   "id": "drumB.pan",
+   "label": "Pan",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "drumB.delaySend",
+   "label": "Delay",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "drumB.reverbSend",
+   "label": "Reverb",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "drumB.dist",
+   "label": "Dist",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "drumB.mute",
+   "label": "Mute",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "drumB.solo",
+   "label": "Solo",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "drumB.duck",
+   "label": "Duck",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "drumB.filter",
+   "label": "Filter",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "chord.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.75
+  },
+  {
+   "id": "chord.pan",
+   "label": "Pan",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "chord.delaySend",
+   "label": "Delay",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "chord.reverbSend",
+   "label": "Reverb",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "chord.dist",
+   "label": "Dist",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "chord.mute",
+   "label": "Mute",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "chord.solo",
+   "label": "Solo",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "chord.duck",
+   "label": "Duck",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "chord.filter",
+   "label": "Filter",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "delay.steps",
+   "label": "Steps",
+   "kind": "select",
+   "def": 2,
+   "options": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+    "11",
+    "12",
+    "13",
+    "14",
+    "15",
+    "16"
+   ]
+  },
+  {
+   "id": "delay.triplet",
+   "label": "Triplet",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "delay.feedback",
+   "label": "Feedback",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "delay.pan",
+   "label": "Pan",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "delay.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.7
+  },
+  {
+   "id": "reverb.size",
+   "label": "Size",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "reverb.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "reverb.damp",
+   "label": "Damp",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "reverb.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.7
+  },
+  {
+   "id": "dist.amount",
+   "label": "Amount",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "dist.shape",
+   "label": "Shape",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "comp.target",
+   "label": "Target",
+   "kind": "select",
+   "def": 0,
+   "options": [
+    "off",
+    "master",
+    "bass1",
+    "bass2",
+    "drumA",
+    "drumB",
+    "chord"
+   ]
+  },
+  {
+   "id": "comp.ratio",
+   "label": "Ratio",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "comp.threshold",
+   "label": "Thresh",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "pcf.target",
+   "label": "Target",
+   "kind": "select",
+   "def": 0,
+   "options": [
+    "off",
+    "bass1",
+    "bass2",
+    "drumA",
+    "drumB",
+    "chord"
+   ]
+  },
+  {
+   "id": "pcf.mode",
+   "label": "Mode",
+   "kind": "select",
+   "def": 0,
+   "options": [
+    "lp",
+    "bp"
+   ]
+  },
+  {
+   "id": "pcf.freq",
+   "label": "Freq",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "pcf.q",
+   "label": "Q",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "pcf.amount",
+   "label": "Amount",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "pcf.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
+   "id": "duck.source",
+   "label": "Trigger",
+   "kind": "select",
+   "def": 0,
+   "options": [
+    "beat",
+    "drumA",
+    "drumB"
+   ]
+  },
+  {
+   "id": "duck.amount",
+   "label": "Amount",
+   "kind": "knob",
+   "def": 1
+  },
+  {
+   "id": "duck.release",
+   "label": "Release",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "duck.shape",
+   "label": "Shape",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "master.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.75
+  }
+ ],
+ "chordTypes": [
+  {
+   "name": "Major",
+   "short": "M"
+  },
+  {
+   "name": "Minor",
+   "short": "m"
+  },
+  {
+   "name": "Major 7",
+   "short": "M7"
+  },
+  {
+   "name": "Minor 7",
+   "short": "m7"
+  },
+  {
+   "name": "Dominant 7",
+   "short": "7"
+  },
+  {
+   "name": "Sus 2",
+   "short": "s2"
+  },
+  {
+   "name": "Sus 4",
+   "short": "s4"
+  },
+  {
+   "name": "Minor 9",
+   "short": "m9"
+  },
+  {
+   "name": "Major 9",
+   "short": "M9"
+  },
+  {
+   "name": "Diminished",
+   "short": "dim"
+  },
+  {
+   "name": "Fifth",
+   "short": "5"
+  },
+  {
+   "name": "Single note",
+   "short": "1"
+  }
+ ],
+ "chordModes": [
+  {
+   "name": "FM",
+   "select": "Ratio",
+   "options": [
+    "0.5",
+    "1",
+    "2",
+    "3",
+    "3.5",
+    "4",
+    "5",
+    "7"
+   ],
+   "bright": "FM"
+  },
+  {
+   "name": "VA",
+   "select": "Wave",
+   "options": [
+    "Sub",
+    "Saw",
+    "Square",
+    "Pulse",
+    "PWM",
+    "Mix",
+    "Octave",
+    "Fifth"
+   ],
+   "bright": "Cutoff"
+  }
+ ],
+ "kits": {
+  "drumA": [
+   {
+    "id": "bd",
+    "name": "Bass Drum",
+    "params": [
+     "level",
+     "tone",
+     "decay"
+    ]
+   },
+   {
+    "id": "sd",
+    "name": "Snare",
+    "params": [
+     "level",
+     "tone",
+     "snappy"
+    ]
+   },
+   {
+    "id": "lt",
+    "name": "Low Tom",
+    "params": [
+     "level",
+     "tune"
+    ]
+   },
+   {
+    "id": "mt",
+    "name": "Mid Tom",
+    "params": [
+     "level",
+     "tune"
+    ]
+   },
+   {
+    "id": "ht",
+    "name": "High Tom",
+    "params": [
+     "level",
+     "tune"
+    ]
+   },
+   {
+    "id": "rs",
+    "name": "Rim Shot",
+    "params": [
+     "level"
+    ]
+   },
+   {
+    "id": "cp",
+    "name": "Clap",
+    "params": [
+     "level"
+    ]
+   },
+   {
+    "id": "cb",
+    "name": "Cowbell",
+    "params": [
+     "level"
+    ]
+   },
+   {
+    "id": "cy",
+    "name": "Cymbal",
+    "params": [
+     "level",
+     "tone",
+     "decay"
+    ]
+   },
+   {
+    "id": "oh",
+    "name": "Open Hat",
+    "params": [
+     "level",
+     "decay"
+    ]
+   },
+   {
+    "id": "ch",
+    "name": "Closed Hat",
+    "params": [
+     "level"
+    ]
+   }
+  ],
+  "drumB": [
+   {
+    "id": "bd",
+    "name": "Bass Drum",
+    "params": [
+     "level",
+     "tune",
+     "attack",
+     "decay"
+    ]
+   },
+   {
+    "id": "sd",
+    "name": "Snare",
+    "params": [
+     "level",
+     "tune",
+     "tone",
+     "snappy"
+    ]
+   },
+   {
+    "id": "lt",
+    "name": "Low Tom",
+    "params": [
+     "level",
+     "tune",
+     "decay"
+    ]
+   },
+   {
+    "id": "mt",
+    "name": "Mid Tom",
+    "params": [
+     "level",
+     "tune",
+     "decay"
+    ]
+   },
+   {
+    "id": "ht",
+    "name": "High Tom",
+    "params": [
+     "level",
+     "tune",
+     "decay"
+    ]
+   },
+   {
+    "id": "rs",
+    "name": "Rim Shot",
+    "params": [
+     "level"
+    ]
+   },
+   {
+    "id": "cp",
+    "name": "Clap",
+    "params": [
+     "level"
+    ]
+   },
+   {
+    "id": "cr",
+    "name": "Crash",
+    "params": [
+     "level",
+     "tune"
+    ]
+   },
+   {
+    "id": "rd",
+    "name": "Ride",
+    "params": [
+     "level",
+     "tune"
+    ]
+   },
+   {
+    "id": "oh",
+    "name": "Open Hat",
+    "params": [
+     "level",
+     "decay"
+    ]
+   },
+   {
+    "id": "ch",
+    "name": "Closed Hat",
+    "params": [
+     "level",
+     "decay"
+    ]
+   }
+  ]
+ },
+ "presets": {
+  "bass1": [
+   {
+    "name": "Classic",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.4,
+     "reso": 0.6,
+     "envmod": 0.5,
+     "decay": 0.7,
+     "accent": 0.6,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Acid",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.3,
+     "reso": 0.72,
+     "envmod": 0.45,
+     "decay": 0.69,
+     "accent": 0.8,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Squelch",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.55,
+     "reso": 0.78,
+     "envmod": 0.6,
+     "decay": 0.45,
+     "accent": 0.75,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Scream",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.58,
+     "reso": 0.8,
+     "envmod": 0.68,
+     "decay": 0.66,
+     "accent": 0.85,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Hollow",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.32,
+     "reso": 0.5,
+     "envmod": 0.35,
+     "decay": 0.65,
+     "accent": 0.55,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Electro",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.4,
+     "reso": 0.4,
+     "envmod": 0.45,
+     "decay": 0.35,
+     "accent": 0.6,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Round",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.08,
+     "reso": 0.25,
+     "envmod": 0.22,
+     "decay": 0.55,
+     "accent": 0.45,
+     "slide": 0.55
+    }
+   },
+   {
+    "name": "Roll",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.24,
+     "reso": 0.3,
+     "envmod": 0.3,
+     "decay": 0.4,
+     "accent": 0.5,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Warm",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.85,
+     "reso": 0,
+     "envmod": 0.3,
+     "decay": 0.5,
+     "accent": 0.5,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Pluck",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.6,
+     "reso": 0,
+     "envmod": 1,
+     "decay": 0.3,
+     "accent": 0.5,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Sub",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.4,
+     "reso": 0,
+     "envmod": 0,
+     "decay": 0.5,
+     "accent": 0.4,
+     "slide": 0.5
+    }
+   }
+  ],
+  "bass2": [
+   {
+    "name": "Classic",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.4,
+     "reso": 0.6,
+     "envmod": 0.5,
+     "decay": 0.7,
+     "accent": 0.6,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Acid",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.3,
+     "reso": 0.72,
+     "envmod": 0.45,
+     "decay": 0.69,
+     "accent": 0.8,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Squelch",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.55,
+     "reso": 0.78,
+     "envmod": 0.6,
+     "decay": 0.45,
+     "accent": 0.75,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Scream",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.58,
+     "reso": 0.8,
+     "envmod": 0.68,
+     "decay": 0.66,
+     "accent": 0.85,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Hollow",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.32,
+     "reso": 0.5,
+     "envmod": 0.35,
+     "decay": 0.65,
+     "accent": 0.55,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Electro",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.4,
+     "reso": 0.4,
+     "envmod": 0.45,
+     "decay": 0.35,
+     "accent": 0.6,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Round",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.08,
+     "reso": 0.25,
+     "envmod": 0.22,
+     "decay": 0.55,
+     "accent": 0.45,
+     "slide": 0.55
+    }
+   },
+   {
+    "name": "Roll",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.24,
+     "reso": 0.3,
+     "envmod": 0.3,
+     "decay": 0.4,
+     "accent": 0.5,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Warm",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.85,
+     "reso": 0,
+     "envmod": 0.3,
+     "decay": 0.5,
+     "accent": 0.5,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Pluck",
+    "values": {
+     "wave": 0,
+     "cutoff": 0.6,
+     "reso": 0,
+     "envmod": 1,
+     "decay": 0.3,
+     "accent": 0.5,
+     "slide": 0.5
+    }
+   },
+   {
+    "name": "Sub",
+    "values": {
+     "wave": 1,
+     "cutoff": 0.4,
+     "reso": 0,
+     "envmod": 0,
+     "decay": 0.5,
+     "accent": 0.4,
+     "slide": 0.5
+    }
+   }
+  ],
+  "drumA": [
+   {
+    "name": "Classic",
+    "values": {
+     "accent": 0.6,
+     "bd.level": 0.8,
+     "bd.tone": 0.5,
+     "bd.decay": 0.4,
+     "sd.level": 0.8,
+     "sd.tone": 0.5,
+     "sd.snappy": 0.5,
+     "lt.level": 0.8,
+     "lt.tune": 0.5,
+     "mt.level": 0.8,
+     "mt.tune": 0.5,
+     "ht.level": 0.8,
+     "ht.tune": 0.5,
+     "rs.level": 0.8,
+     "cp.level": 0.8,
+     "cb.level": 0.8,
+     "cy.level": 0.8,
+     "cy.tone": 0.5,
+     "cy.decay": 0.4,
+     "oh.level": 0.8,
+     "oh.decay": 0.4,
+     "ch.level": 0.8
+    }
+   },
+   {
+    "name": "House",
+    "values": {
+     "accent": 0.6,
+     "bd.level": 0.95,
+     "bd.tone": 0.45,
+     "bd.decay": 0.65,
+     "sd.level": 0.8,
+     "sd.tone": 0.5,
+     "sd.snappy": 0.5,
+     "lt.level": 0.8,
+     "lt.tune": 0.5,
+     "mt.level": 0.8,
+     "mt.tune": 0.5,
+     "ht.level": 0.8,
+     "ht.tune": 0.5,
+     "rs.level": 0.55,
+     "cp.level": 0.7,
+     "cb.level": 0.45,
+     "cy.level": 0.8,
+     "cy.tone": 0.5,
+     "cy.decay": 0.4,
+     "oh.level": 0.6,
+     "oh.decay": 0.4,
+     "ch.level": 0.55
+    }
+   },
+   {
+    "name": "Electro",
+    "values": {
+     "accent": 0.6,
+     "bd.level": 0.95,
+     "bd.tone": 0.4,
+     "bd.decay": 0.6,
+     "sd.level": 0.85,
+     "sd.tone": 0.5,
+     "sd.snappy": 0.6,
+     "lt.level": 0.7,
+     "lt.tune": 0.5,
+     "mt.level": 0.7,
+     "mt.tune": 0.5,
+     "ht.level": 0.7,
+     "ht.tune": 0.5,
+     "rs.level": 0.8,
+     "cp.level": 0.7,
+     "cb.level": 0.5,
+     "cy.level": 0.8,
+     "cy.tone": 0.5,
+     "cy.decay": 0.4,
+     "oh.level": 0.7,
+     "oh.decay": 0.4,
+     "ch.level": 0.85
+    }
+   },
+   {
+    "name": "Boom",
+    "values": {
+     "accent": 0.6,
+     "bd.level": 0.95,
+     "bd.tone": 0.3,
+     "bd.decay": 0.8,
+     "sd.level": 0.75,
+     "sd.tone": 0.4,
+     "sd.snappy": 0.5,
+     "lt.level": 0.8,
+     "lt.tune": 0.35,
+     "mt.level": 0.8,
+     "mt.tune": 0.4,
+     "ht.level": 0.8,
+     "ht.tune": 0.45,
+     "rs.level": 0.8,
+     "cp.level": 0.7,
+     "cb.level": 0.8,
+     "cy.level": 0.8,
+     "cy.tone": 0.5,
+     "cy.decay": 0.4,
+     "oh.level": 0.65,
+     "oh.decay": 0.4,
+     "ch.level": 0.6
+    }
+   },
+   {
+    "name": "Tight",
+    "values": {
+     "accent": 0.7,
+     "bd.level": 0.8,
+     "bd.tone": 0.65,
+     "bd.decay": 0.15,
+     "sd.level": 0.8,
+     "sd.tone": 0.6,
+     "sd.snappy": 0.35,
+     "lt.level": 0.8,
+     "lt.tune": 0.5,
+     "mt.level": 0.8,
+     "mt.tune": 0.5,
+     "ht.level": 0.8,
+     "ht.tune": 0.5,
+     "rs.level": 0.8,
+     "cp.level": 0.8,
+     "cb.level": 0.8,
+     "cy.level": 0.8,
+     "cy.tone": 0.5,
+     "cy.decay": 0.2,
+     "oh.level": 0.7,
+     "oh.decay": 0.2,
+     "ch.level": 0.7
+    }
+   }
+  ],
+  "drumB": [
+   {
+    "name": "Classic",
+    "values": {
+     "accent": 0.6,
+     "bd.level": 0.8,
+     "bd.tune": 0.5,
+     "bd.attack": 0.5,
+     "bd.decay": 0.4,
+     "sd.level": 0.8,
+     "sd.tune": 0.5,
+     "sd.tone": 0.5,
+     "sd.snappy": 0.5,
+     "lt.level": 0.8,
+     "lt.tune": 0.5,
+     "lt.decay": 0.4,
+     "mt.level": 0.8,
+     "mt.tune": 0.5,
+     "mt.decay": 0.4,
+     "ht.level": 0.8,
+     "ht.tune": 0.5,
+     "ht.decay": 0.4,
+     "rs.level": 0.8,
+     "cp.level": 0.8,
+     "cr.level": 0.8,
+     "cr.tune": 0.5,
+     "rd.level": 0.8,
+     "rd.tune": 0.5,
+     "oh.level": 0.8,
+     "oh.decay": 0.4,
+     "ch.level": 0.8,
+     "ch.decay": 0.4
+    }
+   },
+   {
+    "name": "Techno",
+    "values": {
+     "accent": 0.6,
+     "bd.level": 1,
+     "bd.tune": 0.45,
+     "bd.attack": 0.7,
+     "bd.decay": 0.5,
+     "sd.level": 0.7,
+     "sd.tune": 0.5,
+     "sd.tone": 0.5,
+     "sd.snappy": 0.6,
+     "lt.level": 0.8,
+     "lt.tune": 0.5,
+     "lt.decay": 0.4,
+     "mt.level": 0.8,
+     "mt.tune": 0.5,
+     "mt.decay": 0.4,
+     "ht.level": 0.8,
+     "ht.tune": 0.5,
+     "ht.decay": 0.4,
+     "rs.level": 0.8,
+     "cp.level": 0.65,
+     "cr.level": 0.55,
+     "cr.tune": 0.5,
+     "rd.level": 0.4,
+     "rd.tune": 0.5,
+     "oh.level": 0.55,
+     "oh.decay": 0.45,
+     "ch.level": 0.5,
+     "ch.decay": 0.3
+    }
+   },
+   {
+    "name": "Deep",
+    "values": {
+     "accent": 0.6,
+     "bd.level": 0.95,
+     "bd.tune": 0.4,
+     "bd.attack": 0.4,
+     "bd.decay": 0.6,
+     "sd.level": 0.55,
+     "sd.tune": 0.5,
+     "sd.tone": 0.5,
+     "sd.snappy": 0.5,
+     "lt.level": 0.8,
+     "lt.tune": 0.5,
+     "lt.decay": 0.4,
+     "mt.level": 0.8,
+     "mt.tune": 0.5,
+     "mt.decay": 0.4,
+     "ht.level": 0.8,
+     "ht.tune": 0.5,
+     "ht.decay": 0.4,
+     "rs.level": 0.8,
+     "cp.level": 0.7,
+     "cr.level": 0.5,
+     "cr.tune": 0.5,
+     "rd.level": 0.32,
+     "rd.tune": 0.5,
+     "oh.level": 0.5,
+     "oh.decay": 0.4,
+     "ch.level": 0.8,
+     "ch.decay": 0.4
+    }
+   },
+   {
+    "name": "Crisp",
+    "values": {
+     "accent": 0.6,
+     "bd.level": 0.8,
+     "bd.tune": 0.5,
+     "bd.attack": 0.5,
+     "bd.decay": 0.4,
+     "sd.level": 0.7,
+     "sd.tune": 0.5,
+     "sd.tone": 0.5,
+     "sd.snappy": 0.65,
+     "lt.level": 0.8,
+     "lt.tune": 0.5,
+     "lt.decay": 0.4,
+     "mt.level": 0.8,
+     "mt.tune": 0.5,
+     "mt.decay": 0.4,
+     "ht.level": 0.8,
+     "ht.tune": 0.5,
+     "ht.decay": 0.4,
+     "rs.level": 0.8,
+     "cp.level": 0.8,
+     "cr.level": 0.6,
+     "cr.tune": 0.5,
+     "rd.level": 0.45,
+     "rd.tune": 0.5,
+     "oh.level": 0.6,
+     "oh.decay": 0.35,
+     "ch.level": 0.65,
+     "ch.decay": 0.3
+    }
+   },
+   {
+    "name": "Hard",
+    "values": {
+     "accent": 0.75,
+     "bd.level": 1,
+     "bd.tune": 0.6,
+     "bd.attack": 0.9,
+     "bd.decay": 0.35,
+     "sd.level": 0.8,
+     "sd.tune": 0.55,
+     "sd.tone": 0.65,
+     "sd.snappy": 0.7,
+     "lt.level": 0.8,
+     "lt.tune": 0.5,
+     "lt.decay": 0.3,
+     "mt.level": 0.8,
+     "mt.tune": 0.5,
+     "mt.decay": 0.3,
+     "ht.level": 0.8,
+     "ht.tune": 0.5,
+     "ht.decay": 0.3,
+     "rs.level": 0.8,
+     "cp.level": 0.8,
+     "cr.level": 0.8,
+     "cr.tune": 0.5,
+     "rd.level": 0.8,
+     "rd.tune": 0.5,
+     "oh.level": 0.8,
+     "oh.decay": 0.35,
+     "ch.level": 0.8,
+     "ch.decay": 0.25
+    }
+   }
+  ],
+  "chord": [
+   {
+    "name": "E-Piano",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 1,
+     "fm": 0.35,
+     "decay": 0.45,
+     "attack": 0.1,
+     "release": 0.45,
+     "detune": 0.3,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Bell",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 4,
+     "fm": 0.5,
+     "decay": 0.75,
+     "attack": 0,
+     "release": 0.8,
+     "detune": 0.15,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Glass",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 6,
+     "fm": 0.4,
+     "decay": 0.55,
+     "attack": 0,
+     "release": 0.65,
+     "detune": 0.4,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Hollow",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 2,
+     "fm": 0.45,
+     "decay": 0.8,
+     "attack": 0.15,
+     "release": 0.4,
+     "detune": 0.3,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Organ",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 3,
+     "fm": 0.3,
+     "decay": 1,
+     "attack": 0.05,
+     "release": 0.15,
+     "detune": 0.2,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Deep",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 0,
+     "fm": 0.45,
+     "decay": 0.5,
+     "attack": 0.1,
+     "release": 0.5,
+     "detune": 0.35,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Pluck",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 3,
+     "fm": 0.55,
+     "decay": 0.15,
+     "attack": 0,
+     "release": 0.35,
+     "detune": 0.25,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Stab",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 1,
+     "fm": 0.6,
+     "decay": 0.25,
+     "attack": 0,
+     "release": 0.3,
+     "detune": 0.5,
+     "accent": 0.7
+    }
+   },
+   {
+    "name": "Pad",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 1,
+     "fm": 0.5,
+     "decay": 0.95,
+     "attack": 0.75,
+     "release": 0.75,
+     "detune": 0.7,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Metal",
+    "group": "FM",
+    "values": {
+     "mode": 0,
+     "ratio": 7,
+     "fm": 0.5,
+     "decay": 0.4,
+     "attack": 0,
+     "release": 0.5,
+     "detune": 0.1,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Stab",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 1,
+     "fm": 0.45,
+     "decay": 0.3,
+     "attack": 0,
+     "release": 0.3,
+     "detune": 0.5,
+     "accent": 0.7
+    }
+   },
+   {
+    "name": "Dub",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 5,
+     "fm": 0.38,
+     "decay": 0.2,
+     "attack": 0.05,
+     "release": 0.4,
+     "detune": 0.25,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Pluck",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 6,
+     "fm": 0.35,
+     "decay": 0.25,
+     "attack": 0,
+     "release": 0.35,
+     "detune": 0.2,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Clav",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 3,
+     "fm": 0.55,
+     "decay": 0.2,
+     "attack": 0,
+     "release": 0.2,
+     "detune": 0.1,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Brass",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 1,
+     "fm": 0.5,
+     "decay": 0.6,
+     "attack": 0.45,
+     "release": 0.35,
+     "detune": 0.3,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Strings",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 1,
+     "fm": 0.72,
+     "decay": 0.9,
+     "attack": 0.8,
+     "release": 0.72,
+     "detune": 0.85,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Pad",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 4,
+     "fm": 0.55,
+     "decay": 0.95,
+     "attack": 0.75,
+     "release": 0.75,
+     "detune": 0.6,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Hollow",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 2,
+     "fm": 0.5,
+     "decay": 0.5,
+     "attack": 0.1,
+     "release": 0.4,
+     "detune": 0.4,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Deep",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 0,
+     "fm": 0.4,
+     "decay": 0.45,
+     "attack": 0.1,
+     "release": 0.45,
+     "detune": 0.3,
+     "accent": 0.6
+    }
+   },
+   {
+    "name": "Rave",
+    "group": "VA",
+    "values": {
+     "mode": 1,
+     "ratio": 7,
+     "fm": 0.62,
+     "decay": 0.4,
+     "attack": 0,
+     "release": 0.3,
+     "detune": 1,
+     "accent": 0.7
+    }
+   }
+  ]
+ },
+ "demos": [
+  {
+   "id": "night-shift",
+   "name": "Night Shift"
+  },
+  {
+   "id": "voltage",
+   "name": "Voltage"
+  },
+  {
+   "id": "blue-hour",
+   "name": "Blue Hour"
+  },
+  {
+   "id": "low-orbit",
+   "name": "Low Orbit"
+  },
+  {
+   "id": "technoupplevelse",
+   "name": "En God Technoupplevelse"
+  }
+ ]
+}
