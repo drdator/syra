@@ -4,6 +4,7 @@ import { useStore } from '../ctx';
 import { formatParam, paramName } from '../format';
 import { followParam } from '../laneFocus';
 import { MidiTag } from '../midi';
+import { touchDevice } from '../touchDevice';
 import { openParamMenu } from './paramMenu';
 
 /**
@@ -15,6 +16,8 @@ import { openParamMenu } from './paramMenu';
  *
  * With `queue`, a Shift-click while playing does not switch at once: the change waits until the
  * instrument's pattern ends, and the lamp blinks until then. A second Shift-click takes it back.
+ * On a phone or tablet, where there is no Shift, every tap on such a switch waits like that (and
+ * switches at once when nothing plays): there a change in time with the music is the one wanted.
  *
  * With `exclusive` (Mute and Solo), an Option-click (Alt) works the same switch of every instrument
  * at once, as in Logic Pro: on a switch that is off it turns this one on and all the others off; on
@@ -40,6 +43,8 @@ export function ParamToggle(props: {
   const isChoice = spec.kind === 'select';
   const names = (): [string, string] => props.names ?? (isChoice ? [spec.options![0], spec.options![1]] : ['Off', 'On']);
   const label = () => props.label ?? spec.label;
+  /** Whether this click is to wait for the end of the pattern. */
+  const waits = (e: MouseEvent) => !!props.queue && (e.shiftKey || touchDevice());
 
   const button = (
     <button
@@ -53,21 +58,21 @@ export function ParamToggle(props: {
       title={
         `${props.title ?? paramName(props.id)} (${isChoice ? names()[value()] : formatParam(props.id, value()).toLowerCase()}` +
         `${queued() !== undefined ? `, turns ${formatParam(props.id, queued()!).toLowerCase()} when the pattern ends` : ''})` +
-        `${props.queue ? '\nShift-click to switch when the pattern ends' : ''}` +
+        `${props.queue ? (touchDevice() ? '\nWhile playing it switches when the pattern ends' : '\nShift-click to switch when the pattern ends') : ''}` +
         `${props.exclusive ? `\nOption-click (Alt) for this one only; on a lit one, to turn them all off` : ''}`
       }
       onClick={(e) => {
         followParam(props.id);
         if (e.altKey && props.exclusive) {
-          actions.exclusiveSwitch(props.id, e.shiftKey && !!props.queue);
+          actions.exclusiveSwitch(props.id, waits(e));
           return;
         }
         if (e.altKey) {
           if (state.automated[props.id]) actions.clearAutomation(props.id);
           return;
         }
-        if (e.shiftKey && props.queue) {
-          // Flip where the switch is heading, so a second Shift-click takes the wait back.
+        if (waits(e)) {
+          // Flip where the switch is heading, so a second Shift-click (or tap) takes the wait back.
           actions.queueParam(props.id, (queued() ?? value()) === 1 ? 0 : 1);
           return;
         }

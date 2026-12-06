@@ -876,6 +876,43 @@ describe('knob', () => {
     expect(knob.querySelector('.auto-mark')).toBeNull();
   });
 
+  it('on a phone or tablet a tap on Mute or Solo waits for the end of the pattern; other switches do not', () => {
+    const matchMedia = vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      store.setState('transport', 'playing', true);
+      const mute = $('[data-param="drumB.mute"]');
+      mute.click();
+      expect(spies.queueParam).toHaveBeenLastCalledWith('drumB.mute', 1);
+      expect(spies.setParam).not.toHaveBeenCalled();
+      expect(mute.classList.contains('queued')).toBe(true);
+      expect(mute.getAttribute('aria-checked')).toBe('false'); // not switched yet
+      expect(mute.title).toContain('While playing it switches when the pattern ends');
+      expect(mute.title).not.toContain('Shift');
+      mute.click(); // again: take it back
+      expect(spies.queueParam).toHaveBeenLastCalledWith('drumB.mute', 0);
+      expect(mute.classList.contains('queued')).toBe(false);
+      $('[data-param="bass1.solo"]').click();
+      expect(spies.queueParam).toHaveBeenLastCalledWith('bass1.solo', 1);
+      expect($('[data-param="bass1.solo"]').classList.contains('queued')).toBe(true);
+
+      // Dist has no such wait.
+      spies.queueParam.mockClear();
+      $('[data-param="bass2.dist"]').click();
+      expect(spies.queueParam).not.toHaveBeenCalled();
+      expect(spies.setParam).toHaveBeenLastCalledWith('bass2.dist', 1);
+
+      // Stopped, there is no pattern to wait for: the switch is thrown at once.
+      store.setState('transport', 'playing', false);
+      const solo = $('[data-param="chord.solo"]');
+      solo.click();
+      expect(solo.getAttribute('aria-checked')).toBe('true');
+      expect(solo.classList.contains('queued')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('Shift-click on Mute or Solo queues the change for the end of the pattern', () => {
     const shiftClick = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
     store.setState('transport', 'playing', true);
