@@ -117,7 +117,7 @@ export function technoupplevelse(): Song {
       'chord.detune': 0.55, 'chord.accent': 0.6, 'chord.level': 0.72, 'chord.pan': 0.45, 'chord.delaySend': 0.6,
       'chord.reverbSend': 0.5, 'chord.duck': 0.4,
       'delay.steps': 2, 'delay.feedback': 0.55, 'delay.pan': 0.3, 'delay.level': 0.6,
-      'reverb.size': 0.72, 'reverb.decay': 0.55, 'reverb.damp': 0.65, 'reverb.level': 0.6,
+      'reverb.size': 0.75, 'reverb.decay': 0.6, 'reverb.damp': 0.75, 'reverb.level': 0.52,
       'dist.amount': 0.45, 'dist.shape': 0.4,
       'comp.target': 1, 'comp.ratio': 0.4, 'comp.threshold': 0.5,
       'pcf.target': 5, 'pcf.mode': 0, 'pcf.freq': 0.4, 'pcf.q': 0.5, 'pcf.amount': 0.5, 'pcf.decay': 0.45,

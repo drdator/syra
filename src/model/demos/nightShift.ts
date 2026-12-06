@@ -115,7 +115,7 @@ export function nightShift(): Song {
       'chord.level': 0.6, 'chord.pan': 0.6, 'chord.delaySend': 0.3, 'chord.reverbSend': 0.5,
       'delay.steps': 2, 'delay.feedback': 0.42, 'delay.pan': 0.62, 'delay.level': 0.6,
       'bass1.reverbSend': 0.25, 'bass2.reverbSend': 0.5, 'drumA.reverbSend': 0.24, 'drumB.reverbSend': 0.3,
-      'reverb.size': 0.6, 'reverb.decay': 0.45, 'reverb.damp': 0.55, 'reverb.level': 0.7,
+      'reverb.size': 0.75, 'reverb.decay': 0.6, 'reverb.damp': 0.75, 'reverb.level': 0.52,
       'dist.amount': 0.35, 'dist.shape': 0.45,
       'comp.target': 1, 'comp.ratio': 0.35, 'comp.threshold': 0.55,
       'pcf.target': 2, 'pcf.mode': 0, 'pcf.freq': 0.42, 'pcf.q': 0.62, 'pcf.amount': 0.6, 'pcf.decay': 0.28,
