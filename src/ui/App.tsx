@@ -13,6 +13,7 @@ import { BassModule } from './modules/BassModule';
 import { ChordModule } from './modules/ChordModule';
 import { DrumModule } from './modules/DrumModule';
 import { EffectsPanel, FilterModule } from './modules/FxRack';
+import { MixerPanel } from './modules/Mixer';
 import { MobileTabs } from './MobileTabs';
 import { ZoomHint } from './ZoomHint';
 
@@ -40,7 +41,6 @@ function KnobDefs() {
 
 export function App(props: { store: AppStore }) {
   const store = props.store;
-  let rackEl: HTMLElement | undefined;
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -102,9 +102,9 @@ export function App(props: { store: AppStore }) {
         <Header />
         <AudioAlert />
         <ZoomHint />
-        <p class="rotate-hint">Turn your phone sideways: one instrument per screen, swipe between them.</p>
-        <MobileTabs rack={() => rackEl} />
-        <main ref={rackEl} class="rack">
+        <p class="rotate-hint">Turn your phone sideways: one instrument per screen, a tab for each.</p>
+        <MobileTabs />
+        <main class="rack">
           <Arrangement />
           <div class="rack-grid">
             <BassModule device="bass1" />
@@ -117,6 +117,7 @@ export function App(props: { store: AppStore }) {
               <EffectsPanel />
             </div>
           </div>
+          <MixerPanel />
         </main>
         <ParamMenu />
         <Show when={store.state.notice}>

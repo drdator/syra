@@ -110,6 +110,8 @@ fn build_params() -> Vec<ParamSpec> {
         add(&mut list, format!("{d}.solo"), ParamKind::Switch, 0.0, 0);
         // How far the channel dips on every beat (a fake side chain). 0 = not at all.
         knob(&mut list, format!("{d}.duck"), None);
+        // The channel's filter: a low-pass to the left, a high-pass to the right, off in the middle.
+        knob(&mut list, format!("{d}.filter"), Some(0.5));
     }
 
     // `delay.steps`: value index i means a delay of (i + 1) steps.

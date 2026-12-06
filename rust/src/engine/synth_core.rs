@@ -19,7 +19,8 @@
 //!
 //! Signal flow per device (bass1, bass2, drumA, drumB, chord), each mono in its own scratch buffer:
 //!   device -> Distortion (own instance, if <dev>.dist) -> PatternFilter (if pcf.target)
-//!   -> Compressor mono (if comp.target) -> duck (if <dev>.duck, times duck.amount; set off by
+//!   -> Compressor mono (if comp.target) -> channel filter (<dev>.filter: low-pass, off or
+//!   high-pass) -> duck (if <dev>.duck, times duck.amount; set off by
 //!   duck.source: the beat or a kit's bass drum) -> fader (level, mute, solo)
 //!   -> equal-power pan -> master
 //!   and two post-fader mono sends -> Delay and -> Reverb (each adds stereo wet to master).
@@ -29,6 +30,7 @@
 
 use serde_json::{json, Value};
 
+use super::channel_filter::ChannelFilter;
 use super::chords::{chord_notes, CHORD_COUNT};
 use super::ducker::{duck_depth_for, Ducker};
 use super::ids::{DEVICE_IDS, MAX_STEPS, MAX_TEMPO, MIN_TEMPO, PATTERN_COUNT, TRACK_IDS};
@@ -432,6 +434,8 @@ pub struct SynthCore {
     ducker: Ducker,
     /// What sets the envelope off: DUCK_ON_BEAT, or 1 + the index of the kit whose bass drum does.
     duck_source: i32,
+    /// Each channel's filter.
+    filters: Vec<ChannelFilter>,
     dist_slots: Vec<InsertSlot>,
     pcf_slot: InsertSlot,
     comp_slot: InsertSlot,
@@ -532,6 +536,7 @@ impl SynthCore {
             duck_amount: 1.0,
             ducker: Ducker::new(sample_rate),
             duck_source: DUCK_ON_BEAT,
+            filters: (0..DEVICE_COUNT).map(|_| ChannelFilter::new(sample_rate)).collect(),
             dist_slots: (0..DEVICE_COUNT).map(|_| InsertSlot::new(ramp)).collect(),
             pcf_slot: InsertSlot::new(ramp),
             comp_slot: InsertSlot::new(ramp),
@@ -898,6 +903,7 @@ impl SynthCore {
             m.s_cur[d] = m.s_tgt[d];
             m.rs_cur[d] = m.rs_tgt[d];
             m.dk_cur[d] = m.dk_tgt[d];
+            self.filters[d].settle();
             if self.dist_slots[d].settle() {
                 self.dists[d].reset();
             }
@@ -1132,6 +1138,7 @@ impl SynthCore {
             if self.comp_slot.cur == d as i32 {
                 insert_mono(&mut self.comp, &mut self.comp_slot, &mut m.dry_l, buf, a, b);
             }
+            self.filters[d].process(buf, a, b);
             if m.dk_cur[d] != 0.0 || m.dk_tgt[d] != 0.0 {
                 m.duck(d, buf, a, b, ducked);
             }
@@ -1833,6 +1840,7 @@ impl SynthCore {
                 self.dk_knob[d] = v;
                 self.mix.dk_tgt[d] = duck_depth_for(v * self.duck_amount);
             }
+            R_CH_FILTER => self.filters[d].set(v),
             R_DUCK => match self.routes.name[i].as_str() {
                 "source" => self.duck_source = v as i32,
                 "amount" => {

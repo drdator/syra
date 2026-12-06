@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { slideTauFor } from '../dsp/bass/BassVoice';
 import { rt60For } from '../dsp/fx/Reverb';
+import { filterHzFor, filterPositionFor } from '../engine/core/ChannelFilter';
 import { duckDepthFor, duckReleaseBeatsFor } from '../engine/core/Ducker';
 import type { HostMessage } from '../engine/native';
 import { copyText, formatParam, paramLabel, paramName, saveFile } from './format';
@@ -14,6 +15,30 @@ describe('formatParam', () => {
     }
     expect(formatParam('reverb.decay', 0)).toBe('0.3 s');
     expect(formatParam('reverb.decay', 1)).toBe('10 s');
+  });
+
+  it('shows a channel filter as which filter and where it cuts, on the same curve the engine uses', () => {
+    for (let v = 0; v <= 1.0001; v += 0.01) {
+      const text = formatParam('chord.filter', v);
+      const p = filterPositionFor(v);
+      if (p === 0) {
+        expect(text, `knob ${v}`).toBe('Off');
+        continue;
+      }
+      const m = /^(LP|HP) ([\d.]+) (k?)Hz$/.exec(text);
+      expect(m, `knob ${v}: ${text}`).not.toBeNull();
+      expect(m![1]).toBe(p < 0 ? 'LP' : 'HP');
+      const shown = parseFloat(m![2]) * (m![3] ? 1000 : 1);
+      const hz = Math.min(20000, filterHzFor(p));
+      expect(Math.abs(shown - hz) / hz, `knob ${v}: ${text} for ${hz} Hz`).toBeLessThan(0.06);
+    }
+    expect(formatParam('bass1.filter', 0.5)).toBe('Off');
+    expect(formatParam('bass1.filter', 0.48)).toBe('Off');
+    expect(formatParam('bass1.filter', 0.52)).toBe('Off');
+    expect(formatParam('bass1.filter', 0)).toBe('LP 100 Hz');
+    expect(formatParam('drumA.filter', 0.24)).toBe('LP 1.4 kHz');
+    expect(formatParam('drumB.filter', 0.76)).toBe('HP 400 Hz');
+    expect(formatParam('bass2.filter', 1)).toBe('HP 8.0 kHz');
   });
 
   it('shows the bass slide time in milliseconds, on the same curve the synth uses', () => {

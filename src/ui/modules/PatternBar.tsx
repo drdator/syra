@@ -149,12 +149,6 @@ export function PatternTools(props: { track: TrackId }) {
 
   return (
     <div class="pattern-tools" role="group" aria-label={`${TRACK_LABELS[track]} pattern tools`}>
-      {/* Over the whole width the pattern choice is out of sight: say which pattern these steps are. */}
-      <Show when={full()}>
-        <span class="full-name" title={`${TRACK_LABELS[track]} pattern ${patternName(state.song.selected[track])}`}>
-          {patternName(state.song.selected[track])}
-        </span>
-      </Show>
       <Stepper
         value={pattern().length}
         min={1}

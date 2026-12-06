@@ -3,6 +3,7 @@
 
 pub mod automation;
 pub mod chords;
+pub mod channel_filter;
 pub mod ducker;
 pub mod events;
 pub mod ids;

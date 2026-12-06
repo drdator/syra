@@ -43,6 +43,8 @@ export const R_CHORD = 20;
 export const R_CH_DUCK = 21;
 /** name = 'source' | 'release' | 'shape': the ducker shared by all channels */
 export const R_DUCK = 22;
+/** dev = device index: the channel's filter (low-pass, off, high-pass) */
+export const R_CH_FILTER = 23;
 
 export interface ParamRoutes {
   kind: Uint8Array;
@@ -75,7 +77,7 @@ export function buildParamRoutes(): ParamRoutes {
     track[i] = (TRACK_IDS as readonly string[]).indexOf(head);
     const devIdx = (DEVICE_IDS as readonly string[]).indexOf(head);
     if (devIdx >= 0 && parts.length === 2) {
-      // Channel params first: every device has level/pan/delaySend/reverbSend/dist/mute/solo/duck.
+      // Channel params first: every device has level/pan/delaySend/reverbSend/dist/mute/solo/duck/filter.
       switch (last) {
         case 'level': kind[i] = R_CH_LEVEL; dev[i] = devIdx; continue;
         case 'pan': kind[i] = R_CH_PAN; dev[i] = devIdx; continue;
@@ -85,6 +87,7 @@ export function buildParamRoutes(): ParamRoutes {
         case 'mute': kind[i] = R_CH_MUTE; dev[i] = devIdx; continue;
         case 'solo': kind[i] = R_CH_SOLO; dev[i] = devIdx; continue;
         case 'duck': kind[i] = R_CH_DUCK; dev[i] = devIdx; continue;
+        case 'filter': kind[i] = R_CH_FILTER; dev[i] = devIdx; continue;
       }
     }
     if ((head === 'bass1' || head === 'bass2') && parts.length === 2) {

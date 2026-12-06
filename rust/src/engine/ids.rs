@@ -61,7 +61,8 @@ pub const BASS_SYNTH_PARAMS: [&str; 8] = ["wave", "tune", "cutoff", "reso", "env
 /// come six knobs, in panel order; `mode` is the select that chooses how the synth makes its sound.
 pub const CHORD_SYNTH_PARAMS: [&str; 8] = ["ratio", "fm", "decay", "attack", "release", "detune", "accent", "mode"];
 /// Mixer channel controls every device has.
-pub const CHANNEL_PARAMS: [&str; 8] = ["level", "pan", "delaySend", "reverbSend", "dist", "mute", "solo", "duck"];
+pub const CHANNEL_PARAMS: [&str; 9] =
+    ["level", "pan", "delaySend", "reverbSend", "dist", "mute", "solo", "duck", "filter"];
 
 /// MIDI note of a bass step with note = 0 and oct = 0 (C2, 65.41 Hz).
 pub const BASS_BASE_NOTE: i64 = 36;

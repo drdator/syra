@@ -115,6 +115,7 @@ const LABELS: Record<string, string> = {
   mute: 'Mute',
   solo: 'Solo',
   duck: 'Duck',
+  filter: 'Filter',
   tone: 'Tone',
   snappy: 'Snappy',
   attack: 'Attack',
@@ -212,6 +213,9 @@ function buildParams(): ParamSpec[] {
     // How far the channel dips on every beat (a fake side chain). 0 = not at all, so songs from
     // before the knob existed sound the same.
     knob(`${d}.duck`);
+    // The channel's filter: a low-pass to the left, a high-pass to the right, and off in the
+    // middle, so songs from before the knob existed sound the same.
+    knob(`${d}.filter`, 0.5, { bipolar: true });
   }
 
   add('delay.steps', 'select', 2, { options: DELAY_STEP_OPTIONS });

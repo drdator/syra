@@ -5,11 +5,13 @@ import { editorsFull } from '../editorFull';
 import { TRACK_HUES, isDevice } from '../ctx';
 import { PatternSelect, PatternStatus, PatternTools } from './PatternBar';
 import { PresetSelect } from './PresetSelect';
+import { page } from '../page';
 
 /**
  * The frame every pattern-playing module shares, always in the same order so the eye learns it
  * once: identity and pattern choice, with an instrument's presets in the corner, then the
- * controls, then the editing window (tools + grid).
+ * controls, then the editing window (tools + grid). (On a phone the name and the presets are
+ * over the controls, and the pattern choice is the first line of the editing window.)
  */
 export function ModuleFrame(props: {
   track: TrackId;
@@ -24,7 +26,7 @@ export function ModuleFrame(props: {
   return (
     <section
       class={`module module-${props.kind}`}
-      classList={{ 'editor-full': editorsFull() }}
+      classList={{ 'editor-full': editorsFull(), shown: page() === track }}
       style={{ '--hue': TRACK_HUES[props.track] }}
       aria-label={props.label ?? props.title}
       data-page={props.track}
