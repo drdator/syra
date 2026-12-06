@@ -42,6 +42,9 @@ are `Engine/` and `Syra/Info.plist`.
 | File | |
 |---|---|
 | `project.yml` | The Xcode project: one app target, landscape on a phone, background audio. |
+| `RELEASE.md` | Releasing on the App Store: the steps, and the text of the store page. |
+| `store/screenshots.sh` | Takes the App Store screenshots in two simulators. |
+| `Syra/PrivacyInfo.xcprivacy` | The privacy manifest the App Store asks for. |
 | `build-engine.sh` | Builds `../rust` for devices and the simulator into `Engine/SyraEngine.xcframework`. |
 | `Syra/AppViewController.swift` | The web view, and the bridge between the page and the app. |
 | `Syra/AudioOutput.swift` | The engine and the audio output: when it runs, when it rests, interruptions. |

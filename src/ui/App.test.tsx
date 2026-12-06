@@ -49,6 +49,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('help', () => {
+  it('explains what is offered here, and shows the open-source licences when asked', async () => {
+    const fetched = vi.fn(async () => new Response('SYRA is built with the open-source software below.'));
+    vi.stubGlobal('fetch', fetched);
+    try {
+      $('.help-button').click();
+      const heads = $$('.help-sheet dt').map((d) => d.textContent);
+      expect(heads).toContain('Knobs');
+      // No MIDI here (the test has no controller port), so no word about it.
+      expect(heads).not.toContain('MIDI');
+      expect(root.querySelector('.licences pre')).toBeNull();
+      $('[data-action="licences"]').click();
+      expect(fetched).toHaveBeenCalledWith('./licenses.txt');
+      await vi.waitFor(() => expect($('.licences pre').textContent).toContain('open-source software'));
+      // Closed and opened again, it is not fetched twice.
+      $('[data-action="licences"]').click();
+      $('[data-action="licences"]').click();
+      expect(fetched).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params, beside the mixer page', () => {
     expect(PARAMS.length).toBe(144);

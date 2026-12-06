@@ -1,6 +1,7 @@
 import { Show, createMemo, createSignal, onCleanup } from 'solid-js';
 import { agentTools } from '../../app/agent';
 import { connectAgent, type AgentLink, type LinkStatus } from '../../app/agentLink';
+import { nativeHost } from '../../engine/native';
 import { sectionAt } from '../../model/live';
 import { useStore } from '../ctx';
 
@@ -142,53 +143,56 @@ export function LiveStrip() {
           Drop queued
         </button>
       </Show>
-      <div class="live-agent">
-        <button
-          type="button"
-          class="tool"
-          aria-expanded={panel()}
-          data-action="agent"
-          title="Connect an agent that writes the sections to come"
-          onClick={() => setPanel(!panel())}
-        >
-          <span class="agent-dot" classList={{ [status()]: true }} /> Agent
-        </button>
-        <Show when={panel()}>
-          <form
-            class="agent-panel"
-            onSubmit={(e) => {
-              e.preventDefault();
-              connect();
-            }}
+      {/* The agent reaches the page through a bridge on the same computer: not something the iOS app has. */}
+      <Show when={!nativeHost()}>
+        <div class="live-agent">
+          <button
+            type="button"
+            class="tool"
+            aria-expanded={panel()}
+            data-action="agent"
+            title="Connect an agent that writes the sections to come"
+            onClick={() => setPanel(!panel())}
           >
-            <label>
-              Bridge
-              <input value={address()} onInput={(e) => setAddress(e.currentTarget.value)} spellcheck={false} data-agent="address" />
-            </label>
-            <label>
-              Code
-              <input value={code()} onInput={(e) => setCode(e.currentTarget.value)} spellcheck={false} autocomplete="off" data-agent="code" />
-            </label>
-            <div class="agent-row">
-              <span class="agent-status" data-agent-status={status()}>
-                {STATUS_TEXT[status()]}
-              </span>
-              <Show when={status() === 'off'} fallback={<button type="button" class="tool" onClick={disconnect}>Disconnect</button>}>
-                <button type="submit" class="tool" disabled={!code().trim()}>
-                  Connect
-                </button>
+            <span class="agent-dot" classList={{ [status()]: true }} /> Agent
+          </button>
+          <Show when={panel()}>
+            <form
+              class="agent-panel"
+              onSubmit={(e) => {
+                e.preventDefault();
+                connect();
+              }}
+            >
+              <label>
+                Bridge
+                <input value={address()} onInput={(e) => setAddress(e.currentTarget.value)} spellcheck={false} data-agent="address" />
+              </label>
+              <label>
+                Code
+                <input value={code()} onInput={(e) => setCode(e.currentTarget.value)} spellcheck={false} autocomplete="off" data-agent="code" />
+              </label>
+              <div class="agent-row">
+                <span class="agent-status" data-agent-status={status()}>
+                  {STATUS_TEXT[status()]}
+                </span>
+                <Show when={status() === 'off'} fallback={<button type="button" class="tool" onClick={disconnect}>Disconnect</button>}>
+                  <button type="submit" class="tool" disabled={!code().trim()}>
+                    Connect
+                  </button>
+                </Show>
+              </div>
+              <Show when={last()}>
+                {(l) => (
+                  <p class="agent-last" classList={{ error: l().error !== null }}>
+                    {l().error ? `${l().name} failed: ${l().error}` : `Agent: ${l().name}`}
+                  </p>
+                )}
               </Show>
-            </div>
-            <Show when={last()}>
-              {(l) => (
-                <p class="agent-last" classList={{ error: l().error !== null }}>
-                  {l().error ? `${l().name} failed: ${l().error}` : `Agent: ${l().name}`}
-                </p>
-              )}
-            </Show>
-          </form>
-        </Show>
-      </div>
+            </form>
+          </Show>
+        </div>
+      </Show>
     </div>
   );
 }

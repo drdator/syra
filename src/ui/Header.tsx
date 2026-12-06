@@ -1,5 +1,6 @@
 import { For, Index, Show, createEffect, createMemo, createSelector, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { DEMO_SONGS } from '../model/demo';
+import { nativeHost } from '../engine/native';
 import { MAX_SONG_BARS, MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids';
 import { NumberScrub } from './controls/Stepper';
 import { useStore } from './ctx';
@@ -200,6 +201,9 @@ function Tempo() {
   );
 }
 
+/** What the app runs in, for the texts that name it: the iOS app is no browser. */
+const HOME = nativeHost() ? 'app' : 'browser';
+
 /** How close to the sides of the screen a popup may come. */
 const SCREEN_MARGIN = 12;
 
@@ -383,7 +387,7 @@ function DocMenu() {
           )}
         </Show>
         <p class="doc-note">
-          Undo covers New and Open{midi?.state.supported ? ', not the MIDI mappings' : ''}. Your song is also kept in this browser.
+          Undo covers New and Open{midi?.state.supported ? ', not the MIDI mappings' : ''}. Your song is also kept in this {HOME}.
         </p>
       </div>
       <input ref={midiInput} type="file" accept=".json,application/json" class="visually-hidden" data-input="midi-file" tabIndex={-1} aria-hidden="true" onChange={onMidiFile} />
@@ -415,7 +419,7 @@ function AudioChip() {
         disabled={state.audio === 'starting'}
         title={
           state.audio === 'error'
-            ? (state.audioError ?? 'The browser refused to start audio.')
+            ? (state.audioError ?? `The ${HOME} could not start audio.`)
             : 'Your browser needs one click before it can play sound. Pressing Play works too.'
         }
         onClick={() => void actions.startAudio()}
@@ -444,7 +448,34 @@ const HELP: { head: string; body: string }[] = [
   { head: 'Keys', body: 'Space plays and stops. Ctrl or Cmd + Z undoes, with Shift it redoes.' },
 ];
 
+/** The notices of the open-source software inside, fetched when asked for (public/licenses.txt). */
+function Licences() {
+  const [text, setText] = createSignal<string | null>(null);
+  const [open, setOpen] = createSignal(false);
+  const toggle = () => {
+    setOpen(!open());
+    if (open() && text() === null) {
+      fetch('./licenses.txt')
+        .then((res) => (res.ok ? res.text() : Promise.reject(new Error(String(res.status)))))
+        .then(setText, () => setText('The licence notices could not be loaded.'));
+    }
+  };
+  return (
+    <div class="licences">
+      <button type="button" class="tool" data-action="licences" aria-expanded={open()} onClick={toggle}>
+        Open-source licences
+      </button>
+      <Show when={open()}>
+        <pre tabIndex={0}>{text() ?? 'Loading…'}</pre>
+      </Show>
+    </div>
+  );
+}
+
 function HelpButton() {
+  const midi = useMidi();
+  // What is not offered here (MIDI, on a phone or in the iOS app) is not explained here either.
+  const entries = () => HELP.filter((h) => h.head !== 'MIDI' || midi?.state.supported);
   const [open, setOpen] = createSignal(false);
   let root!: HTMLDivElement;
   let sheet!: HTMLDivElement;
@@ -472,7 +503,7 @@ function HelpButton() {
       <Show when={open()}>
         <div class="help-sheet" ref={sheet} role="dialog" aria-label="How it works">
           <dl>
-            <Index each={HELP}>
+            <Index each={entries()}>
               {(h) => (
                 <>
                   <dt>{h().head}</dt>
@@ -481,6 +512,7 @@ function HelpButton() {
               )}
             </Index>
           </dl>
+          <Licences />
         </div>
       </Show>
     </div>
@@ -524,7 +556,7 @@ export function AudioAlert() {
     <Show when={state.audio === 'error'}>
       <div class="audio-alert" role="alert">
         <p>
-          <b>Sound could not start.</b> {state.audioError ?? 'The browser refused to start audio.'}
+          <b>Sound could not start.</b> {state.audioError ?? `The ${HOME} could not start audio.`}
         </p>
         <button type="button" class="bar-button" onClick={() => void actions.startAudio()}>
           Try again
