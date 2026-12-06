@@ -35,6 +35,16 @@ What a release needs, what is already in place, and the text for the store page.
    open build/Syra.xcarchive    # shows it in the Organizer
    ```
 
+   and the upload, with the account Xcode is signed in to:
+
+   ```sh
+   xcodebuild -exportArchive -archivePath build/Syra.xcarchive \
+     -exportOptionsPlist ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
+   ```
+
+   where `ExportOptions.plist` (keep it out of the repo: it names the team) sets `method` to
+   `app-store-connect`, `destination` to `upload`, `signingStyle` to `automatic` and `teamID`.
+
 4. Check that the engine links no new system call that needs a stated reason (see the comment in
    `Syra/PrivacyInfo.xcprivacy`).
 
@@ -42,19 +52,27 @@ The team ID is not written into the repo: pass it on the command line or pick it
 
 ## Once, in App Store Connect
 
-- Membership in the Apple Developer Program, and the bundle ID `dev.dator.syra` registered
-  (Xcode does that when it signs).
+- Membership in the Apple Developer Program.
+- The bundle ID `dev.dator.syra` registered by hand: developer.apple.com, Identifiers, a new
+  App ID, explicit, no capabilities. Xcode signs development builds with a wildcard profile and
+  does not register it, and App Store Connect only offers registered IDs.
 - A new app: platform iOS, the bundle ID above, a name (below), primary language English.
-- App Privacy: "Data Not Collected".
-- Age rating: answer "none" to everything (4+).
+- App Information: the subtitle, the category, content rights (no third-party content; press
+  the page's Save after the dialog) and the age rating: "none" or "no" to everything (4+).
+- App Privacy: the policy URL, "Data Not Collected", and then Publish.
+- App Compliance: the two China mainland declarations (a security assessment, AI-generated
+  content): "No" to both, or leave China mainland out of the countries.
 - Price and availability.
-- The store page: the text below, and the screenshots.
+- The version page: the text below, the screenshots, the build, and under App Review
+  Information no sign-in, the notes below and a contact (the notes are not saved without one).
 
 ## Screenshots
 
-`store/screenshots.sh <iphone simulator> <ipad simulator>` takes them in a 6.9" iPhone and a 13"
-iPad simulator, the two sizes App Store Connect asks for, into `store/screenshots/` (not checked
-in). They are plain captures of the app.
+`store/screenshots.sh <iphone simulator> <ipad simulator>` takes them in a 6.3" iPhone simulator
+(an iPhone 17 Pro or 18 Pro: 2622 x 1206, the slot App Store Connect calls "iPhone with Dynamic
+Island (medium display)") and a 13" iPad simulator (2064 x 2752), into `store/screenshots/` (not
+checked in). App Store Connect refuses other sizes in those slots, a 6.9" iPhone's among them.
+They are plain captures of the app.
 
 ## The store page
 

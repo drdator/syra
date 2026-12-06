@@ -1,7 +1,9 @@
 #!/bin/sh
-# Takes the App Store screenshots in two booted simulators: a 6.9" iPhone (2868 x 1320) and a
-# 13" iPad (2064 x 2752), the two sizes App Store Connect asks for. They go to
-# ios/store/screenshots/ (not checked in).
+# Takes the App Store screenshots in two booted simulators: a 6.3" iPhone (2622 x 1206: an
+# iPhone 17 Pro or 18 Pro, what App Store Connect calls "iPhone with Dynamic Island, medium
+# display") and a 13" iPad (2064 x 2752), the two sizes App Store Connect asks for. It refuses
+# other sizes in those slots, a 6.9" iPhone's among them. They go to ios/store/screenshots/
+# (not checked in).
 #
 #   ios/store/screenshots.sh <iphone simulator id> <ipad simulator id>
 #
