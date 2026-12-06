@@ -827,7 +827,8 @@ span.audio-chip {
   align-items: center;
   gap: 14px;
   min-height: 46px;
-  padding: 9px 14px 7px;
+  /* The sides line up with the window of steps underneath (.mod-window-wrap), as the controls do. */
+  padding: 9px 8px 7px;
 }
 
 .mod-title,
@@ -942,7 +943,7 @@ span.audio-chip {
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px 8px;
-  padding: 4px 14px 12px;
+  padding: 4px 8px 12px;
 }
 
 .ctl-group {
