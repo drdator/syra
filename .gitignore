@@ -4,6 +4,7 @@ dist
 .DS_Store
 rust/target
 rust/scenarios/out
+tui/target
 src/engine/wasm/syra_engine.wasm
 # The iOS app: the engine built for it, the generated Xcode project and build output.
 ios/Engine

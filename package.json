@@ -15,6 +15,9 @@
     "test": "vitest run",
     "test:engine": "vitest run --config rust/scenarios/vitest.config.ts && cargo test --release --manifest-path rust/Cargo.toml",
     "ios": "npm run build && ios/build-engine.sh && cd ios && xcodegen generate",
+    "tui": "cargo run --release --manifest-path tui/Cargo.toml --",
+    "tui:data": "vitest run --config tui/data/vitest.config.ts",
+    "test:tui": "cargo test --manifest-path tui/Cargo.toml",
     "live-bridge": "node tools/live-bridge/server.mjs"
   },
   "dependencies": {

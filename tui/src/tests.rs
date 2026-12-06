@@ -1,0 +1,513 @@
+//! The app end to end: keys go in, the song and the screen come out, and a real engine plays
+//! (rendered by hand here, in place of the audio output).
+
+use std::sync::Arc;
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use syra_engine::host::Host;
+
+use crate::app::{App, Overlay, Tab, TABS};
+use crate::audio::Audio;
+use crate::data::{data, demo_json};
+use crate::input;
+use crate::model::{Pattern, Song, T_BASS1, T_DRUMA};
+use crate::ui::testing::screen;
+use crate::ui::View;
+
+struct Rig {
+    app: App,
+    view: View,
+    host: Arc<Host>,
+}
+
+impl Rig {
+    fn new(demo: &str) -> Rig {
+        let audio = Audio::silent("test");
+        let song = Song::from_json(demo_json(demo).unwrap()).unwrap();
+        let app = App::new(audio.host.clone(), false, "test".into(), song, None);
+        Rig { app, view: View::new(true), host: audio.host.clone() }
+    }
+
+    /// Let the engine play for a while, as the audio output would, and take in what it reports.
+    fn play(&mut self, seconds: f64) -> f32 {
+        let (mut left, mut right) = (vec![0f32; 512], vec![0f32; 512]);
+        let mut peak = 0f32;
+        for _ in 0..(seconds * 48_000.0 / 512.0).ceil() as usize {
+            self.host.render(&mut left, &mut right);
+            peak = left.iter().chain(right.iter()).fold(peak, |p, x| p.max(x.abs()));
+            self.app.tick();
+        }
+        peak
+    }
+
+    fn key(&mut self, code: KeyCode) {
+        input::key(&mut self.app, &self.view, KeyEvent::new(code, KeyModifiers::NONE));
+        self.app.tick();
+    }
+
+    fn keys(&mut self, text: &str) {
+        for c in text.chars() {
+            self.key(KeyCode::Char(c));
+        }
+    }
+
+    fn screen(&mut self, w: u16, h: u16) -> Vec<String> {
+        screen(&mut self.app, &mut self.view, w, h)
+    }
+
+    fn click(&mut self, x: u16, y: u16) {
+        let m = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        };
+        input::mouse(&mut self.app, &self.view, m);
+        self.app.tick();
+    }
+
+    /// Where a piece of text is on the screen.
+    fn find(&mut self, w: u16, h: u16, text: &str) -> (u16, u16) {
+        let lines = self.screen(w, h);
+        for (y, line) in lines.iter().enumerate() {
+            if let Some(at) = line.find(text) {
+                return (line[..at].chars().count() as u16, y as u16);
+            }
+        }
+        panic!("{text:?} is not on the screen:\n{}", lines.join("\n"));
+    }
+}
+
+#[test]
+fn every_tab_draws_at_every_size() {
+    let mut rig = Rig::new("voltage");
+    for (w, h) in [(40, 10), (60, 12), (64, 16), (79, 20), (80, 24), (100, 30), (132, 43), (220, 70)] {
+        for tab in TABS {
+            rig.app.tab = tab;
+            for pane in 0..tab.panes() {
+                rig.app.pane[tab.index()] = pane;
+                let lines = rig.screen(w, h);
+                assert_eq!(lines.len(), h as usize);
+                assert!(lines.iter().all(|l| l.chars().count() == w as usize));
+            }
+        }
+        for overlay in [Overlay::Help { scroll: 0 }, Overlay::Menu { sel: 2 }] {
+            rig.app.overlay = Some(overlay);
+            rig.screen(w, h);
+        }
+        rig.app.overlay = None;
+    }
+    rig.app.tab = Tab::Bass1;
+    let lines = rig.screen(80, 24).join("\n");
+    for text in [
+        "SYRA",
+        "■ Stop",
+        "1 Bass 1",
+        "9 Song",
+        "Preset   ‹ Scream ›",
+        "Cutoff",
+        "Pattern A1",
+        "16 steps",
+        "Slide",
+        "? keys",
+    ] {
+        assert!(lines.contains(text), "{text:?} is missing:\n{lines}");
+    }
+}
+
+#[test]
+fn a_note_is_placed_moved_and_taken_back() {
+    let mut rig = Rig::new("voltage");
+    let before = rig.app.song.clone();
+    // The cursor starts on the top row (the high C) of the first step.
+    rig.key(KeyCode::Enter);
+    let Pattern::Notes { steps, .. } = rig.app.song.pattern(T_BASS1).clone() else { panic!() };
+    assert!(steps[0].gate && steps[0].note == 12);
+    assert!(rig.app.dirty);
+    // Minus moves the note down a semitone, and the cursor with it.
+    rig.keys("--");
+    let Pattern::Notes { steps, .. } = rig.app.song.pattern(T_BASS1).clone() else { panic!() };
+    assert_eq!(steps[0].note, 10);
+    assert_eq!(rig.app.cur[0], (2, 0));
+    rig.keys("as");
+    let Pattern::Notes { steps, .. } = rig.app.song.pattern(T_BASS1).clone() else { panic!() };
+    assert!(steps[0].slide && !steps[0].accent, "the step had an accent, a took it away");
+    for _ in 0..5 {
+        rig.key(KeyCode::Char('z'));
+    }
+    assert_eq!(rig.app.song, before);
+    rig.keys("ZZZZZ");
+    let Pattern::Notes { steps, .. } = rig.app.song.pattern(T_BASS1).clone() else { panic!() };
+    assert!(steps[0].slide && steps[0].note == 10);
+}
+
+#[test]
+fn playing_makes_sound_and_moves_the_playhead() {
+    let mut rig = Rig::new("voltage");
+    assert_eq!(rig.play(0.2), 0.0);
+    rig.key(KeyCode::Char(' '));
+    let peak = rig.play(1.0);
+    assert!(rig.app.transport.playing);
+    assert!(peak > 0.05, "{peak}");
+    // A second at 140 bpm is nine sixteenths and a bit.
+    assert_eq!(rig.app.transport.step, 9);
+    assert_eq!(rig.app.playhead(T_BASS1), Some(9));
+    assert!(rig.app.meters[5] > 0.01);
+    assert!(rig.screen(80, 24).join("\n").contains("▶ Play"));
+    rig.key(KeyCode::Char(' '));
+    rig.play(0.1);
+    assert!(!rig.app.transport.playing);
+    assert_eq!(rig.app.playhead(T_BASS1), None);
+}
+
+#[test]
+fn a_pattern_chosen_while_playing_starts_at_the_end_of_the_one_playing() {
+    let mut rig = Rig::new("voltage");
+    rig.key(KeyCode::Char(' '));
+    rig.play(0.3);
+    rig.key(KeyCode::Char('.'));
+    assert_eq!(rig.app.song.selected[T_BASS1], 1);
+    rig.play(0.2);
+    assert_eq!(rig.app.transport.active[T_BASS1], 0);
+    assert!(rig.screen(80, 24).join("\n").contains("next: A2"));
+    rig.play(1.6);
+    assert_eq!(rig.app.transport.active[T_BASS1], 1);
+}
+
+#[test]
+fn mute_waits_for_the_bar_while_the_music_plays() {
+    let mut rig = Rig::new("voltage");
+    let mute = data().param("bass1.mute");
+    rig.key(KeyCode::Char('8'));
+    assert_eq!(rig.app.tab, Tab::Mixer);
+    // Stopped, it switches at once.
+    rig.keys("m");
+    assert_eq!(rig.app.song.params[mute], 1.0);
+    rig.keys("m");
+    assert_eq!(rig.app.song.params[mute], 0.0);
+    rig.key(KeyCode::Char(' '));
+    rig.play(0.3);
+    rig.keys("m");
+    assert_eq!(rig.app.song.params[mute], 0.0);
+    assert!(rig.app.switch_on(mute), "it reads as where it is going");
+    rig.play(0.5);
+    assert_eq!(rig.app.song.params[mute], 0.0);
+    // A bar at 140 bpm is 1.71 seconds.
+    rig.play(1.2);
+    assert_eq!(rig.app.song.params[mute], 1.0);
+    assert!(rig.app.queued.is_empty());
+    // The capital switches at once.
+    rig.keys("M");
+    assert_eq!(rig.app.song.params[mute], 0.0);
+    // Flipped twice before the bar ends, nothing happens.
+    rig.keys("mm");
+    assert!(rig.app.queued.is_empty());
+    rig.play(2.0);
+    assert_eq!(rig.app.song.params[mute], 0.0);
+    // Stopping lets what was waiting happen.
+    rig.keys("s");
+    rig.key(KeyCode::Char(' '));
+    rig.play(0.1);
+    assert_eq!(rig.app.song.params[data().param("bass1.solo")], 1.0);
+}
+
+#[test]
+fn a_muted_channel_is_silent() {
+    let mut rig = Rig::new("voltage");
+    rig.key(KeyCode::Char('8'));
+    for _ in 0..5 {
+        rig.keys("m");
+        rig.key(KeyCode::Down);
+    }
+    for d in ["bass1", "bass2", "drumA", "drumB", "chord"] {
+        assert_eq!(rig.app.song.params[data().param(&format!("{d}.mute"))], 1.0, "{d}");
+    }
+    // The faders glide shut: a moment for that, as the running audio output gives them.
+    rig.play(0.2);
+    rig.key(KeyCode::Char(' '));
+    let peak = rig.play(1.0);
+    assert!(rig.app.transport.playing);
+    assert!(peak < 0.001, "{peak} {:?}", rig.app.meters);
+}
+
+#[test]
+fn controls_are_turned_from_the_list() {
+    let mut rig = Rig::new("voltage");
+    let cutoff = data().param("bass1.cutoff");
+    rig.key(KeyCode::Tab);
+    assert_eq!(rig.app.pane[0], 0);
+    // Preset, Wave, Tune, Cutoff.
+    for _ in 0..3 {
+        rig.key(KeyCode::Down);
+    }
+    assert_eq!(rig.app.song.params[cutoff], 0.58);
+    rig.key(KeyCode::Right);
+    rig.key(KeyCode::Right);
+    assert_eq!(rig.app.song.params[cutoff], 0.6);
+    rig.keys("_");
+    assert_eq!(rig.app.song.params[cutoff], 0.5);
+    // One step back takes all of the turning back.
+    rig.key(KeyCode::Char('z'));
+    assert_eq!(rig.app.song.params[cutoff], 0.58);
+    rig.key(KeyCode::Backspace);
+    assert_eq!(rig.app.song.params[cutoff], 0.4);
+    // The preset, at the top, with the arrows.
+    for _ in 0..3 {
+        rig.key(KeyCode::Up);
+    }
+    let was = rig.app.preset(0);
+    rig.key(KeyCode::Right);
+    assert_ne!(rig.app.preset(0), was);
+    assert!(rig.app.preset(0).is_some());
+    // The automation mark, and u to take the automation away.
+    for _ in 0..3 {
+        rig.key(KeyCode::Down);
+    }
+    assert!(rig.app.song.is_automated(cutoff));
+    rig.keys("u");
+    assert!(!rig.app.song.is_automated(cutoff));
+}
+
+#[test]
+fn drums_are_hit_and_accented() {
+    let mut rig = Rig::new("voltage");
+    rig.key(KeyCode::Char('3'));
+    rig.key(KeyCode::Down);
+    rig.key(KeyCode::Right);
+    rig.keys("x");
+    let hit = |rig: &Rig| match rig.app.song.pattern(T_DRUMA) {
+        Pattern::Drums { rows, .. } => rows[1][1],
+        _ => panic!(),
+    };
+    assert_eq!(hit(&rig), 1);
+    rig.keys("a");
+    assert_eq!(hit(&rig), 2);
+    rig.keys("x");
+    assert_eq!(hit(&rig), 0);
+    // The voice under the cursor is the one whose knobs the list shows.
+    assert!(rig.screen(80, 24).join("\n").contains("Voice    ‹ Snare ›"));
+    rig.keys("]"); // already 16 steps: nothing
+    rig.keys("[[");
+    assert_eq!(rig.app.song.pattern(T_DRUMA).length(), 14);
+    rig.keys("X");
+    assert!(rig.app.song.pattern(T_DRUMA).is_silent());
+    rig.keys("r");
+    assert!(!rig.app.song.pattern(T_DRUMA).is_silent());
+    assert_eq!(rig.app.song.pattern(T_DRUMA).length(), 14);
+    rig.keys("c.v");
+    assert_eq!(rig.app.song.selected[T_DRUMA], 3);
+    assert_eq!(rig.app.song.patterns[T_DRUMA][3], rig.app.song.patterns[T_DRUMA][2]);
+}
+
+#[test]
+fn the_arrangement_is_edited_bar_by_bar() {
+    let mut rig = Rig::new("voltage");
+    rig.key(KeyCode::Char('9'));
+    assert_eq!(rig.app.song.arr.tracks[T_BASS1][0], -1);
+    rig.keys("=");
+    assert_eq!(rig.app.song.arr.tracks[T_BASS1][0], 0);
+    rig.keys("==-");
+    assert_eq!(rig.app.song.arr.tracks[T_BASS1][0], 1);
+    rig.keys("x");
+    assert_eq!(rig.app.song.arr.tracks[T_BASS1][0], -1);
+    rig.keys("]]");
+    assert_eq!(rig.app.song.arr.length, 42);
+    rig.key(KeyCode::End);
+    assert_eq!(rig.app.song_cur.1, 41);
+    rig.keys("[[[");
+    assert_eq!((rig.app.song.arr.length, rig.app.song_cur.1), (39, 38));
+    // Copy bar 5, paste it over bars 1 and 2.
+    rig.key(KeyCode::Home);
+    for _ in 0..4 {
+        rig.key(KeyCode::Right);
+    }
+    rig.keys("c");
+    rig.key(KeyCode::Home);
+    rig.keys("vv");
+    for t in 0..6 {
+        let cells = &rig.app.song.arr.tracks[t];
+        assert_eq!((cells[0], cells[1]), (cells[4], cells[4]));
+    }
+    rig.keys("()l");
+    let a = &rig.app.song.arr;
+    assert_eq!((a.loop_on, a.loop_start, a.loop_end), (false, 2, 3));
+    // e opens the pattern under the cursor in its editor.
+    rig.key(KeyCode::Down);
+    rig.keys("e");
+    assert_eq!(rig.app.tab, Tab::Bass2);
+    // The song is still one the web app takes.
+    assert_eq!(Song::from_json(&rig.app.song.to_json()).unwrap(), rig.app.song);
+}
+
+#[test]
+fn song_mode_plays_the_arrangement_and_goes_to_a_bar_at_the_bar_line() {
+    let mut rig = Rig::new("voltage");
+    rig.keys("9p");
+    assert!(rig.app.transport.song_mode);
+    rig.key(KeyCode::Char(' '));
+    rig.play(0.5);
+    assert!(rig.app.transport.playing && rig.app.transport.song_mode);
+    assert_eq!(rig.app.transport.step / 16, 0);
+    for _ in 0..8 {
+        rig.key(KeyCode::Right);
+    }
+    rig.keys("b");
+    assert_eq!(rig.app.transport.jump, Some(8));
+    rig.play(0.5);
+    assert_eq!(rig.app.transport.step / 16, 0, "it waits for the bar line");
+    rig.play(1.0);
+    assert_eq!(rig.app.transport.step / 16, 8);
+    assert_eq!(rig.app.transport.jump, None);
+    // The capital goes at once.
+    rig.key(KeyCode::Home);
+    rig.keys("B");
+    rig.play(0.2);
+    assert_eq!(rig.app.transport.step / 16, 0);
+    // Stopped, b says where Play starts.
+    rig.key(KeyCode::Char(' '));
+    rig.play(0.1);
+    rig.key(KeyCode::End);
+    rig.keys("b");
+    assert_eq!(rig.app.transport.start_bar, 39);
+    rig.key(KeyCode::Char(' '));
+    rig.play(0.3);
+    assert_eq!(rig.app.transport.step / 16, 39);
+    // The song ends, and playback with it.
+    rig.play(2.0);
+    assert!(!rig.app.transport.playing);
+}
+
+#[test]
+fn a_song_is_saved_and_opened_again() {
+    let mut rig = Rig::new("blue-hour");
+    let dir = std::env::temp_dir().join(format!("syra-tui-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("song.syra.json");
+    rig.key(KeyCode::Enter);
+    assert!(rig.app.dirty);
+    // Ctrl+S asks for a name the first time.
+    input::key(&mut rig.app, &rig.view, KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    let Some(Overlay::Prompt { text, .. }) = rig.app.overlay.clone() else { panic!() };
+    assert_eq!(text, "Blue-Hour-demo.syra.json");
+    for _ in 0..text.len() {
+        rig.key(KeyCode::Backspace);
+    }
+    rig.keys(&path.display().to_string());
+    rig.key(KeyCode::Enter);
+    assert!(!rig.app.dirty, "{:?}", rig.app.status);
+    let saved = rig.app.song.clone();
+    assert_eq!(Song::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap(), saved);
+    // A new song, then the file again.
+    rig.keys("f");
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.song, Song::empty());
+    rig.app.open(&path.display().to_string());
+    assert_eq!(rig.app.song, saved);
+    assert_eq!(rig.app.path.as_ref(), Some(&path));
+    rig.app.open(&dir.join("nothing.json").display().to_string());
+    assert!(rig.app.status.as_ref().unwrap().1, "a file that is not there is an error");
+    assert_eq!(rig.app.song, saved);
+
+    // And as sound: a bar of it, as a WAV file.
+    rig.app.edit(crate::app::Tag::Once, |s| s.set_length(1));
+    rig.keys("p");
+    let wav = dir.join("song.wav");
+    rig.app.export(&wav.display().to_string());
+    rig.app.finish_export();
+    let bytes = std::fs::read(&wav).unwrap();
+    assert_eq!(&bytes[..4], b"RIFF");
+    assert!(bytes.len() > 44 + 4 * 44_100 * 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn changes_are_asked_about_before_they_are_lost() {
+    let mut rig = Rig::new("voltage");
+    rig.keys("q");
+    assert!(rig.app.quit, "nothing to lose: it just quits");
+    let mut rig = Rig::new("voltage");
+    rig.key(KeyCode::Enter);
+    rig.keys("q");
+    assert!(matches!(rig.app.overlay, Some(Overlay::Confirm { .. })));
+    rig.key(KeyCode::Esc);
+    assert!(!rig.app.quit && rig.app.overlay.is_none());
+    // A demo from the File menu: asked about too, then loaded.
+    rig.keys("f");
+    for _ in 0..7 {
+        rig.key(KeyCode::Down);
+    }
+    rig.key(KeyCode::Enter);
+    assert!(matches!(rig.app.overlay, Some(Overlay::Confirm { .. })));
+    rig.keys("d");
+    assert!(rig.app.song.name.starts_with("Blue Hour"), "{}", rig.app.song.name);
+    assert!(!rig.app.dirty);
+    rig.keys("q");
+    assert!(rig.app.quit);
+}
+
+#[test]
+fn clicks_land_on_what_is_drawn() {
+    let mut rig = Rig::new("voltage");
+    let (x, y) = rig.find(80, 24, "5 Chords");
+    rig.click(x + 3, y);
+    assert_eq!(rig.app.tab, Tab::Chords);
+    let (x, y) = rig.find(80, 24, "1 Bass 1");
+    rig.click(x, y);
+    assert_eq!(rig.app.tab, Tab::Bass1);
+    // The step grid: the row of the note A, the second step.
+    let (x, y) = rig.find(80, 24, "││A  ");
+    rig.click(x + 2 + 6 + 2, y);
+    let Pattern::Notes { steps, .. } = rig.app.song.pattern(T_BASS1).clone() else { panic!() };
+    assert!(steps[1].gate && steps[1].note == 9);
+    assert_eq!(rig.app.cur[0], (3, 1));
+    // The pattern's number.
+    let (x, y) = rig.find(80, 24, "1 2 3 4 5 6 7 8");
+    rig.click(x + 4, y);
+    assert_eq!(rig.app.song.selected[T_BASS1], 2);
+    // A knob's bar: its far end is all the way up.
+    let (x, y) = rig.find(80, 24, "Reso");
+    rig.screen(80, 24);
+    rig.click(x + 9 + 16, y);
+    assert_eq!(rig.app.song.params[data().param("bass1.reso")], 1.0);
+    // A switch, and Play.
+    let (x, y) = rig.find(80, 24, "Mute     ○ Off");
+    rig.click(x + 10, y);
+    assert_eq!(rig.app.song.params[data().param("bass1.mute")], 1.0);
+    let (x, y) = rig.find(80, 24, "■ Stop");
+    rig.click(x, y);
+    rig.play(0.2);
+    assert!(rig.app.transport.playing);
+    // The wheel turns the control under it.
+    let (x, y) = rig.find(80, 24, "Accent");
+    let wheel = MouseEvent { kind: MouseEventKind::ScrollUp, column: x + 12, row: y, modifiers: KeyModifiers::NONE };
+    input::mouse(&mut rig.app, &rig.view, wheel);
+    assert_eq!(rig.app.song.params[data().param("bass1.accent")], 0.86);
+}
+
+#[test]
+fn the_tempo_is_typed() {
+    let mut rig = Rig::new("voltage");
+    rig.keys("t");
+    for _ in 0..3 {
+        rig.key(KeyCode::Backspace);
+    }
+    rig.keys("128.5");
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.song.tempo, 128.5);
+    assert!(rig.screen(80, 24)[0].contains("128.5 bpm"));
+    rig.keys("t");
+    for _ in 0..5 {
+        rig.key(KeyCode::Backspace);
+    }
+    rig.keys("999");
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.song.tempo, 250.0, "too fast: the fastest tempo is taken");
+    rig.keys("t");
+    for _ in 0..3 {
+        rig.key(KeyCode::Backspace);
+    }
+    rig.keys("fast");
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.song.tempo, 250.0);
+    assert!(rig.app.status.as_ref().unwrap().1);
+}

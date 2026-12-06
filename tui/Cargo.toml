@@ -1,0 +1,27 @@
+[package]
+name = "syra-tui"
+version = "0.1.0"
+edition = "2021"
+description = "SYRA in a terminal: the engine, the songs and the sounds of the web app, played from the keyboard."
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "syra"
+path = "src/main.rs"
+
+[dependencies]
+syra-engine = { path = "../rust" }
+ratatui = "0.30"
+cpal = "0.18"
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip, as in the engine: numbers in a song file parse to exactly the doubles they were.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# The engine renders audio in real time: it is built for speed in debug builds too.
+[profile.dev.package.syra-engine]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
