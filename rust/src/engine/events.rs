@@ -4,8 +4,9 @@
 //!
 //! ```text
 //!   {"t":"pq","i":12,"v":0.5}                                          a queued param was applied
-//!   {"t":"pos","playing":true,"mode":"song","step":17,"bpm":126,"a":[0,0,1,0,-1,0]}
-//!                                                  `bpm` = the tempo playing, `a` = active pattern per track
+//!   {"t":"pos","playing":true,"mode":"song","step":17,"bpm":126,"trimmed":0,"a":[0,0,1,0,-1,0]}
+//!                                  `bpm` = the tempo playing, `trimmed` = bars cut off the front so far,
+//!                                  `a` = active pattern per track
 //!   {"t":"meter","d":[..5 device peaks..],"m":[left,right]}           post-fader peaks since the last one
 //! ```
 
@@ -94,11 +95,12 @@ impl EventSink {
             sep(out, &mut n);
             let _ = write!(
                 out,
-                "{{\"t\":\"pos\",\"playing\":{},\"mode\":\"{}\",\"step\":{},\"bpm\":{},\"a\":[",
+                "{{\"t\":\"pos\",\"playing\":{},\"mode\":\"{}\",\"step\":{},\"bpm\":{},\"trimmed\":{},\"a\":[",
                 p.playing,
                 if p.mode == MODE_SONG { "song" } else { "pattern" },
                 p.step,
-                finite(p.tempo)
+                finite(p.tempo),
+                p.trimmed
             );
             for (t, a) in p.active.iter().enumerate() {
                 if t > 0 {

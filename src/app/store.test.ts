@@ -10,6 +10,7 @@ import { PRESETS, matchPreset, presetParams } from '../model/presets';
 import { songProblems, songToJson } from '../model/serialize';
 import { encodeShare } from '../model/share';
 import { parseBass, parseDrums } from '../model/notation';
+import { isPatternEmpty } from '../model/ops';
 import type { AutomationEvent, Song } from '../model/types';
 
 function setup(opts: StoreOptions & { song?: Song } = {}) {
@@ -1382,6 +1383,70 @@ describe('live and automation playback', () => {
     expect(ctx.s.song.arrangement.sections.map((x) => x.name)).toEqual(['Groove', 'Riff']);
     ctx.a.undo();
     expect(ctx.s.song.arrangement.sections).toEqual([]);
+  });
+
+  it('a rolling set cuts what has played as playback enters the next section, and plays on from the same place', async () => {
+    const ctx = setup();
+    ctx.a.startLiveSet('Long', 130);
+    expect(ctx.s.transport.rolling).toBe(true);
+    await playSong(ctx);
+    const kick = parseDrums('drumB', { bd: 'x...x...x...x...' });
+    const riff = parseBass('A1^ - A1 C2');
+    ctx.a.appendSections([
+      { name: 'Intro', mode: 'once', bars: 2, tracks: { bass1: [riff, riff] }, automation: [] },
+      { name: 'Groove', mode: 'loop', bars: 2, tracks: { drumB: [kick, kick] }, automation: [] },
+    ]);
+    const riffSlot = ctx.s.song.arrangement.tracks.bass1[0];
+    ctx.engine.emitPosition(31, { mode: 'song' });
+    ctx.engine.reset();
+    ctx.engine.emitPosition(32, { mode: 'song' });
+
+    // Groove is all that is left, from bar 0; the intro is kept to play again, as section 0 of the set.
+    expect(ctx.s.song.arrangement.sections).toEqual([{ start: 0, mode: 'loop', name: 'Groove' }]);
+    expect(ctx.s.transport).toMatchObject({ step: 0, bar: 0, played: 1 });
+    expect(ctx.a.playedSections().map((p) => [p.number, p.section.name])).toEqual([[0, 'Intro']]);
+    expect(isPatternEmpty(ctx.s.song.patterns.bass1[riffSlot])).toBe(true);
+    // The editors follow what plays now.
+    expect(ctx.s.song.selected.drumB).toBe(ctx.s.song.arrangement.tracks.drumB[0]);
+    expect(songProblems(unwrap(ctx.s.song))).toEqual([]);
+    // The engine moves back with the song, in the same update.
+    const names = ctx.engine.names();
+    expect(names.slice(0, 2)).toEqual(['atomically', 'shiftBack']);
+    expect(ctx.engine.callsOf('shiftBack')).toEqual([[2]]);
+    // Undo cannot go back to before the cut.
+    expect(ctx.s.canUndo).toBe(false);
+
+    // A position the engine reported before it had the cut is read in the new song time.
+    ctx.engine.emitPosition(33, { mode: 'song', trimmed: 0 });
+    expect(ctx.s.transport.step).toBe(1);
+    ctx.engine.emitPosition(2, { mode: 'song', trimmed: 2 });
+    expect(ctx.s.transport.step).toBe(2);
+
+    // A song that is not a rolling set is never cut.
+    ctx.a.importSongText(songToJson(testSong()));
+    expect(ctx.s.transport).toMatchObject({ rolling: false, played: 0 });
+    expect(ctx.a.playedSections()).toEqual([]);
+  });
+
+  it('a jump that waits when a rolling set is cut still goes to the same bar of the music', async () => {
+    const ctx = setup();
+    ctx.a.startLiveSet('Long', 130);
+    await playSong(ctx);
+    const kick = parseDrums('drumB', { bd: 'x...x...x...x...' });
+    ctx.a.appendSections([
+      { name: 'Intro', mode: 'once', bars: 2, tracks: { drumB: [kick, kick] }, automation: [] },
+      { name: 'Groove', mode: 'loop', bars: 4, tracks: { drumB: [kick, kick, kick, kick] }, automation: [] },
+    ]);
+    ctx.engine.emitPosition(31, { mode: 'song' });
+    // Asked for at the very end of the intro: the engine is already in the next bar.
+    ctx.a.locate(4);
+    expect(ctx.s.transport).toMatchObject({ jumpBar: 4, startBar: 4 });
+    ctx.engine.emitPosition(32, { mode: 'song' });
+    expect(ctx.engine.callsOf('shiftBack')).toEqual([[2]]);
+    expect(ctx.s.transport).toMatchObject({ jumpBar: 2, startBar: 2, bar: 0 });
+    // The jump is over when playback is at the top of that bar, as the engine counts it now.
+    ctx.engine.emitPosition(32, { mode: 'song', trimmed: 2 });
+    expect(ctx.s.transport).toMatchObject({ jumpBar: null, bar: 2 });
   });
 
   it('tempo: Live glides to it without changing the song, Rec writes a ramp, otherwise it is the song\'s tempo', async () => {

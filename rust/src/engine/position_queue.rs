@@ -15,6 +15,8 @@ pub struct PositionRecord {
     pub step: i64,
     /// The tempo playing, bpm.
     pub tempo: f64,
+    /// Bars cut off the front of the arrangement so far (see SynthCore::shift_back).
+    pub trimmed: i64,
     /// Active pattern per track, TRACK_IDS order, -1 = silent.
     pub active: [i16; TRACK_COUNT],
 }

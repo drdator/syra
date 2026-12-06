@@ -8,6 +8,8 @@
 //!   pl      {i, v}                  one param taken over by hand: automation passes it by
 //!   unlatch                         hand every latched param back to its automation
 //!   live {on}  hold {on}  adv {on}  skip      live sections
+//!   shift   {bars}                  the first bars of the arrangement were cut off: go on from the
+//!                                   same place, that many bars earlier in song time
 //!   tm      {p}                     the tempo track
 //!   lt      {v}                     the player's tempo, live
 //!   batch   {ms}                    several of these, handled together between two audio blocks
@@ -94,6 +96,11 @@ pub fn handle(core: &mut SynthCore, m: &Value) {
         "hold" => core.set_hold(is_true(m.get("on"))),
         "adv" => core.set_advance(is_true(m.get("on"))),
         "skip" => core.skip_section(),
+        "shift" => {
+            if let Some(bars) = num(m.get("bars")) {
+                core.shift_back(bars);
+            }
+        }
         "loc" => {
             if let Some(bar) = num(m.get("bar")) {
                 core.locate(bar);

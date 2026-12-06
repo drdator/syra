@@ -81,7 +81,7 @@ import {
 import { songFromJson, songToJson } from '../model/serialize';
 import { decodeShare, encodeShare } from '../model/share';
 import { createDemoSong } from '../model/demo';
-import { appendSections, blankLiveSong, dropSections, sectionAt, type Appended, type NewSection } from '../model/live';
+import { appendSections, blankLiveSong, dropSections, sectionAt, trimSections, type Appended, type NewSection } from '../model/live';
 import { clampTempo, rampTempo, truncateTempo } from '../model/tempo';
 import type { AppState, AppStore, Actions, Notice, PatternOp } from './types';
 import { fallenMeters } from './meters';
@@ -156,7 +156,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   const [state, setState] = createStore<AppState>({
     song: initial,
     live: { ...initial.params },
-    transport: { playing: false, mode: 'pattern', recording: false, live: false, hold: false, advance: false, tempo: initial.tempo, step: 0, bar: 0, startBar: 0, jumpBar: null },
+    transport: { playing: false, mode: 'pattern', recording: false, live: false, hold: false, advance: false, rolling: false, played: 0, tempo: initial.tempo, step: 0, bar: 0, startBar: 0, jumpBar: null },
     audio: 'off',
     audioError: null,
     active: { ...initial.selected },
@@ -272,6 +272,10 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
 
   /** Last position from the engine and when it arrived (wall clock), for fractional song time. */
   let lastPos: { step: number; wall: number } = { step: 0, wall: 0 };
+  /** Rolling sets: bars cut off the front since the engine last loaded the song (its count matches once it has them). */
+  let trimmed = 0;
+  /** The sections cut off so far, oldest first. */
+  let played: { number: number; section: NewSection }[] = [];
   /** Forces a chase on the next position update (mode change, whole-song load). */
   let needChase = true;
 
@@ -514,8 +518,11 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   }
 
   // --- engine subscriptions ---------------------------------------------------------------------
-  const unsubPosition = engine.onPosition((pos: EnginePosition) => {
+  const unsubPosition = engine.onPosition((report: EnginePosition) => {
     if (disposed) return;
+    // Reported before the engine had the latest cut: in song time from before it.
+    const behind = (trimmed - report.trimmed) * STEPS_PER_BAR;
+    const pos = behind > 0 && report.mode === 'song' ? { ...report, step: Math.max(0, report.step - behind), bar: Math.max(0, report.bar - behind / STEPS_PER_BAR) } : report;
     const wasPlaying = state.transport.playing;
     const prevStep = lastPos.step;
     lastPos = { step: pos.step, wall: Date.now() };
@@ -559,7 +566,6 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       void prevStep;
       // Every step, so knobs follow their ramps (not only the points).
       chaseLive(pos.step);
-
       if (jumped || pos.step % STEPS_PER_BAR === 0) {
         if (recordingActive()) {
           paintBar(pos.bar);
@@ -573,6 +579,11 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
             if (p >= 0) setState('song', 'selected', t, p);
           }
         }
+      }
+      // Last: from here on the song and its time are the shortened ones.
+      if (rollingActive()) {
+        const cur = sectionAt(arr, pos.bar);
+        if (cur >= 0 && arr.sections[cur].start > 0) cutPlayed(cur);
       }
     });
   });
@@ -606,6 +617,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         await engine.start();
         if (disposed) return;
         setState('audio', 'on');
+        trimmed = 0;
         engine.loadSong(snapshot());
         engine.setMode(state.transport.mode);
         engine.setLive(state.transport.live);
@@ -690,6 +702,53 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     engine.skipSection();
   }
 
+  // --- rolling live sets -------------------------------------------------------------------------
+  const rollingActive = () => state.transport.rolling && liveActive();
+
+  /** Cut the bars before section `upTo` off the song, which plays on from the same place. */
+  function cutPlayed(upTo: number) {
+    const tempo = state.song.tempo;
+    const r = trimSections(snapshot(), upTo);
+    const first = state.transport.played;
+    played = played.concat(r.cut.map((section, k) => ({ number: first + k, section })));
+    trimmed += r.bars;
+    lastPos = { ...lastPos, step: Math.max(0, lastPos.step - r.bars * STEPS_PER_BAR) };
+    // Every undo step is a song from before the cut, which no longer fits where playback is.
+    past.length = 0;
+    future.length = 0;
+    group = null;
+    updateHistoryFlags();
+    const song = r.song;
+    batch(() => {
+      setState('song', reconcile(song));
+      setState('automated', reconcile(automatedRecord(song.automation)));
+      const step = Math.max(0, state.transport.step - r.bars * STEPS_PER_BAR);
+      setState('transport', {
+        played: first + r.cut.length,
+        step,
+        bar: Math.floor(step / STEPS_PER_BAR),
+        startBar: Math.max(0, state.transport.startBar - r.bars),
+        // A jump that waits was for a bar of the song as it was (the engine moves its own the same way).
+        jumpBar: state.transport.jumpBar === null ? null : Math.max(0, state.transport.jumpBar - r.bars),
+      });
+    });
+    cancel(automationTimer);
+    automationTimer = null;
+    engine.atomically(() => {
+      engine.shiftBack(r.bars);
+      if (song.tempo !== tempo) engine.setTempo(song.tempo);
+      engine.setTempoMap(clone(song.tempoMap));
+      for (const f of r.freed) engine.setPattern(f.track, f.index, clone(song.patterns[f.track][f.index]));
+      engine.setArrangement(clone(song.arrangement));
+      engine.setAutomation(clone(song.automation));
+    });
+    scheduleSave();
+  }
+
+  function setRolling(on: boolean) {
+    setState('transport', 'rolling', on);
+  }
+
   /** Write a new arrangement and automation (and patterns) in one undo step and one engine update. */
   function installArrangement(
     patterns: Appended['patterns'],
@@ -772,6 +831,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     replaceSong(blankLiveSong(name, tempo));
     setMode('song');
     setLive(true);
+    setRolling(true);
   }
 
   function locate(bar: number, now = false) {
@@ -1386,6 +1446,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     });
     cancel(automationTimer);
     automationTimer = null;
+    trimmed = 0;
     engine.loadSong(snapshot());
     scheduleSave();
   }
@@ -1394,6 +1455,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     checkpoint();
     closeGroup();
     installSong(song);
+    played = [];
+    setState('transport', { rolling: false, played: 0 });
   }
 
   function setSongName(name: string) {
@@ -1516,6 +1579,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     dropPendingSections,
     updateSection,
     startLiveSet,
+    setRolling,
+    playedSections: () => played,
     locate,
     setTempo,
     setShuffle,

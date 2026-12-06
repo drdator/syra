@@ -32,7 +32,7 @@ use serde_json::{json, Value};
 use super::channel_filter::ChannelFilter;
 use super::chords::{chord_notes, CHORD_COUNT};
 use super::ducker::{duck_depth_for, Ducker};
-use super::ids::{DEVICE_IDS, MAX_STEPS, MAX_TEMPO, MIN_TEMPO, PATTERN_COUNT, TRACK_IDS};
+use super::ids::{DEVICE_IDS, MAX_SONG_BARS, MAX_STEPS, MAX_TEMPO, MIN_TEMPO, PATTERN_COUNT, TRACK_IDS};
 use super::insert_slot::InsertSlot;
 use super::params::{ParamKind, Params};
 use super::position_queue::PositionQueue;
@@ -355,6 +355,8 @@ pub struct SynthCore {
     pub playing: bool,
     /// Last step reached (EnginePosition.step semantics).
     pub step: i64,
+    /// Bars taken off the front of the arrangement since load_song (shift_back).
+    pub trimmed: i64,
     /// Pattern sounding per track (TRACK_IDS order), -1 = silent.
     pub active: [i16; TRACK_COUNT],
 
@@ -490,6 +492,7 @@ impl SynthCore {
             mode: MODE_PATTERN,
             playing: false,
             step: 0,
+            trimmed: 0,
             active: [0; TRACK_COUNT],
             basses: [BassVoice::new(sample_rate), BassVoice::new(sample_rate)],
             chord: ChordSynth::new(sample_rate),
@@ -562,6 +565,7 @@ impl SynthCore {
 
     /// Replace all song state. Keeps transport (playing, position) and mode.
     pub fn load_song(&mut self, song: Option<&Value>) {
+        self.trimmed = 0;
         self.latched.fill(false);
         self.stop_glides(false);
         let patterns = field(song, "patterns");
@@ -657,6 +661,27 @@ impl SynthCore {
 
     pub fn skip_section(&mut self) {
         self.skip = true;
+    }
+
+    /// The first `bars` bars of the arrangement have been cut off (see TRIMMING in
+    /// src/engine/types.ts): song mode goes on from the same place, `bars` earlier in song time.
+    /// Sent together with the shortened song, in one batch, before it.
+    pub fn shift_back(&mut self, bars: f64) {
+        if !(bars.is_finite() && bars == bars.trunc() && bars >= 1.0 && bars < MAX_SONG_BARS as f64) {
+            return;
+        }
+        let bars = bars as i64;
+        self.trimmed += bars;
+        if self.mode != MODE_SONG {
+            return;
+        }
+        let n = bars * STEPS;
+        self.step = (self.step - n).max(0);
+        self.next_song_step = (self.next_song_step - n).max(0);
+        // A locate that waits was for a bar of the song as it was.
+        if self.jump >= 0 {
+            self.jump = (self.jump - bars).max(0);
+        }
     }
 
     /// Song mode, playing: playback goes to the start of bar `bar` at the next bar line (see
@@ -1494,6 +1519,7 @@ impl SynthCore {
         slot.mode = self.mode;
         slot.step = self.step;
         slot.tempo = self.tempo;
+        slot.trimmed = self.trimmed;
         slot.active = self.active;
     }
 
