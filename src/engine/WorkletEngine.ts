@@ -84,7 +84,7 @@ export class WorkletEngine implements Engine {
       this.idle.setPlaying(m.playing);
       const active = {} as Record<TrackId, number>;
       for (let i = 0; i < TRACK_IDS.length; i++) active[TRACK_IDS[i]] = m.a[i] ?? -1;
-      const pos: EnginePosition = { playing: m.playing, mode: m.mode, step: m.step, bar: Math.floor(m.step / 16), tempo: m.bpm, active };
+      const pos: EnginePosition = { playing: m.playing, mode: m.mode, step: m.step, bar: Math.floor(m.step / 16), tempo: m.bpm, trimmed: m.trimmed, active };
       for (const cb of this.positionListeners) cb(pos);
     } else if (m.t === 'meter') {
       if (this.idle.report([...m.d, ...m.m])) this.rest();
@@ -188,6 +188,10 @@ export class WorkletEngine implements Engine {
 
   skipSection(): void {
     this.post({ t: 'skip' });
+  }
+
+  shiftBack(bars: number): void {
+    this.post({ t: 'shift', bars });
   }
 
   setTempoMap(points: TempoPoint[]): void {

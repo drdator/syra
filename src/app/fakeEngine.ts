@@ -47,6 +47,7 @@ export class FakeEngine implements Engine {
   setHold(on: boolean) { this.rec('setHold', [on]); }
   setAdvance(on: boolean) { this.rec('setAdvance', [on]); }
   skipSection() { this.rec('skipSection', []); }
+  shiftBack(bars: number) { this.rec('shiftBack', [bars]); }
   setTempoMap(points: TempoPoint[]) { this.rec('setTempoMap', [points]); }
   latchTempo(bpm: number) { this.rec('latchTempo', [bpm]); }
   /** Calls made inside atomically() are recorded between 'atomically' and 'atomically-end'. */
@@ -94,10 +95,10 @@ export class FakeEngine implements Engine {
     return this.posCbs.size + this.meterCbs.size + this.queuedCbs.size;
   }
 
-  emitPosition(step: number, opts: { playing?: boolean; mode?: PlayMode; tempo?: number; active?: Partial<Record<TrackId, number>> } = {}) {
+  emitPosition(step: number, opts: { playing?: boolean; mode?: PlayMode; tempo?: number; trimmed?: number; active?: Partial<Record<TrackId, number>> } = {}) {
     const active = {} as Record<TrackId, number>;
     for (const t of TRACK_IDS) active[t] = opts.active?.[t] ?? 0;
-    const pos: EnginePosition = { playing: opts.playing ?? true, mode: opts.mode ?? 'pattern', step, bar: Math.floor(step / 16), tempo: opts.tempo ?? 120, active };
+    const pos: EnginePosition = { playing: opts.playing ?? true, mode: opts.mode ?? 'pattern', step, bar: Math.floor(step / 16), tempo: opts.tempo ?? 120, trimmed: opts.trimmed ?? 0, active };
     for (const cb of this.posCbs) cb(pos);
   }
   emitMeter(m: MeterLevels) {

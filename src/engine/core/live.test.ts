@@ -75,6 +75,27 @@ describe('live sections', () => {
     expect(barsPlayed(s)).toEqual([0, 2, 3]);
   });
 
+  it('cutting played bars off the front goes on from the same place, without a gap or a doubled step', () => {
+    const sg = liveSong([{ start: 0, mode: 'once', name: 'A' }, { start: 2, mode: 'loop', name: 'B' }]);
+    sg.arrangement.length = 4;
+    sg.arrangement.tracks.bass1 = [0, 1, 2, 3];
+    const s = playLive(sg);
+    render(s, 3 * BAR + 5 * S + S / 2);
+    const mark = s.positions.length;
+    // What the store sends when playback is in B: B alone, two bars earlier.
+    s.core.shiftBack(2);
+    s.core.setArrangement({ length: 2, tracks: { ...sg.arrangement.tracks, bass1: [2, 3] }, loop: sg.arrangement.loop, sections: [{ start: 0, mode: 'loop', name: 'B' }] });
+    render(s, 4 * BAR);
+    const after = s.positions.slice(mark - 1).filter((p) => p.playing);
+    // The step before the cut is bar 3, step 5; the next one is the same bar's step 6, as bar 1.
+    expect(after.map((p) => p.step).slice(0, 3)).toEqual([3 * 16 + 5, 16 + 6, 16 + 7]);
+    expect(after.slice(1).every((p) => p.trimmed === 2)).toBe(true);
+    for (let i = 1; i < after.length; i++) expect(after[i].frame - after[i - 1].frame).toBe(S);
+    // B keeps looping, playing the same patterns as before the cut.
+    expect(barsPlayed(s, mark)).toEqual([0, 1, 0, 1]);
+    expect(s.positions.slice(mark).filter((p) => p.step % 16 === 0).map((p) => p.active[0])).toEqual([2, 3, 2, 3]);
+  });
+
   describe('knobs', () => {
     /** Bass 1 Cutoff: 0.2, then 0.8 from section C on. */
     function autoSong() {

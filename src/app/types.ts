@@ -40,6 +40,15 @@ export interface TransportState {
   hold: boolean;
   advance: boolean;
   /**
+   * A rolling live set: while it plays live (and not recording), the sections that have played
+   * are cut off the front of the song as playback enters the next one, so a set can go on for
+   * as long as it is played. What is cut is kept in memory (Actions.playedSections) to be played
+   * again; undo does not reach back past a cut.
+   */
+  rolling: boolean;
+  /** Sections cut off a rolling set so far: section i of the song is number played + i of the set. */
+  played: number;
+  /**
    * The tempo playing (bpm). Equals song.tempo, except in song mode while the tempo track or the
    * player's live tempo moves it.
    */
@@ -120,8 +129,12 @@ export interface Actions {
   dropPendingSections(index?: number): void;
   /** Rename a section, or make it loop or play once. */
   updateSection(index: number, patch: { name?: string; mode?: SectionMode }): void;
-  /** Replace the song with a blank one to grow a live set from, in song mode with Live on. */
+  /** Replace the song with a blank one to grow a rolling live set from, in song mode with Live on. */
   startLiveSet(name: string, tempo: number): void;
+  /** Make the set rolling or not (see TransportState.rolling). */
+  setRolling(on: boolean): void;
+  /** The sections cut off a rolling set, oldest first, with their numbers in the set. */
+  playedSections(): readonly { number: number; section: NewSection }[];
   /** Song mode: set the bar playback starts from; if playing, jump there. */
   locate(bar: number): void;
   setTempo(bpm: number): void;

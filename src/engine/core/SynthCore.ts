@@ -175,6 +175,8 @@ export class SynthCore {
   playing = false;
   /** Last step reached (EnginePosition.step semantics). */
   step = 0;
+  /** Bars taken off the front of the arrangement since loadSong (shiftBack). */
+  trimmed = 0;
   /** Pattern sounding per track (TRACK_IDS order), -1 = silent. */
   readonly active = new Int16Array(TRACK_COUNT);
 
@@ -325,6 +327,7 @@ export class SynthCore {
 
   /** Replace all song state. Keeps transport (playing, position) and mode. */
   loadSong(song: Song): void {
+    this.trimmed = 0;
     this.latched.fill(0);
     this.stopGlides(false);
     const s = (song ?? {}) as Partial<Song>;
@@ -407,6 +410,19 @@ export class SynthCore {
 
   skipSection(): void {
     this.skip = true;
+  }
+
+  /**
+   * The first `bars` bars of the arrangement have been cut off: song mode goes on from the same
+   * place, `bars` earlier in song time. Sent together with the shortened song (atomically), first.
+   */
+  shiftBack(bars: number): void {
+    if (!Number.isInteger(bars) || bars < 1) return;
+    this.trimmed += bars;
+    if (this.mode !== MODE_SONG) return;
+    const n = bars * MAX_STEPS;
+    this.step = Math.max(0, this.step - n);
+    this.nextSongStep = Math.max(0, this.nextSongStep - n);
   }
 
   /**
@@ -1120,6 +1136,7 @@ export class SynthCore {
     slot.mode = this.mode;
     slot.step = this.step;
     slot.tempo = this.tempo;
+    slot.trimmed = this.trimmed;
     for (let t = 0; t < TRACK_COUNT; t++) slot.active[t] = this.active[t];
   }
 

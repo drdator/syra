@@ -39,6 +39,7 @@ export type ToWorklet =
   | { t: 'hold'; on: boolean }
   | { t: 'adv'; on: boolean }
   | { t: 'skip' }
+  | { t: 'shift'; bars: number }
   | { t: 'tm'; p: TempoPoint[] }
   | { t: 'lt'; v: number }
   | { t: 'batch'; ms: ToWorklet[] }
@@ -56,7 +57,7 @@ export type ToWorklet =
   | { t: 'chord'; note: number; type: number; accent: boolean };
 
 export type FromWorklet =
-  | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; bpm: number; a: number[] }
+  | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; bpm: number; trimmed: number; a: number[] }
   | { t: 'meter'; d: number[]; m: [number, number] }
   | { t: 'pq'; i: number; v: number }
   | { t: 'error'; message: string };
