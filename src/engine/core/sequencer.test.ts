@@ -212,7 +212,7 @@ describe('song mode', () => {
     expect(pos[32].active[2]).toBe(-1);
     expect(Math.floor(pos[32].step / 16)).toBe(2);
     const last = pos[64];
-    expect(last).toEqual({ frame: 4 * BAR, playing: false, mode: 1, step: 63, tempo: 120, active: [0, 0, 0, 0, 0, 0] });
+    expect(last).toEqual({ frame: 4 * BAR, playing: false, mode: 1, step: 63, tempo: 120, trimmed: 0, active: [0, 0, 0, 0, 0, 0] });
     expect(s.core.playing).toBe(false);
   });
 

@@ -52,7 +52,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
   const [state, setState] = createStore<AppState>({
     song,
     live: { ...song.params },
-    transport: { playing: false, mode: 'pattern', recording: false, live: false, hold: false, advance: false, tempo: song.tempo, step: 0, bar: 0, startBar: 0 },
+    transport: { playing: false, mode: 'pattern', recording: false, live: false, hold: false, advance: false, rolling: false, played: 0, tempo: song.tempo, step: 0, bar: 0, startBar: 0 },
     audio: 'off',
     audioError: null,
     active: { ...song.selected },
@@ -333,6 +333,8 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       setState('song', 'automation', reconcile(r.automation));
       setState('song', 'tempoMap', reconcile(r.tempoMap));
     },
+    setRolling: (on) => setState('transport', 'rolling', on),
+    playedSections: () => [],
     updateSection: (index, patch) => {
       if (state.song.arrangement.sections[index]) setState('song', 'arrangement', 'sections', index, patch);
     },

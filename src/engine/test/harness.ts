@@ -11,6 +11,7 @@ export interface Pos {
   mode: number;
   step: number;
   tempo: number;
+  trimmed: number;
   active: number[];
 }
 
@@ -51,7 +52,7 @@ export function drain(s: Setup): void {
   for (let k = 0; k < a.count; k++) s.applied.push([PARAM_IDS[a.param[k]], a.value[k]]);
   a.count = 0;
   for (let p = s.core.positions.shift(); p; p = s.core.positions.shift()) {
-    s.positions.push({ frame: p.frame, playing: p.playing, mode: p.mode, step: p.step, tempo: p.tempo, active: Array.from(p.active) });
+    s.positions.push({ frame: p.frame, playing: p.playing, mode: p.mode, step: p.step, tempo: p.tempo, trimmed: p.trimmed, active: Array.from(p.active) });
   }
 }
 

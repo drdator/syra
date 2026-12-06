@@ -33,7 +33,7 @@ export function LiveStrip() {
   const arr = () => state.song.arrangement;
   const bar = () => (state.transport.playing ? state.transport.bar : state.transport.startBar);
   const current = createMemo(() => sectionAt(arr(), bar()));
-  const name = (i: number) => (i < 0 ? 'Start' : arr().sections[i]?.name || `Section ${i + 1}`);
+  const name = (i: number) => (i < 0 ? 'Start' : arr().sections[i]?.name || `Section ${state.transport.played + i + 1}`);
   const hasNext = () => current() + 1 < arr().sections.length;
   const queued = () => arr().sections.length - current() - 1;
 
@@ -141,6 +141,22 @@ export function LiveStrip() {
         >
           Drop queued
         </button>
+      </Show>
+      <button
+        type="button"
+        class="tgl"
+        classList={{ on: state.transport.rolling }}
+        aria-pressed={state.transport.rolling}
+        data-action="rolling"
+        title="Rolling set: sections are cut from the song once they have played, so a set can go on for as long as you play. The agent can still bring them back; undo can't reach past a cut."
+        onClick={() => actions.setRolling(!state.transport.rolling)}
+      >
+        <span class="lamp" /> Roll
+      </button>
+      <Show when={state.transport.played > 0}>
+        <span class="live-played" data-live-played title="Sections that have played and been cut from the set">
+          {state.transport.played} played
+        </span>
       </Show>
       <div class="live-agent">
         <button

@@ -143,7 +143,9 @@ const INSTRUCTIONS = `You play along with a person performing SYRA, a browser gr
 
 How playback works: the song is a row of sections. Playback repeats the section that is playing until another section follows it, then moves on into it at the end of the pass, seamlessly. A section with mode "loop" may repeat (it is what plays while the next one is being written, or while the player holds it); a section with mode "once" (a build-up, a break, a fill) always plays through. The last section of every add_sections call must be a loop. The player can hold a loop, skip ahead, and turns knobs; you never change what is playing, you add after it.
 
-Workflow: call get_session first (and describe_instrument once for the param list). It tells you how long the playing section has left (timing) and when each queued section starts (startsInSeconds), the playing section's patterns and its automation and tempo curves (curves, in the same form add_sections takes, so you can continue a sweep), and how loud each instrument is right now (levelsNow). You cannot hear: before adding sections, especially loud or new-sounding ones, run check_sections with the same sections; it renders them offline and reports levels, clipping, buried instruments and the jump in loudness from what plays now. Fix what it flags (levels are 0..1 knobs like bass1.level, chord.level), then add them. To change your mind about what is queued, replace it with add_sections and replaceFrom, or take it away with clear_queued; update_section renames a section or switches it between loop and once (making the playing loop "once" lets playback move on after its pass). Build on what plays: keep the tempo and key, reuse the groove (play its patterns by slot name, like "B3"), keep the knob settings the player has unless asked to change them. Turn durations into bars: a bar lasts 240 / tempo seconds (about 1.8 s at 132 bpm); round to musical lengths (4, 8, 16 bars). Write the seam into the music: a fill or a snare roll in the last bar of a build-up, a crash on the downbeat, filters opening over a build.
+Long sets: sections are numbered from the start of the set, and a number always means the same section. A set started with new_session is rolling: once playback has moved into the next section, the ones before it are cut from the song so the set can go on for as long as it is played (it is a performance, nothing is kept afterwards). What was cut stays available to bring back: list_played lists it, get_session with its number shows it in add_sections form, and a section given as {"repeat": n} (optionally with name and mode) plays it again; you can also copy its patterns into a new section and vary them. Callbacks to earlier material are what make a long set feel like one set.
+
+Workflow: call get_session first (and describe_instrument once for the param list). It tells you how long the playing section has left (timing) and when each queued section starts (startsInSeconds), and how loud each instrument is right now (levelsNow). It is kept short; to see a section's patterns and its automation and tempo curves (in the same form add_sections takes, so you can continue a sweep), pass its number as section. Keep your own calls lean too: reuse patterns by slot name instead of writing them out again. In a rolling set a slot name holds only while a section that plays it is still in the song: a cut frees the slots only cut sections played, and new patterns go into them. Take slot names from a recent get_session, and to bring back older material use repeat or copy the patterns. You cannot hear: before adding sections, especially loud or new-sounding ones, run check_sections with the same sections; it renders them offline and reports levels, clipping, buried instruments and the jump in loudness from what plays now. Fix what it flags (levels are 0..1 knobs like bass1.level, chord.level), then add them. To change your mind about what is queued, replace it with add_sections and replaceFrom, or take it away with clear_queued; update_section renames a section or switches it between loop and once (making the playing loop "once" lets playback move on after its pass). Build on what plays: keep the tempo and key, reuse the groove (play its patterns by slot name, like "B3"), keep the knob settings the player has unless asked to change them. Turn durations into bars: a bar lasts 240 / tempo seconds (about 1.8 s at 132 bpm); round to musical lengths (4, 8, 16 bars). Write the seam into the music: a fill or a snare roll in the last bar of a build-up, a crash on the downbeat, filters opening over a build.
 
 Notation (one token per 16th step; a pattern of n tokens is n steps long, at most 16; it repeats every bar):
 - bass1, bass2: "A1^ - A1 C2~ D2 - - -": notes C1..C4 (A1 is MIDI 33), ^ accent, ~ slide into the next note, - rest.
@@ -157,8 +159,9 @@ Tempo: a section may set "tempo": a bpm for the whole section, or [[bar, bpm], .
 
 const section = {
   type: 'object',
-  required: ['name', 'mode', 'bars'],
+  description: 'A new section {name, mode, bars, ...}, or {repeat: n} to play section n again.',
   properties: {
+    repeat: { type: 'integer', description: 'Play section n of the set again (played or not): then only name and mode may be given, to override.' },
     name: { type: 'string', description: 'Shown to the player, e.g. "Acid drop".' },
     mode: { type: 'string', enum: ['loop', 'once'] },
     bars: { type: 'integer', minimum: 1, maximum: 64 },
@@ -195,8 +198,13 @@ const TOOLS = [
   {
     name: 'get_session',
     description:
-      'What is playing: tempo, the sections (played, playing, next, queued), the patterns of the playing section (or of `section`) in notation by slot name, every param that is off its default, and free pattern slots.',
-    inputSchema: { type: 'object', properties: { section: { type: 'integer', description: 'A section index to show instead of the playing one.' } } },
+      'What is playing: tempo, timing, levels, the sections still in the song (playing, next, queued) by number, every param that is off its default, and free pattern slots. With `section`, also that section\'s patterns and curves (a played one in add_sections form).',
+    inputSchema: { type: 'object', properties: { section: { type: 'integer', description: 'A section number to show in full.' } } },
+  },
+  {
+    name: 'list_played',
+    description: 'The sections that played and were cut from a rolling set: number, name, mode, bars and the tracks they play. Bring one back with {"repeat": n}.',
+    inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'describe_instrument',
@@ -212,14 +220,14 @@ const TOOLS = [
       required: ['sections'],
       properties: {
         sections: { type: 'array', items: section, minItems: 1 },
-        replaceFrom: { type: 'integer', description: 'Index of a queued section: it and every section after it are replaced.' },
+        replaceFrom: { type: 'integer', description: 'Number of a queued section: it and every section after it are replaced.' },
       },
     },
   },
   {
     name: 'check_sections',
     description:
-      'Listen before you add: render sections offline and measure them, without changing anything. Give the same sections (and replaceFrom) as for add_sections, or existing: [indices] to measure sections already in the song (default: the next one). Reports peak and average level, clipping, each instrument\'s peak, and notes compared with what plays now. Takes a few seconds.',
+      'Listen before you add: render sections offline and measure them, without changing anything. Give the same sections (and replaceFrom) as for add_sections, or existing: [numbers] to measure sections still in the song (default: the next one). Reports peak and average level, clipping, each instrument\'s peak, and notes compared with what plays now. Takes a few seconds.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -239,13 +247,13 @@ const TOOLS = [
     description: 'Rename a section, or switch it between loop and once.',
     inputSchema: {
       type: 'object',
-      required: ['index'],
-      properties: { index: { type: 'integer' }, name: { type: 'string' }, mode: { type: 'string', enum: ['loop', 'once'] } },
+      required: ['section'],
+      properties: { section: { type: 'integer' }, name: { type: 'string' }, mode: { type: 'string', enum: ['loop', 'once'] } },
     },
   },
   {
     name: 'new_session',
-    description: 'Start over with a blank song at `tempo`, ready for the first sections. Only while the player is stopped.',
+    description: 'Start a rolling set: a blank song at `tempo`, ready for the first sections. Only while the player is stopped.',
     inputSchema: { type: 'object', required: ['tempo'], properties: { tempo: { type: 'number' }, name: { type: 'string' } } },
   },
   {

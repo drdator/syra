@@ -7,7 +7,7 @@
 import { unwrap } from 'solid-js/store';
 import { CHORD_TYPES } from '../model/chords';
 import { BANK_NAMES, KIT_VOICES, MAX_TEMPO, MIN_TEMPO, PATTERNS_PER_BANK, STEPS_PER_BAR, TRACK_IDS, patternName, type TrackId } from '../model/ids';
-import { appendSections, dropSections, sectionAt, sectionEnd, withAppended, type NewSection } from '../model/live';
+import { appendSections, dropSections, sectionAsNew, sectionAt, sectionEnd, withAppended, type NewSection } from '../model/live';
 import { analyzeBars, type Levels } from '../engine/analyze';
 import { tempoAt } from '../model/tempo';
 import { formatBass, formatChords, formatDrums, formatPcf, parseBass, parseChords, parseDrums, parsePcf } from '../model/notation';
@@ -79,9 +79,21 @@ const asRecord = (x: unknown, what: string): Record<string, unknown> => {
   return x as Record<string, unknown>;
 };
 
-/** One section of an add_sections call. `named`: the patterns named by the sections before it in the call. */
-function readSection(raw: unknown, k: number, named: Map<string, AnyPattern>): NewSection {
+/** A section of the set by its number, as appendSections takes it (see agentTools). */
+type Repeat = (n: number) => NewSection;
+
+/**
+ * One section of an add_sections call. `named`: the patterns named by the sections before it in
+ * the call. A section given as { repeat: n } plays section n of the set again.
+ */
+function readSection(raw: unknown, k: number, named: Map<string, AnyPattern>, repeat: Repeat): NewSection {
   const s = asRecord(raw, `section ${k + 1}`);
+  if (s.repeat !== undefined) {
+    if (typeof s.repeat !== 'number' || !Number.isInteger(s.repeat)) throw new Error(`section ${k + 1}: repeat takes a section number`);
+    const again = repeat(s.repeat);
+    if (s.mode !== undefined && s.mode !== 'loop' && s.mode !== 'once') throw new Error(`section ${k + 1}: mode must be loop or once`);
+    return { ...again, name: typeof s.name === 'string' ? s.name : again.name, mode: (s.mode as SectionMode | undefined) ?? again.mode };
+  }
   const name = typeof s.name === 'string' ? s.name : `Section ${k + 1}`;
   const what = `section ${k + 1} (${name})`;
   const bars = s.bars;
@@ -218,24 +230,82 @@ const showLevels = (l: Levels) => ({
   instrumentPeakDb: Object.fromEntries(Object.entries(l.devices).map(([d, v]) => [d, Number.isFinite(v) ? v : 'silent'])),
 });
 
-function readSections(raw: unknown): NewSection[] {
+function readSections(raw: unknown, repeat: Repeat): NewSection[] {
   if (!Array.isArray(raw)) throw new Error('sections must be a list');
   const named = new Map<string, AnyPattern>();
-  return raw.map((s, k) => readSection(s, k, named));
+  return raw.map((s, k) => readSection(s, k, named, repeat));
 }
 
+/** A section in the form add_sections takes, its patterns named p1, p2... per track. */
+function formatSection(sec: NewSection) {
+  const patterns: Record<string, Record<string, unknown>> = {};
+  const arrangement: Record<string, string> = {};
+  for (const t of TRACK_IDS) {
+    const cells = sec.tracks[t];
+    if (!cells) continue;
+    const names = new Map<string, string>();
+    const own: Record<string, unknown> = {};
+    arrangement[t] = cells
+      .map((c) => {
+        if (c === null) return '-';
+        if (typeof c === 'number') return patternName(c);
+        const key = JSON.stringify(c);
+        let n = names.get(key);
+        if (!n) {
+          n = `p${names.size + 1}`;
+          names.set(key, n);
+          own[n] = formatPattern(t, c);
+        }
+        return n;
+      })
+      .join(' ');
+    if (names.size) patterns[t] = own;
+  }
+  const params: Record<string, unknown> = {};
+  const lanes = new Map<ParamId, [number, unknown][]>();
+  for (const e of sec.automation) {
+    if (e.t === 0) params[e.p] = describeValue(e.p, e.v);
+    else {
+      let pts = lanes.get(e.p);
+      if (!pts) lanes.set(e.p, (pts = []));
+      pts.push([round(e.t / STEPS_PER_BAR), describeValue(e.p, e.v)]);
+    }
+  }
+  const tempo = sec.tempo?.length === 1 && sec.tempo[0].t === 0 ? round(sec.tempo[0].bpm, 2) : sec.tempo?.map((p) => [round(p.t / STEPS_PER_BAR), round(p.bpm, 2)]);
+  return {
+    name: sec.name,
+    mode: sec.mode,
+    bars: sec.bars,
+    patterns,
+    arrangement,
+    params,
+    automation: [...lanes].map(([param, points]) => ({ param, points })),
+    ...(tempo !== undefined ? { tempo } : {}),
+  };
+}
+
+/**
+ * The tools. Sections are numbered from the start of the set and keep their numbers: a rolling
+ * set cuts what has played off the song (Actions.playedSections keeps it), so section n of the
+ * set is section n - transport.played of the song.
+ */
 export function agentTools(store: AppStore): Record<string, AgentTool> {
   const { state, actions } = store;
   const song = () => unwrap(state.song);
   const currentBar = () => (state.transport.playing ? state.transport.bar : state.transport.startBar);
   const playingSection = () => sectionAt(song().arrangement, currentBar());
+  const number = (i: number) => state.transport.played + i;
 
-  const sectionIndex = (x: unknown, what: string) => {
-    if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x >= song().arrangement.sections.length) {
-      throw new Error(`${what}: there is no section ${String(x)}`);
-    }
-    return x;
+  /** The song's index of section `x` of the set, which must still be in the song. */
+  const inSong = (x: unknown, what: string) => {
+    if (typeof x !== 'number' || !Number.isInteger(x)) throw new Error(`${what}: ${String(x)} is not a section number`);
+    const i = x - state.transport.played;
+    if (i < 0) throw new Error(`${what}: section ${x} has played and was cut from the set; play it again with add_sections and { "repeat": ${x} }`);
+    if (i >= song().arrangement.sections.length) throw new Error(`${what}: there is no section ${x}`);
+    return i;
   };
+  const played = (n: number) => actions.playedSections().find((p) => p.number === n)?.section;
+  const repeat: Repeat = (n) => structuredClone(played(n) ?? sectionAsNew(song(), inSong(n, 'repeat')));
 
   return {
     describe_instrument: () => ({
@@ -260,12 +330,7 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
     get_session: (args) => {
       const s = song();
       const arr = s.arrangement;
-      const bar = currentBar();
-      const cur = sectionAt(arr, bar);
-      const pick = args.section === undefined ? cur : args.section;
-      if (typeof pick !== 'number' || !Number.isInteger(pick) || pick < -1 || pick >= arr.sections.length) {
-        throw new Error(`there is no section ${String(args.section)}`);
-      }
+      const cur = playingSection();
       const params: Record<string, unknown> = {};
       for (const spec of PARAMS) {
         const v = state.live[spec.id];
@@ -278,8 +343,7 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
       const now = state.transport.tempo;
       // When each section after the playing one starts, if nothing holds playback back.
       const playing = state.transport.playing;
-      const curEnd = sectionEnd(arr, cur);
-      const left = playing ? curEnd - state.transport.step / STEPS_PER_BAR : 0;
+      const left = playing ? sectionEnd(arr, cur) - state.transport.step / STEPS_PER_BAR : 0;
       const held = state.transport.hold && cur >= 0 && arr.sections[cur].mode === 'loop' && !state.transport.advance;
       let t = (left * 240) / now;
       const startsIn: (number | null)[] = arr.sections.map((x, i) => {
@@ -289,6 +353,17 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
         return round(at, 1);
       });
       const m = state.meters;
+      let shown: Record<string, unknown> = {};
+      if (args.section !== undefined) {
+        const again = typeof args.section === 'number' ? played(args.section) : undefined;
+        if (again) shown = { shownSection: { number: args.section, played: true, ...formatSection(again) } };
+        else {
+          const i = inSong(args.section, 'section');
+          const from = arr.sections[i].start;
+          const to = sectionEnd(arr, i);
+          shown = { shownSection: { number: args.section, content: sectionContent(s, from, to), curves: sectionCurves(s, from, to) } };
+        }
+      }
       return {
         name: s.name,
         tempo: round(now, 2),
@@ -297,8 +372,7 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
         playing,
         live: state.transport.live,
         hold: state.transport.hold,
-        bar,
-        bars: arr.length,
+        rolling: state.transport.rolling,
         timing: playing
           ? { barsLeftInPass: round(left, 2), secondsLeftInPass: round((left * 240) / now, 1), ...(held ? { held: 'the playing section repeats until the player presses Next' } : {}) }
           : 'stopped',
@@ -308,24 +382,31 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
               instrumentPeakDb: Object.fromEntries(Object.entries(m.devices).map(([d, x]) => [d, x > 0 ? round(20 * Math.log10(x), 1) : 'silent'])),
             }
           : 'stopped',
+        playingSection: cur < 0 ? null : number(cur),
         sections: arr.sections.map((x, i) => ({
-          index: i,
+          number: number(i),
           name: x.name,
           mode: x.mode,
-          start: x.start,
           bars: sectionEnd(arr, i) - x.start,
-          tempoAtStart: round(tempoAt(s.tempoMap, x.start * STEPS_PER_BAR, s.tempo), 2),
+          ...(s.tempoMap.length ? { tempoAtStart: round(tempoAt(s.tempoMap, x.start * STEPS_PER_BAR, s.tempo), 2) } : {}),
           state: i < cur ? 'played' : i === cur ? 'playing' : i === cur + 1 ? 'next' : 'queued',
           ...(startsIn[i] !== null ? { startsInSeconds: startsIn[i] } : {}),
         })),
-        playingSection: cur,
-        shownSection: pick,
-        content: sectionContent(s, pick < 0 ? 0 : arr.sections[pick].start, sectionEnd(arr, pick)),
-        curves: sectionCurves(s, pick < 0 ? 0 : arr.sections[pick].start, sectionEnd(arr, pick)),
+        playedAndCut: state.transport.played,
         params,
         freePatternSlots: free,
+        ...shown,
       };
     },
+
+    list_played: () =>
+      actions.playedSections().map((p) => ({
+        number: p.number,
+        name: p.section.name,
+        mode: p.section.mode,
+        bars: p.section.bars,
+        tracks: TRACK_IDS.filter((t) => p.section.tracks[t]?.some((c) => c !== null)).join(' '),
+      })),
 
     check_sections: async (args) => {
       const base = structuredClone(song());
@@ -336,9 +417,9 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
       const names: string[] = [];
       const ranges: { from: number; to: number }[] = [];
       if (args.sections !== undefined) {
-        const list = readSections(args.sections);
+        const list = readSections(args.sections, repeat);
         let from = base;
-        if (args.replaceFrom !== undefined) from = { ...base, ...dropSections(base, sectionIndex(args.replaceFrom, 'replaceFrom')) };
+        if (args.replaceFrom !== undefined) from = { ...base, ...dropSections(base, inSong(args.replaceFrom, 'replaceFrom')) };
         const r = appendSections(from, list);
         target = withAppended(from, r);
         let bar = r.firstBar;
@@ -348,7 +429,7 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
           bar += x.bars;
         }
       } else {
-        const picks = Array.isArray(args.existing) ? args.existing.map((x) => sectionIndex(x, 'existing')) : [cur + 1 < arr.sections.length ? cur + 1 : cur];
+        const picks = Array.isArray(args.existing) ? args.existing.map((x) => inSong(x, 'existing')) : [cur + 1 < arr.sections.length ? cur + 1 : cur];
         for (const i of picks) {
           names.push(arr.sections[i]?.name ?? 'start');
           ranges.push(range(i));
@@ -363,13 +444,13 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
     },
 
     add_sections: (args) => {
-      const list = readSections(args.sections);
-      const replaceFrom = args.replaceFrom === undefined ? undefined : sectionIndex(args.replaceFrom, 'replaceFrom');
+      const list = readSections(args.sections, repeat);
+      const replaceFrom = args.replaceFrom === undefined ? undefined : inSong(args.replaceFrom, 'replaceFrom');
       const r = actions.appendSections(list, replaceFrom);
       const arr = song().arrangement;
       const first = arr.sections.length - list.length;
       return {
-        added: arr.sections.slice(first).map((x, k) => ({ index: first + k, name: x.name, mode: x.mode, start: x.start, bars: sectionEnd(arr, first + k) - x.start })),
+        added: arr.sections.slice(first).map((x, k) => ({ number: number(first + k), name: x.name, mode: x.mode, bars: sectionEnd(arr, first + k) - x.start })),
         newPatterns: r.patterns.map((w) => `${w.track} ${patternName(w.index)}`),
         note: state.transport.hold
           ? 'The player has Hold on: the playing section repeats until they press Next.'
@@ -379,19 +460,19 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
 
     clear_queued: (args) => {
       const n = song().arrangement.sections.length;
-      const from = args.from === undefined ? undefined : sectionIndex(args.from, 'from');
-      if (from !== undefined && from <= playingSection()) throw new Error(`section ${from} has played or is playing; only what is still to come can be taken away`);
+      const from = args.from === undefined ? undefined : inSong(args.from, 'from');
+      if (from !== undefined && from <= playingSection()) throw new Error(`section ${String(args.from)} has played or is playing; only what is still to come can be taken away`);
       actions.dropPendingSections(from);
       return { removed: n - song().arrangement.sections.length };
     },
 
     update_section: (args) => {
-      const i = sectionIndex(args.index, 'index');
+      const i = inSong(args.section, 'section');
       if (args.mode !== undefined && args.mode !== 'loop' && args.mode !== 'once') throw new Error('mode must be loop or once');
       if (args.name !== undefined && typeof args.name !== 'string') throw new Error('name must be a string');
       actions.updateSection(i, { name: args.name as string | undefined, mode: args.mode as SectionMode | undefined });
       const x = song().arrangement.sections[i];
-      return { index: i, name: x.name, mode: x.mode };
+      return { number: number(i), name: x.name, mode: x.mode };
     },
 
     new_session: (args) => {
@@ -399,7 +480,10 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
       if (typeof tempo !== 'number' || tempo < MIN_TEMPO || tempo > MAX_TEMPO) throw new Error(`tempo must be ${MIN_TEMPO} to ${MAX_TEMPO} bpm`);
       if (state.transport.playing) throw new Error('the player is playing; a new session would replace what plays. Add sections instead.');
       actions.startLiveSet(typeof args.name === 'string' ? args.name : 'Live set', tempo);
-      return { ok: true, note: 'Blank set in song mode with Live on. Add the first sections, then the player presses Play.' };
+      return {
+        ok: true,
+        note: 'Blank rolling set in song mode with Live on: sections that have played are cut from the song as it goes on (list_played, and { "repeat": n } plays one again). Add the first sections, then the player presses Play.',
+      };
     },
   };
 }

@@ -64,6 +64,9 @@ class SyraProcessor extends AudioWorkletProcessor {
       case 'skip':
         core.skipSection();
         break;
+      case 'shift':
+        core.shiftBack(m.bars);
+        break;
       case 'tm':
         core.setTempoMap(m.p);
         break;
@@ -152,6 +155,7 @@ class SyraProcessor extends AudioWorkletProcessor {
           mode: p.mode === 1 ? 'song' : 'pattern',
           step: p.step,
           bpm: p.tempo,
+          trimmed: p.trimmed,
           a: Array.from(p.active),
         };
         this.port.postMessage(msg);

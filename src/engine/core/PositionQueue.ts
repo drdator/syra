@@ -15,6 +15,8 @@ export interface PositionRecord {
   step: number;
   /** The tempo playing, bpm. */
   tempo: number;
+  /** Bars cut off the front of the arrangement so far (see SynthCore.shiftBack). */
+  trimmed: number;
   /** Active pattern per track, TRACK_IDS order, -1 = silent. */
   readonly active: Int16Array;
 }
@@ -33,6 +35,7 @@ export class PositionQueue {
       mode: 0,
       step: 0,
       tempo: 120,
+      trimmed: 0,
       active: new Int16Array(TRACK_IDS.length),
     }));
   }
