@@ -1,118 +1,12 @@
 /**
- * Offline rendering: run a fresh SynthCore in a loop (not an OfflineAudioContext), so the file
- * is exactly what the live engine plays. Deterministic: same song + options = same bytes.
+ * Rendered audio as a WAV file. (The rendering itself is the engine's: wasm/render.ts.)
+ * Deterministic: the same audio gives the same bytes.
  */
-import { realDsp } from '../dsp';
-import type { DspFactory } from '../dsp/types';
-import { Rng } from '../dsp/util';
-import { MAX_SONG_BARS, MAX_STEPS } from '../model/ids';
-import type { Song } from '../model/types';
-import { SynthCore } from './core/SynthCore';
-import { clampInt } from './core/SongState';
-import { StepClock, ceilFrame } from './core/StepClock';
-import type { RenderOptions } from './types';
-
-export const DEFAULT_RENDER_RATE = 44100;
-/** Frames rendered per process() call (the size does not change the result). */
-export const CHUNK = 4096;
 
 export interface RenderedAudio {
   sampleRate: number;
   left: Float32Array;
   right: Float32Array;
-}
-
-interface RenderPlan {
-  core: SynthCore;
-  sampleRate: number;
-  /** Frame at which the music ends (pattern mode: stop() is called here). */
-  musicFrames: number;
-  totalFrames: number;
-  patternMode: boolean;
-}
-
-function plan(song: Song, options: RenderOptions, dsp: DspFactory): RenderPlan {
-  const sampleRate = clampInt(options.sampleRate, 8000, 192000, DEFAULT_RENDER_RATE);
-  const patternMode = options.mode !== 'song';
-  const tail = typeof options.tailSeconds === 'number' && Number.isFinite(options.tailSeconds) ? Math.min(Math.max(options.tailSeconds, 0), 60) : 2;
-  const core = new SynthCore(sampleRate, dsp);
-  core.loadSong(song);
-  core.setMode(patternMode ? 'pattern' : 'song');
-  let bars: number;
-  if (patternMode) {
-    bars = clampInt(options.bars, 1, MAX_SONG_BARS, 4);
-  } else {
-    // The whole arrangement once, loop off.
-    bars = core.song.arrLength;
-    core.song.loopEnabled = false;
-  }
-  core.settle();
-  let music = 0;
-  for (let s = 0; s < bars * MAX_STEPS; s++) {
-    const bpm = patternMode ? core.tempo : core.song.tempoAt(s, core.tempo);
-    music += StepClock.samplesPerStep(sampleRate, bpm);
-  }
-  const musicFrames = ceilFrame(music);
-  const totalFrames = musicFrames + Math.round(tail * sampleRate);
-  core.play(0);
-  return { core, sampleRate, musicFrames, totalFrames, patternMode };
-}
-
-/**
- * Render `frames` more frames of the plan into left/right starting at `done`. Calls stop() at
- * the end of the music in pattern mode (song mode stops by itself at the end of the arrangement).
- */
-function renderSpan(p: RenderPlan, left: Float32Array, right: Float32Array, done: number, frames: number): void {
-  let pos = done;
-  const end = done + frames;
-  while (pos < end) {
-    let n = end - pos;
-    if (n > CHUNK) n = CHUNK;
-    if (p.patternMode && pos < p.musicFrames && pos + n > p.musicFrames) n = p.musicFrames - pos;
-    p.core.process(left.subarray(pos, pos + n), right.subarray(pos, pos + n), n);
-    pos += n;
-    if (p.patternMode && pos === p.musicFrames && p.core.playing) p.core.stop();
-    p.core.positions.clear();
-    p.core.takeMeters();
-  }
-}
-
-/** Render a song to float stereo, synchronously. The pure function for tests and analysis. */
-export function renderSongToFloat(song: Song, options: RenderOptions, dsp: DspFactory = realDsp): RenderedAudio {
-  const p = plan(song, options, dsp);
-  const left = new Float32Array(p.totalFrames);
-  const right = new Float32Array(p.totalFrames);
-  renderSpan(p, left, right, 0, p.totalFrames);
-  options.onProgress?.(1);
-  return { sampleRate: p.sampleRate, left, right };
-}
-
-/**
- * Same result as renderSongToFloat, but renders in slices of about `sliceMs` of CPU time and
- * yields to the event loop between them so the page stays responsive, reporting progress.
- */
-export async function renderSongToFloatAsync(
-  song: Song,
-  options: RenderOptions,
-  dsp: DspFactory = realDsp,
-  sliceMs = 12,
-): Promise<RenderedAudio> {
-  const p = plan(song, options, dsp);
-  const left = new Float32Array(p.totalFrames);
-  const right = new Float32Array(p.totalFrames);
-  let done = 0;
-  options.onProgress?.(0);
-  while (done < p.totalFrames) {
-    const t0 = now();
-    while (done < p.totalFrames && now() - t0 < sliceMs) {
-      const n = Math.min(CHUNK, p.totalFrames - done);
-      renderSpan(p, left, right, done, n);
-      done += n;
-    }
-    options.onProgress?.(done / p.totalFrames);
-    if (done < p.totalFrames) await yieldToEventLoop();
-  }
-  return { sampleRate: p.sampleRate, left, right };
 }
 
 export function now(): number {
@@ -121,6 +15,25 @@ export function now(): number {
 
 export function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Deterministic random numbers for the dither (xorshift32). */
+class Rng {
+  private s: number;
+
+  constructor(seed: number) {
+    this.s = seed | 0 || 1;
+  }
+
+  /** Uniform in [0, 1). */
+  next(): number {
+    let x = this.s;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.s = x;
+    return (x >>> 0) / 4294967296;
+  }
 }
 
 /**
@@ -206,18 +119,4 @@ export async function encodeWavBlob(audio: RenderedAudio, report?: (fraction: nu
   }
   report?.(1);
   return new Blob([enc.buffer], { type: 'audio/wav' });
-}
-
-/**
- * Engine.renderWav with the TypeScript engine: async, yielding, deterministic. Progress:
- * rendering reports 0..0.9, encoding 0.9..1.
- */
-export async function renderWav(song: Song, options: RenderOptions, dsp: DspFactory = realDsp): Promise<Blob> {
-  const report = options.onProgress;
-  const audio = await renderSongToFloatAsync(
-    song,
-    { ...options, onProgress: report ? (f: number) => report(f * 0.9) : undefined },
-    dsp,
-  );
-  return encodeWavBlob(audio, report ? (f) => report(0.9 + 0.1 * f) : undefined);
 }

@@ -1,6 +1,4 @@
 //! Tempo delay on a send bus: mono in, stereo wet out (added to the master).
-//! Port of `src/dsp/fx/Delay.ts`.
-//!
 //! Structure (per sample):
 //! ```text
 //!   out  = tap(d)                                   read with 4-point Hermite interpolation

@@ -1,5 +1,5 @@
 //! Band-limited saw / square oscillator for the bass voice (polyBLEP, run at the voice's internal
-//! oversampled rate). Port of `src/dsp/bass/Oscillator.ts`.
+//! oversampled rate).
 //!
 //! The square is not a textbook 50% pulse. In the classic single-oscillator circuit the square is
 //! produced by a one-transistor shaper driven from the saw, with AC coupling around it. We model

@@ -1,6 +1,5 @@
 //! Offline rendering: run a fresh core in a loop, so the file is exactly what the live engine
-//! plays (port of the planning and the render loop of `src/engine/wav.ts`). Deterministic: same
-//! song + options = same samples.
+//! plays. Deterministic: same song + options = same samples.
 
 use serde_json::Value;
 

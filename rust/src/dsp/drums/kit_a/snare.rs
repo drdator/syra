@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/Snare.ts`.
-//!
 //! sd: two damped sine "drum head" modes (body 180 Hz, overtone 332 Hz, both with a small pitch
 //! drop at the onset) plus white noise (the snares) through a 2-pole high-pass at 1.6 kHz and a
 //! tone-dependent one-pole low-pass.

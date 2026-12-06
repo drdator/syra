@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/Kick.ts`.
-//!
 //! bd: a struck, damped sine resonator around 52 Hz.
 //!
 //! The resonator is modeled directly as a sine oscillator (starting at phase 0, as a struck

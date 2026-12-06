@@ -1,5 +1,3 @@
-//! Port of `src/dsp/drums/kitA/dsp.ts`.
-//!
 //! Small DSP building blocks used only by Kit A: filters, a band-limited square oscillator,
 //! envelope coefficient helpers and the shared voice base (level smoothing, de-click, accent,
 //! idle detection).

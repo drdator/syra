@@ -1,4 +1,4 @@
-//! ChordSynth: the polyphonic synth of the chord track. (Port of `src/dsp/chord/ChordSynth.ts`.)
+//! ChordSynth: the polyphonic synth of the chord track.
 //!
 //! It has one sound engine per mode (CHORD_MODES): FM (FmChord: two sines, one bending the other)
 //! and Analog (AnalogChord: sawtooth and pulse waves through a low-pass filter). Each engine has

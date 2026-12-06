@@ -1,4 +1,4 @@
-//! The ducker: a fake side chain (port of `src/engine/core/Ducker.ts`).
+//! The ducker: a fake side chain.
 //!
 //! The sequencer triggers one envelope, shared by all channels: on every beat (quarter note), or
 //! on every bass drum hit of one of the drum machines (the `duck.source` param). It says how

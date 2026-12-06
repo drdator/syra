@@ -1,5 +1,4 @@
-//! Look-ahead brickwall peak limiter for the master bus, stereo-linked
-//! (port of `src/dsp/fx/Limiter.ts`).
+//! Look-ahead brickwall peak limiter for the master bus, stereo-linked.
 //!
 //! L = round(1.5 ms * fs) look-ahead window; the audio is delayed by D = L - 1 samples.
 //! Per sample:

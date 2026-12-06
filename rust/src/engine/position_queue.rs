@@ -1,5 +1,5 @@
 //! Fixed-capacity FIFO of position records, pre-allocated so the audio thread never allocates
-//! to report a position (port of `src/engine/core/PositionQueue.ts`). The caller drains it after
+//! to report a position. The caller drains it after
 //! `process()`. If it is not drained and fills up, the oldest records are overwritten (the newest
 //! position is always the most useful one).
 

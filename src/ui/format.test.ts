@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { slideTauFor } from '../dsp/bass/BassVoice';
-import { rt60For } from '../dsp/fx/Reverb';
-import { filterHzFor, filterPositionFor } from '../engine/core/ChannelFilter';
-import { duckDepthFor, duckReleaseBeatsFor } from '../engine/core/Ducker';
+import { duckDepthFor, duckReleaseBeatsFor, filterHzFor, filterPositionFor, rt60For, slideTauFor } from '../model/curves';
 import type { HostMessage } from '../engine/native';
 import { copyText, formatParam, paramLabel, paramName, saveFile } from './format';
 

@@ -1,5 +1,6 @@
 import { nativeHost } from '../engine/native';
 import { chordMode as chordModeOf } from '../model/chords';
+import { duckDepthFor, duckReleaseBeatsFor, filterHzFor, filterPositionFor, rt60For, slideTauFor } from '../model/curves';
 import { paramSpec, type ParamId } from '../model/params';
 
 /**
@@ -29,40 +30,31 @@ export function formatParam(id: ParamId, value: number, chordMode = 0): string {
   }
   if (spec.kind === 'switch') return value >= 0.5 ? 'On' : 'Off';
   if (id === 'reverb.decay') {
-    // The one knob shown in real units: how long the tail takes to fade by 60 dB. Same curve as
-    // the reverb itself (rt60For in dsp/fx/Reverb.ts); format.test.ts holds the two together.
-    const seconds = 0.3 * Math.pow(10 / 0.3, clamp(value, 0, 1));
+    // Shown in real units: how long the tail takes to fade by 60 dB.
+    const seconds = rt60For(value);
     return `${seconds < 9.95 ? seconds.toFixed(1) : Math.round(seconds)} s`;
   }
   if (id === 'bass1.slide' || id === 'bass2.slide') {
-    // Shown as the time a slide takes to cover 95 % of the way (three time constants). Same
-    // curve as the synth (slideTauFor in dsp/bass/BassVoice.ts); format.test.ts holds them together.
-    return `${Math.round(3 * 30 * Math.pow(6, 2 * clamp(value, 0, 1) - 1))} ms`;
+    // Shown as the time a slide takes to cover 95 % of the way (three time constants).
+    return `${Math.round(3000 * slideTauFor(value))} ms`;
   }
   if (id.endsWith('.duck')) {
-    // Shown as how far the channel dips on the beat. Same curve as the engine (duckDepthFor in
-    // engine/core/Ducker.ts: the gain on the beat is (1 - knob)^2); format.test.ts holds them together.
-    const v = clamp(value, 0, 1);
-    if (v <= 0) return 'Off';
-    const db = -40 * Math.log10(1 - v);
+    // Shown as how far the channel dips on the beat.
+    if (!(value > 0)) return 'Off';
+    const db = -20 * Math.log10(1 - duckDepthFor(value));
     return db > 59.5 ? '−∞ dB' : `−${Math.max(1, Math.round(db))} dB`;
   }
   if (id.endsWith('.filter')) {
-    // A channel's filter, shown as which one and where it cuts. Same curve as the engine
-    // (filterPositionFor and filterHzFor in engine/core/ChannelFilter.ts: off within 0.02 of the
-    // centre, then a low-pass from 20 kHz down to 100 Hz to the left and a high-pass from 20 Hz up
-    // to 8 kHz to the right); format.test.ts holds them together.
-    const d = clamp(value, 0, 1) - 0.5;
-    const a = Math.min(1, (Math.abs(d) - 0.02) / 0.48);
-    if (!(a > 1e-9)) return 'Off';
-    const hz = d < 0 ? 20000 * Math.pow(0.005, a) : 20 * Math.pow(400, a);
-    return `${d < 0 ? 'LP' : 'HP'} ${hz < 999.5 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(hz < 9950 ? 1 : 0)} kHz`}`;
+    // A channel's filter, shown as which one and where it cuts: off around the centre, a
+    // low-pass to the left of it and a high-pass to the right.
+    const p = filterPositionFor(value);
+    if (p === 0) return 'Off';
+    const hz = filterHzFor(p);
+    return `${p < 0 ? 'LP' : 'HP'} ${hz < 999.5 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(hz < 9950 ? 1 : 0)} kHz`}`;
   }
   if (id === 'duck.release') {
-    // Shown as a part of the beat. Same curve as the engine (duckReleaseBeatsFor in
-    // engine/core/Ducker.ts: 0.1, 0.7 and 2 beats at the ends and the centre); format.test.ts holds them together.
-    const v = clamp(value, 0, 1);
-    const b = v < 0.5 ? 0.7 * Math.pow(0.1 / 0.7, 1 - 2 * v) : 0.7 * Math.pow(2 / 0.7, 2 * v - 1);
+    // Shown as a part of the beat.
+    const b = duckReleaseBeatsFor(value);
     return b < 0.995 ? `${b.toFixed(2)} beat` : `${b.toFixed(1)} beats`;
   }
   if (id === 'duck.shape') {

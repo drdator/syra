@@ -1,5 +1,4 @@
-//! ChordEngine: what the sound engines of the chord synth have in common. (Port of
-//! `src/dsp/chord/ChordEngine.ts`.)
+//! ChordEngine: what the sound engines of the chord synth have in common.
 //!
 //! An engine has eight voices. This module decides which voice plays which note and how loud each
 //! is meant to be: a plain gate envelope, Attack, full level while the note is held, Release.

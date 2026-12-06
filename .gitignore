@@ -3,7 +3,7 @@ dist
 *.local
 .DS_Store
 rust/target
-rust/parity/out
+rust/scenarios/out
 src/engine/wasm/syra_engine.wasm
 # The iOS app: the engine built for it, the generated Xcode project and build output.
 ios/Engine

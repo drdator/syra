@@ -1,8 +1,6 @@
 //! SYRA bass-line voice: one oscillator, a diode-ladder low-pass with resonance, a decaying
 //! filter envelope, a VCA, accent and slide, modelled on the behaviour of the classic
 //! single-oscillator bass-line circuit (see `diode_ladder.rs` for the filter derivation).
-//! Port of `src/dsp/bass/BassVoice.ts`.
-//!
 //! Signal flow (audio part runs at an internal rate of 2x the host rate when the host rate is
 //! below 80 kHz, so the internal rate is always 88.2 or 96 kHz and the sound is the same at every
 //! host rate):

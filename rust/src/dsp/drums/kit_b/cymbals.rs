@@ -1,4 +1,4 @@
-//! Kit B crash and ride (`src/dsp/drums/kitB/Cymbals.ts`).
+//! Kit B crash and ride.
 //!
 //! Both are built from a bank of six PolyBLEP squares, a band-pass, a 6-bit quantiser and a
 //! high-pass, like the hats, but tuned and enveloped differently:

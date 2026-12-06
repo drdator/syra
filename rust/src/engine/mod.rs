@@ -1,5 +1,5 @@
-//! The engine core: sequencer, song state, mixer and effect routing (port of
-//! `src/engine/core`), the message protocol hosts drive it with, and offline rendering.
+//! The engine core: sequencer, song state, mixer and effect routing, the message protocol hosts
+//! drive it with, and offline rendering.
 
 pub mod automation;
 pub mod chords;

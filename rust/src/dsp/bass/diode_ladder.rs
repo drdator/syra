@@ -1,6 +1,4 @@
 //! Zero-delay-feedback (TPT) model of a 4-pole diode ladder low-pass with resonance feedback.
-//! Port of `src/dsp/bass/DiodeLadder.ts`.
-//!
 //! ---------------------------------------------------------------------------------------------
 //! Linear model
 //! ---------------------------------------------------------------------------------------------

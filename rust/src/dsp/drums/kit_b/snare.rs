@@ -1,4 +1,4 @@
-//! Kit B snare (`src/dsp/drums/kitB/Snare.ts`).
+//! Kit B snare.
 //!
 //! A two-oscillator body plus band-limited noise for the snares.
 //!

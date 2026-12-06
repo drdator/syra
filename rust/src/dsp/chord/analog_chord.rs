@@ -1,4 +1,4 @@
-//! AnalogChord: the analog engine of the chord synth. (Port of `src/dsp/chord/AnalogChord.ts`.)
+//! AnalogChord: the analog engine of the chord synth.
 //!
 //! A voice is a pair of oscillators tuned a few cents apart (Detune), for some waves with a third
 //! that is not detuned (the selector: see CHORD_WAVES), into a low-pass filter of its own. The

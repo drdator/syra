@@ -1,7 +1,5 @@
 //! Pattern-controlled filter: a resonant zero-delay-feedback (TPT) state-variable filter whose
 //! cutoff is pushed upward by an attack/decay envelope fired by `trigger()`.
-//! Port of `src/dsp/fx/PatternFilter.ts`.
-//!
 //! Filter: trapezoidal-integrated SVF (Zavalishin's topology-preserving transform). Its
 //! coefficients g = tan(pi fc / fs), k = 1/Q are recomputed every sample, and the structure stays
 //! stable for any g > 0, k > 0 however fast they move, so audio-rate envelope sweeps are safe.

@@ -1,5 +1,4 @@
-//! SynthCore: sequencer, automation playback, mixer and effect routing, rendering stereo audio
-//! (port of `src/engine/core/SynthCore.ts`).
+//! SynthCore: sequencer, automation playback, mixer and effect routing, rendering stereo audio.
 //!
 //! No platform code: the same core runs as WebAssembly inside the AudioWorklet, natively behind
 //! an audio callback, in tests and in the offline WAV renderer, so an offline render is exactly

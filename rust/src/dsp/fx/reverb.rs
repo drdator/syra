@@ -1,7 +1,5 @@
 //! Send reverb: mono in, stereo wet out (added to `out_l` / `out_r`). An 8-line feedback delay
 //! network (FDN) hall/plate.
-//! Port of `src/dsp/fx/Reverb.ts`.
-//!
 //! Signal path per sample:
 //! ```text
 //!   send -> sanitize -> 2nd-order Butterworth high-pass 170 Hz (12 dB/oct; keeps kick and bass

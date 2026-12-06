@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { realDsp } from '../dsp';
 import { createEmptySong } from '../model/factory';
 import { KIT_A_VOICES } from '../model/ids';
 import type { Song } from '../model/types';
-import { SynthCore } from './core/SynthCore';
-import { makeFakeDsp } from './test/fakes';
-import { bass, chord, drum, pcf, song } from './test/harness';
-import { encodeWav16, renderSongToFloat, renderSongToFloatAsync, renderWav } from './wav';
+import { bass, chord, drum, pcf, song } from './test/songs';
+import { LiveCore, peakOf, render, wasm } from './test/wasm';
+import { renderSongToFloat, renderWav } from './wasm/render';
+import { encodeWav16 } from './wav';
 
 /** A busy song: all tracks, slides, accents, effects on, automation, loop region. */
 function busySong(): Song {
@@ -52,11 +51,13 @@ function busySong(): Song {
   return s;
 }
 
+const sameBytes = (a: ArrayBufferLike, b: ArrayBufferLike) => Buffer.from(a).equals(Buffer.from(b));
+
 describe('WAV rendering', () => {
   it('writes a correct 16-bit stereo header and the expected length', async () => {
     const s = createEmptySong();
     s.tempo = 120;
-    const blob = await renderWav(s, { mode: 'pattern', bars: 2, tailSeconds: 0.5, sampleRate: 48000 });
+    const blob = await renderWav(s, { mode: 'pattern', bars: 2, tailSeconds: 0.5, sampleRate: 48000 }, wasm);
     const buf = new DataView(await blob.arrayBuffer());
     const str = (o: number) => String.fromCharCode(...new Uint8Array(buf.buffer, o, 4));
     const frames = 2 * 16 * 6000 + 24000;
@@ -77,28 +78,38 @@ describe('WAV rendering', () => {
     expect(buf.getUint32(40, true)).toBe(frames * 4);
   });
 
-  it('song mode renders the whole arrangement once (loop ignored) plus the tail', () => {
+  it('song mode renders the whole arrangement once (loop ignored) plus the tail', async () => {
     const s = createEmptySong();
     s.tempo = 125; // 5292 frames per step at 44.1 kHz
     s.arrangement.loop = { enabled: true, start: 0, end: 2 };
-    const out = renderSongToFloat(s, { mode: 'song', tailSeconds: 1 });
+    const out = await render(s, { mode: 'song', tailSeconds: 1 });
     expect(out.sampleRate).toBe(44100);
     expect(out.left.length).toBe(16 * 16 * 5292 + 44100);
     // With a tempo track the song lasts as long as its steps at their tempos.
     s.tempoMap = [{ t: 0, bpm: 125 }, { t: 128, bpm: 125 }, { t: 128, bpm: 250 }];
-    expect(renderSongToFloat(s, { mode: 'song', tailSeconds: 1 }).left.length).toBe(8 * 16 * 5292 + 8 * 16 * 2646 + 44100);
+    expect((await render(s, { mode: 'song', tailSeconds: 1 })).left.length).toBe(8 * 16 * 5292 + 8 * 16 * 2646 + 44100);
   });
 
-  it('is deterministic: two renders are byte-identical, and async equals sync', async () => {
+  it('pattern mode renders the bars asked for (4 if none), at the rate asked for (within what the engine takes)', async () => {
+    const s = createEmptySong();
+    s.tempo = 120;
+    expect((await render(s, { mode: 'pattern', tailSeconds: 0, sampleRate: 48000 })).left.length).toBe(4 * 16 * 6000);
+    expect((await render(s, { mode: 'pattern', bars: 1, tailSeconds: 0, sampleRate: 48000 })).left.length).toBe(16 * 6000);
+    expect((await render(s, { mode: 'pattern', bars: 1, tailSeconds: 0, sampleRate: 1 })).sampleRate).toBe(8000);
+    expect((await render(s, { mode: 'pattern', bars: 1, tailSeconds: 0, sampleRate: 1e9 })).sampleRate).toBe(192000);
+    expect((await render(s, { mode: 'pattern', bars: 1, tailSeconds: 0, sampleRate: NaN })).sampleRate).toBe(44100);
+  });
+
+  it('is deterministic: two renders are byte-identical, and in slices it is the same as in one go', async () => {
     const s = busySong();
     const opts = { mode: 'song' as const, tailSeconds: 0.5 };
-    const a = new Uint8Array(await (await renderWav(s, opts)).arrayBuffer());
-    const b = new Uint8Array(await (await renderWav(s, opts)).arrayBuffer());
-    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
-    const sync = renderSongToFloat(s, opts);
-    const asyn = await renderSongToFloatAsync(s, opts, realDsp, 1);
-    expect(Buffer.from(sync.left.buffer).equals(Buffer.from(asyn.left.buffer))).toBe(true);
-    expect(Buffer.from(sync.right.buffer).equals(Buffer.from(asyn.right.buffer))).toBe(true);
+    const a = await (await renderWav(s, opts, wasm)).arrayBuffer();
+    const b = await (await renderWav(s, opts, wasm)).arrayBuffer();
+    expect(sameBytes(a, b)).toBe(true);
+    const whole = await renderSongToFloat(wasm, s, opts, 0);
+    const sliced = await renderSongToFloat(wasm, s, opts, 1);
+    expect(sameBytes(whole.left.buffer, sliced.left.buffer)).toBe(true);
+    expect(sameBytes(whole.right.buffer, sliced.right.buffer)).toBe(true);
   });
 
   it('dither is deterministic TPDF of at most 1 LSB', () => {
@@ -112,13 +123,15 @@ describe('WAV rendering', () => {
       expect(Math.abs(pcm[2 * i] - 0.25 * 32767)).toBeLessThanOrEqual(1.5);
       expect(pcm[2 * i + 1]).toBeLessThanOrEqual(-32767); // clipped
     }
+    // Not the same every sample: it is dither.
+    expect(new Set(Array.from({ length: 1000 }, (_, i) => pcm[2 * i])).size).toBeGreaterThan(1);
   });
 
   it('reports progress monotonically from 0 to 1 and yields to the event loop', async () => {
     const seen: number[] = [];
     let ticks = 0;
     const timer = setInterval(() => ticks++, 0);
-    await renderWav(busySong(), { mode: 'pattern', bars: 8, onProgress: (f) => seen.push(f) });
+    await renderWav(busySong(), { mode: 'pattern', bars: 8, onProgress: (f) => seen.push(f) }, wasm);
     clearInterval(timer);
     expect(seen[0]).toBe(0);
     expect(seen.at(-1)).toBe(1);
@@ -127,64 +140,86 @@ describe('WAV rendering', () => {
     expect(ticks).toBeGreaterThan(0);
   });
 
-  it('pattern mode stops at the end of the bars, closing the bass gate', () => {
-    const s = createEmptySong();
-    s.tempo = 120;
-    bass(s, 'bass1', 0, { 15: { slide: true } });
-    const rig = makeFakeDsp();
-    rig.factory.bass = ((orig) => (sr: number) => {
-      const u = orig(sr);
-      (u as unknown as { value: number }).value = 1;
-      return u;
-    })(rig.factory.bass);
-    const out = renderSongToFloat(s, { mode: 'pattern', bars: 1, tailSeconds: 0.1, sampleRate: 48000 }, rig.factory);
-    expect(out.left[16 * 6000 - 1]).toBeGreaterThan(0); // gate open through the last step
-    expect(out.left[16 * 6000]).toBe(0); // closed by stop() exactly at the end
+  it('pattern mode stops at the end of the bars: a bass note held to the last step is let go there', async () => {
+    const s = song(120);
+    const held: Record<number, { slide: boolean }> = {};
+    for (let i = 0; i < 16; i++) held[i] = { slide: true };
+    bass(s, 'bass1', 0, held);
+    const out = await render(s, { mode: 'pattern', bars: 1, tailSeconds: 1, sampleRate: 48000 });
+    const end = 16 * 6000;
+    expect(peakOf(out.left, end - 6000, end)).toBeGreaterThan(0.05);
+    // Released at the end of the bar, the voice has faded a tenth of a second on, and stays silent.
+    expect(peakOf(out.left, end + 4800)).toBeLessThan(1e-3);
   });
 });
 
-describe('integration with realDsp', () => {
-  function limiterIsReal(): boolean {
-    const lim = realDsp.limiter(48000);
-    const l = new Float32Array(4800).fill(2);
-    const r = new Float32Array(4800).fill(-2);
-    for (let i = 0; i < 4800; i += 128) lim.processStereo(l, r, i, Math.min(4800, i + 128));
-    return Math.max(...l.map(Math.abs), ...r.map(Math.abs)) <= 1.0001;
-  }
+describe('a busy song', () => {
+  it('renders without NaN/Inf and within the limiter ceiling', async () => {
+    const out = await render(busySong(), { mode: 'song', tailSeconds: 1, sampleRate: 48000 });
+    const peak = Math.max(peakOf(out.left), peakOf(out.right));
+    expect(out.left.every(Number.isFinite) && out.right.every(Number.isFinite)).toBe(true);
+    expect(peak).toBeGreaterThan(0.5);
+    expect(peak).toBeLessThanOrEqual(1);
+  });
 
-  it('a busy song renders without NaN/Inf and within the limiter ceiling', () => {
-    const out = renderSongToFloat(busySong(), { mode: 'song', tailSeconds: 1, sampleRate: 48000 });
-    let peak = 0;
-    let finite = true;
-    for (const ch of [out.left, out.right]) {
-      for (let i = 0; i < ch.length; i++) {
-        const x = ch[i];
-        if (!Number.isFinite(x)) finite = false;
-        else if (Math.abs(x) > peak) peak = Math.abs(x);
+  it('comes out the same in calls of 128, 1000 and 37 frames', () => {
+    const s = busySong();
+    const outs: Float32Array[] = [];
+    for (const chunk of [128, 1000, 37]) {
+      const core = new LiveCore(48000).start(s, 'song');
+      const N = 96000;
+      const both = new Float32Array(2 * N);
+      for (let d = 0; d < N; d += chunk) {
+        const n = Math.min(chunk, N - d);
+        core.process(both.subarray(d, d + n), both.subarray(N + d, N + d + n));
       }
+      core.dispose();
+      outs.push(both);
     }
-    expect(finite).toBe(true);
-    const real = limiterIsReal();
-    console.log(`[engine] realDsp busy song: peak ${peak.toFixed(4)}, limiter ${real ? 'real' : 'placeholder (ceiling not asserted)'}`);
-    if (real) expect(peak).toBeLessThanOrEqual(1);
+    expect(peakOf(outs[0])).toBeGreaterThan(0.5);
+    expect(sameBytes(outs[1].buffer, outs[0].buffer)).toBe(true);
+    expect(sameBytes(outs[2].buffer, outs[0].buffer)).toBe(true);
+  });
+
+  it('renders many times faster than it plays', () => {
+    const core = new LiveCore(48000);
+    const s = busySong();
+    s.arrangement.loop = { enabled: true, start: 0, end: 6 };
+    core.start(s, 'song');
+    const L = new Float32Array(128);
+    const R = new Float32Array(128);
+    const seconds = 20;
+    const blocks = Math.ceil((seconds * 48000) / 128);
+    for (let i = 0; i < 2000; i++) core.process(L, R); // warm up
+    core.take();
+    const t0 = performance.now();
+    for (let i = 0; i < blocks; i++) {
+      core.process(L, R);
+      core.take();
+    }
+    const ms = performance.now() - t0;
+    core.dispose();
+    const perBlockUs = (ms * 1000) / blocks;
+    const budgetUs = (128 / 48000) * 1e6;
+    console.log(
+      `[engine] a busy song: ${seconds} s of audio in ${ms.toFixed(0)} ms = ${((seconds * 1000) / ms).toFixed(0)}x realtime, ` +
+        `${perBlockUs.toFixed(0)} us per 128-frame block (${((perBlockUs / budgetUs) * 100).toFixed(1)}% of the ${budgetUs.toFixed(0)} us budget)`,
+    );
+    // A wide margin: the test machine may be busy with the other test files.
+    expect(perBlockUs).toBeLessThan(budgetUs / 3);
   });
 });
 
-describe('integration: the chord synth through the real engine', () => {
-  function chordsAlone(edit: (s: Song) => void = () => {}): { left: Float32Array; right: Float32Array } {
+describe('the chord synth in a song', () => {
+  async function chordsAlone(edit: (s: Song) => void = () => {}): Promise<{ left: Float32Array; right: Float32Array }> {
     const s = song(120);
     chord(s, 0, { 0: { note: 9, chord: 3, tie: true }, 1: { note: 9, chord: 3, tie: true }, 2: { note: 9, chord: 3 }, 8: { note: 7, chord: 0, accent: true } });
     edit(s);
-    return renderSongToFloat(s, { mode: 'pattern', bars: 1, tailSeconds: 1, sampleRate: 48000 });
+    return render(s, { mode: 'pattern', bars: 1, tailSeconds: 1, sampleRate: 48000 });
   }
-  const peakOf = (x: Float32Array, from = 0, to = x.length) => {
-    let p = 0;
-    for (let i = from; i < to; i++) p = Math.max(p, Math.abs(x[i]));
-    return p;
-  };
 
-  it('a chord pattern is heard, at a level that leaves the mix room', () => {
-    const out = chordsAlone();
+  it('a chord pattern is heard, at a level that leaves the mix room', async () => {
+    const out = await chordsAlone();
     const S = 6000;
     expect(out.left.every((x) => Number.isFinite(x))).toBe(true);
     // Sounding from the first step, silent in the rest between the two chords' tails, back on step 8.
@@ -199,11 +234,11 @@ describe('integration: the chord synth through the real engine', () => {
     expect(peakOf(out.right)).toBeCloseTo(peakOf(out.left), 6);
   });
 
-  it('mute silences it and the knobs change what comes out', () => {
-    expect(peakOf(chordsAlone((s) => (s.params['chord.mute'] = 1)).left)).toBe(0);
-    const base = chordsAlone();
-    const fm = chordsAlone((s) => (s.params['chord.fm'] = 1));
-    const slow = chordsAlone((s) => (s.params['chord.attack'] = 1));
+  it('mute silences it and the knobs change what comes out', async () => {
+    expect(peakOf((await chordsAlone((s) => (s.params['chord.mute'] = 1))).left)).toBe(0);
+    const base = await chordsAlone();
+    const fm = await chordsAlone((s) => (s.params['chord.fm'] = 1));
+    const slow = await chordsAlone((s) => (s.params['chord.attack'] = 1));
     const differs = (a: Float32Array, b: Float32Array) => a.some((x, i) => Math.abs(x - b[i]) > 1e-3);
     expect(differs(base.left, fm.left)).toBe(true);
     // A one second attack has barely begun after a tenth of a second.
@@ -211,86 +246,24 @@ describe('integration: the chord synth through the real engine', () => {
   });
 });
 
-describe('integration: chunking invariance with realDsp', () => {
-  it('128 / 1000 / 37-frame calls are bit-identical with the real units too', () => {
-    const s = busySong();
-    const outs: Float32Array[] = [];
-    for (const chunk of [128, 1000, 37]) {
-      const c = new SynthCore(48000);
-      c.loadSong(s);
-      c.setMode('song');
-      c.settle();
-      c.play();
-      const N = 96000;
-      const L = new Float32Array(N);
-      const R = new Float32Array(N);
-      for (let d = 0; d < N; d += chunk) {
-        const n = Math.min(chunk, N - d);
-        c.process(L.subarray(d, d + n), R.subarray(d, d + n), n);
-      }
-      const both = new Float32Array(2 * N);
-      both.set(L);
-      both.set(R, N);
-      outs.push(both);
-    }
-    expect(Buffer.from(outs[1].buffer).equals(Buffer.from(outs[0].buffer))).toBe(true);
-    expect(Buffer.from(outs[2].buffer).equals(Buffer.from(outs[0].buffer))).toBe(true);
-  });
-});
-
-describe('performance', () => {
-  it('core overhead with fake DSP (sequencing + mixing only)', () => {
-    const rig = makeFakeDsp();
-    const core = new SynthCore(48000, rig.factory);
-    core.loadSong(busySong());
-    rig.log.enabled = false;
-    rig.bass.forEach((b) => (b.value = 0.3));
-    rig.kits.forEach((k) => (k.dc = 0.1));
-    core.setMode('song');
-    core.song.loopEnabled = true;
-    core.song.loopStart = 0;
-    core.song.loopEnd = 6;
-    core.play(0);
-    const L = new Float32Array(128);
-    const R = new Float32Array(128);
-    const seconds = 60;
-    const blocks = Math.ceil((seconds * 48000) / 128);
-    for (let i = 0; i < 2000; i++) core.process(L, R, 128); // warm up
-    const t0 = performance.now();
-    for (let i = 0; i < blocks; i++) {
-      core.process(L, R, 128);
-      while (core.positions.shift());
-      core.takeMeters();
-    }
-    const ms = performance.now() - t0;
-    const perBlockUs = (ms * 1000) / blocks;
-    const budgetUs = (128 / 48000) * 1e6;
-    console.log(
-      `[engine] core overhead: ${seconds}s of audio in ${ms.toFixed(1)} ms = ${((seconds * 1000) / ms).toFixed(0)}x realtime, ` +
-        `${perBlockUs.toFixed(2)} us per 128-frame block (${((perBlockUs / budgetUs) * 100).toFixed(2)}% of the ${budgetUs.toFixed(0)} us budget)`,
-    );
-    expect(perBlockUs).toBeLessThan(budgetUs / 4);
-  });
-});
-
-describe('integration: the beat duck through the real engine', () => {
+describe('the beat duck in a song', () => {
   const BEAT = 24000; // 120 bpm at 48 kHz
 
   /** Two bars of one held chord, kept well under the limiter so that what is compared is the duck alone. */
-  function pad(edit: (s: Song) => void = () => {}): Float32Array {
+  async function pad(edit: (s: Song) => void = () => {}): Promise<Float32Array> {
     const s = song(120);
     const held: Record<number, { note: number; chord: number; tie: boolean }> = {};
     for (let i = 0; i < 16; i++) held[i] = { note: 9, chord: 3, tie: true };
     chord(s, 0, held);
     s.params['master.level'] = 0.35;
     edit(s);
-    return renderSongToFloat(s, { mode: 'pattern', bars: 2, tailSeconds: 0, sampleRate: 48000 }).left;
+    return (await render(s, { mode: 'pattern', bars: 2, tailSeconds: 0, sampleRate: 48000 })).left;
   }
   const rms = (x: Float32Array, from: number, to: number) => Math.sqrt(x.subarray(from, to).reduce((a, v) => a + v * v, 0) / (to - from));
 
-  it('a held chord with Duck up pumps on every beat; with Duck at zero it does not', () => {
-    const plain = pad();
-    const ducked = pad((s) => (s.params['chord.duck'] = 0.75));
+  it('a held chord with Duck up pumps on every beat; with Duck at zero it does not', async () => {
+    const plain = await pad();
+    const ducked = await pad((s) => (s.params['chord.duck'] = 0.75));
     expect(ducked.every((x) => Number.isFinite(x))).toBe(true);
     expect(rms(plain, 4 * BEAT, 8 * BEAT)).toBeGreaterThan(0.01);
     /** The ducked chord's level relative to the same stretch of the plain one, `from`..`to` beats into each beat of bar two. */
@@ -310,16 +283,16 @@ describe('integration: the beat duck through the real engine', () => {
     for (const b of [4, 5, 6, 7]) {
       for (let i = b * BEAT + 0.75 * BEAT; i < (b + 1) * BEAT; i += 97) expect(ducked[i]).toBeCloseTo(plain[i], 6);
     }
-    expect(Array.from(pad((s) => (s.params['chord.duck'] = 0)))).toEqual(Array.from(plain));
+    expect(sameBytes((await pad((s) => (s.params['chord.duck'] = 0))).buffer, plain.buffer)).toBe(true);
   });
 
-  it('ducks only the channel whose knob is up: the kick under the pad plays on', () => {
+  it('ducks only the channel whose knob is up: the kick under the pad plays on', async () => {
     const kick = (s: Song) => drum(s, 'drumA', 0, 0, [0, 4, 8, 12]);
-    const alone = pad((s) => {
+    const alone = await pad((s) => {
       kick(s);
       s.params['chord.mute'] = 1;
     });
-    const both = pad((s) => {
+    const both = await pad((s) => {
       kick(s);
       s.params['chord.duck'] = 1;
     });

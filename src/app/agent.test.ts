@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unwrap } from 'solid-js/store';
 import { createAppStore } from './index';
 import { FakeEngine, MemoryStorage } from './fakeEngine';
@@ -24,6 +26,8 @@ const groove = {
 };
 
 describe('agent tools', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('start a set, add sections in notation, and read back what plays in the same notation', () => {
     const { store, tools } = setup();
     tools.new_session({ name: 'Friday', tempo: 132 });
@@ -144,6 +148,9 @@ describe('agent tools', () => {
   });
 
   it('check_sections measures sections offline without changing anything', async () => {
+    // The measuring fetches the engine's module, as the page does: here it comes from disk.
+    const module = readFileSync(fileURLToPath(new URL('../engine/wasm/syra_engine.wasm', import.meta.url)));
+    vi.stubGlobal('fetch', async () => new Response(module));
     const { store, tools } = setup();
     tools.new_session({ tempo: 130 });
     tools.add_sections({ sections: [groove] });

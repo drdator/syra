@@ -1,6 +1,5 @@
 //! The filter of a mixer channel: one knob, off in the middle, a low-pass to the left and a
-//! high-pass to the right (the `<device>.filter` param). Port of
-//! `src/engine/core/ChannelFilter.ts`.
+//! high-pass to the right (the `<device>.filter` param).
 //!
 //! ```text
 //!   knob     0 ........ 0.48 | 0.5 | 0.52 ........ 1

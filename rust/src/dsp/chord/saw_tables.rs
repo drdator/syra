@@ -1,4 +1,4 @@
-//! Sawtooth tables for the analog engine of the chord synth. (Port of `src/dsp/chord/sawTables.ts`.)
+//! Sawtooth tables for the analog engine of the chord synth.
 //!
 //! A sawtooth is all the harmonics of its pitch, the h-th at 1/h of the first. Read from one table
 //! at any pitch, the harmonics above half the sample rate would fold back down as tones that

@@ -15,6 +15,7 @@
  *   tempo / shuffle / pat / sel / mode / arr / auto
  *   play    { bar }  (bar only matters in song mode)
  *   stop
+ *   settle  every gliding value jumps to where it is going (offline: before a measurement)
  *   drum    audition a drum voice
  *   bass    audition a bass note
  *   chord   audition a chord (MIDI root, chord type)
@@ -27,14 +28,12 @@
  */
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
 
-/** The worklet processor that runs the TypeScript engine (worklet.ts). */
-export const PROCESSOR_NAME = 'syra-engine';
 /**
- * The worklet processor that runs the Rust engine (wasmWorklet.ts). It speaks the same messages
- * as JSON text: each ToWorklet as UTF-8 bytes in an ArrayBuffer, and back a JSON array of
- * FromWorklet the same way. The iOS app's native engine takes and gives the same text.
+ * The worklet processor (worklet.ts), which runs the engine: Rust, compiled to WebAssembly. The
+ * messages cross as JSON text: each ToWorklet as UTF-8 bytes in an ArrayBuffer, and back a JSON
+ * array of FromWorklet the same way. The iOS app's native engine takes and gives the same text.
  */
-export const PROCESSOR_NAME_WASM = 'syra-engine-wasm';
+export const PROCESSOR_NAME = 'syra-engine';
 
 export type ToWorklet =
   | { t: 'load'; song: Song }
@@ -58,6 +57,7 @@ export type ToWorklet =
   | { t: 'auto'; events: AutomationEvent[] }
   | { t: 'play'; bar: number }
   | { t: 'stop' }
+  | { t: 'settle' }
   | { t: 'drum'; device: number; voice: number; accent: boolean }
   | { t: 'bass'; device: number; note: number; accent: boolean }
   | { t: 'chord'; note: number; type: number; accent: boolean };
