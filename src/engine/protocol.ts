@@ -18,6 +18,8 @@
  *   play    { bar }  (bar only matters in song mode)
  *   stop
  *   settle  every gliding value jumps to where it is going (offline: before a measurement)
+ *   lim     report how hard the master limiter was driven since the last time asked (offline:
+ *           after a measurement)
  *   drum    audition a drum voice
  *   bass    audition a bass note
  *   chord   audition a chord (MIDI root, chord type)
@@ -27,6 +29,8 @@
  *           cut off the front so far (Engine.shiftBack)
  *   meter   `d` = post-fader device peaks (DEVICE_IDS order), `m` = master [L, R]
  *   pq      a queued param change was applied (dense index, value)
+ *   lim     asked for with `lim`: `peak` = the highest level into the master limiter since the
+ *           last one, `over` = the frames it was over the limiter's ceiling on, `ceil` = that ceiling
  *   error   something threw inside the worklet (audio keeps running)
  */
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
@@ -63,6 +67,7 @@ export type ToWorklet =
   | { t: 'play'; bar: number }
   | { t: 'stop' }
   | { t: 'settle' }
+  | { t: 'lim' }
   | { t: 'drum'; device: number; voice: number; accent: boolean }
   | { t: 'bass'; device: number; note: number; accent: boolean }
   | { t: 'chord'; note: number; type: number; accent: boolean };
@@ -71,4 +76,5 @@ export type FromWorklet =
   | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; bpm: number; trimmed: number; a: number[] }
   | { t: 'meter'; d: number[]; m: [number, number] }
   | { t: 'pq'; i: number; v: number }
+  | { t: 'lim'; peak: number; over: number; ceil: number }
   | { t: 'error'; message: string };

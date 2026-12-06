@@ -23,6 +23,8 @@
 //!   stop
 //!   settle                          every gliding value jumps to where it is going: a render or a
 //!                                   measurement begins with the song as it is, not on its way there
+//!   lim                             report how hard the master limiter was driven since the last
+//!                                   time this was asked (a measurement, when its stretch is over)
 //!   drum    {device, voice, accent} audition a drum voice
 //!   bass    {device, note, accent}  audition a bass note
 //!   chord   {note, type, accent}    audition a chord (MIDI root, chord type)
@@ -149,6 +151,7 @@ pub fn handle(core: &mut SynthCore, m: &Value) {
         "play" => core.play(num(m.get("bar")).unwrap_or(f64::NAN)),
         "stop" => core.stop(),
         "settle" => core.settle(),
+        "lim" => core.report_limiter(),
         "drum" => {
             if let Some(voice) = num(m.get("voice")) {
                 core.trigger_drum(device_index(m.get("device"), &DRUM_IDS), voice, is_true(m.get("accent")));
