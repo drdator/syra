@@ -161,6 +161,10 @@ export abstract class MessageEngine implements Engine {
     this.post({ t: 'skip' });
   }
 
+  locate(bar: number): void {
+    if (Number.isFinite(bar)) this.post({ t: 'loc', bar });
+  }
+
   setTempoMap(points: TempoPoint[]): void {
     this.post({ t: 'tm', p: Array.from(points ?? [], (p) => ({ t: p.t, bpm: p.bpm })) });
   }

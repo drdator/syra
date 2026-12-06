@@ -875,12 +875,47 @@ describe('pattern selection', () => {
     expect(ctx.s.active).toEqual(ctx.s.song.selected);
   });
 
-  it('locate while playing in song mode restarts the engine there', async () => {
+  it('locate while playing in song mode goes there when the bar ends; with `now`, at once', async () => {
     const ctx = setup({ song: testSong() });
     await playSong(ctx);
+    const plays = ctx.engine.callsOf('play').length;
     ctx.a.locate(4);
-    expect(ctx.engine.callsOf('play').at(-1)).toEqual([4]);
-    expect(ctx.s.transport.startBar).toBe(4);
+    expect(ctx.engine.callsOf('locate').at(-1)).toEqual([4]);
+    expect(ctx.engine.callsOf('play').length).toBe(plays); // not started over
+    expect(ctx.s.transport).toMatchObject({ startBar: 4, jumpBar: 4 });
+    // It waits through the bar that plays, and is over when playback is at the top of its bar.
+    advance(ctx, 1, 15);
+    expect(ctx.s.transport.jumpBar).toBe(4);
+    ctx.engine.emitPosition(64, { mode: 'song' });
+    expect(ctx.s.transport).toMatchObject({ bar: 4, jumpBar: null });
+
+    // Another bar replaces one that waits; stopping drops it.
+    ctx.a.locate(2);
+    ctx.a.locate(6);
+    expect(ctx.engine.callsOf('locate').at(-1)).toEqual([6]);
+    expect(ctx.s.transport.jumpBar).toBe(6);
+    ctx.engine.emitPosition(70, { playing: false, mode: 'song' });
+    expect(ctx.s.transport).toMatchObject({ jumpBar: null, startBar: 6 });
+
+    // At once: the engine starts over from there, and nothing waits.
+    ctx.a.play();
+    ctx.engine.emitPosition(96, { mode: 'song' });
+    ctx.a.locate(3);
+    ctx.a.locate(1, true);
+    expect(ctx.engine.callsOf('play').at(-1)).toEqual([1]);
+    expect(ctx.s.transport).toMatchObject({ startBar: 1, jumpBar: null });
+
+    // Stopped, and in pattern mode, the engine is not asked.
+    ctx.engine.emitPosition(16, { playing: false, mode: 'song' });
+    const asked = ctx.engine.callsOf('locate').length;
+    ctx.a.locate(5);
+    expect(ctx.s.transport).toMatchObject({ startBar: 5, bar: 5, jumpBar: null });
+    ctx.a.setMode('pattern');
+    ctx.a.play();
+    ctx.engine.emitPosition(0, { mode: 'pattern' });
+    ctx.a.locate(2);
+    expect(ctx.engine.callsOf('locate').length).toBe(asked);
+    expect(ctx.s.transport.jumpBar).toBeNull();
   });
 });
 

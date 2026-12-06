@@ -50,6 +50,8 @@ export interface TransportState {
   bar: number;
   /** Song mode: the bar playback starts from. */
   startBar: number;
+  /** Song mode, playing: the bar playback goes to when the bar that plays ends, while that waits. */
+  jumpBar: number | null;
 }
 
 export interface Notice {
@@ -123,8 +125,11 @@ export interface Actions {
   updateSection(index: number, patch: { name?: string; mode?: SectionMode }): void;
   /** Replace the song with a blank one to grow a live set from, in song mode with Live on. */
   startLiveSet(name: string, tempo: number): void;
-  /** Song mode: set the bar playback starts from; if playing, jump there. */
-  locate(bar: number): void;
+  /**
+   * Song mode: set the bar playback starts from. While playing, playback goes there when the bar
+   * that plays ends, so it stays in time; with `now`, at once.
+   */
+  locate(bar: number, now?: boolean): void;
   setTempo(bpm: number): void;
   setShuffle(amount: number): void;
 

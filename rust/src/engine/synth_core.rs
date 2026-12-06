@@ -404,6 +404,8 @@ pub struct SynthCore {
     advance: bool,
     /// Go to the next section at the next bar. Cleared on entering another section.
     skip: bool,
+    /// Song mode: the bar playback goes to at the next bar line (see Engine.locate); -1 when none waits.
+    jump: i64,
     /// Knobs gliding onto their automation after entering a section: from where they were...
     glide_on: Vec<bool>,
     glide_from: Vec<f64>,
@@ -518,6 +520,7 @@ impl SynthCore {
             hold: false,
             advance: false,
             skip: false,
+            jump: -1,
             glide_on: vec![false; n],
             glide_from: vec![0.0; n],
             glide_to: vec![0.0; n],
@@ -654,6 +657,15 @@ impl SynthCore {
 
     pub fn skip_section(&mut self) {
         self.skip = true;
+    }
+
+    /// Song mode, playing: playback goes to the start of bar `bar` at the next bar line (see
+    /// Engine.locate). A later call replaces one that waits. Otherwise nothing happens.
+    pub fn locate(&mut self, bar: f64) {
+        if !self.playing || self.mode != MODE_SONG || !bar.is_finite() {
+            return;
+        }
+        self.jump = clamp_int_f64(bar, 0, self.song.arr_length - 1, 0);
     }
 
     /// Like set_param, but while playing the change waits until the track the param belongs to
@@ -829,6 +841,7 @@ impl SynthCore {
         self.close_gates();
         self.playing = true;
         self.first_step = true;
+        self.jump = -1;
         self.clock.start(self.now);
         self.last_clock_step = 0;
         if self.mode == MODE_SONG {
@@ -1250,6 +1263,10 @@ impl SynthCore {
                 } else if st != self.next_song_step {
                     self.chase(st as f64);
                 }
+                // A waiting locate was for this bar line: it is taken now.
+                if self.next_song_step % STEPS == 0 {
+                    self.jump = -1;
+                }
             }
             if st < 0 || st >= self.song.arr_length * STEPS {
                 self.end_of_song();
@@ -1424,6 +1441,7 @@ impl SynthCore {
         self.apply_tempo(self.base_tempo);
         self.advance = false;
         self.skip = false;
+        self.jump = -1;
         self.stop_glides(false);
         self.close_gates();
         if self.mode == MODE_PATTERN {
@@ -1622,11 +1640,16 @@ impl SynthCore {
     /// Song mode: the step playback goes to when `s` is next in line. Normally `s` itself; at the
     /// end of the loop region the loop's start. Live: at the end of the current section its start
     /// again when nothing comes after it, or when it loops and is held; and at a bar line, the next
-    /// section's start when a skip waits.
+    /// section's start when a skip waits. Before all of that, at a bar line: the bar a locate
+    /// waits for.
     fn song_target(&self, s: i64) -> i64 {
         let song = &self.song;
         if self.first_step {
             return s;
+        }
+        if self.jump >= 0 && s % STEPS == 0 {
+            // The arrangement may have become shorter since.
+            return self.jump.min(song.arr_length - 1).max(0) * STEPS;
         }
         if !self.live {
             return if song.loop_enabled && s == song.loop_end * STEPS { song.loop_start * STEPS } else { s };

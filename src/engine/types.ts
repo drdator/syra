@@ -47,6 +47,12 @@
  *    section repeats and is released when playback enters another one: it glides onto that
  *    section's automation if it has any, and otherwise keeps its value until its next event.
  *    stop() clears advance and skip. setLive(false) ends the glides (the knobs arrive at once).
+ *  - LOCATE (song mode, while playing): locate(bar) moves playback to the start of that bar at
+ *    the next bar line, so it lands in time. It comes before everything else that decides where
+ *    playback goes there: the loop region, the end of the song, the live sections and a skip.
+ *    Automation is picked up at the new place as play(bar) does (live: as on entering a section).
+ *    A later locate() replaces one that waits; play(), stop() and a mode change drop it. Stopped,
+ *    or in pattern mode, it does nothing.
  *  - TEMPO: setTempo() sets the song's tempo, which pattern mode plays. In song mode the tempo
  *    track (setTempoMap, see Song.tempoMap) sets it step by step when it has points; each step
  *    plays at the tempo of its start. latchTempo() (live) glides to the player's tempo over
@@ -145,6 +151,8 @@ export interface Engine {
   setAdvance(on: boolean): void;
   /** Live: go to the next section at the next bar line. */
   skipSection(): void;
+  /** Song mode, playing: go to the start of `bar` at the next bar line (see LOCATE above). */
+  locate(bar: number): void;
   /** The tempo track (see TEMPO above). */
   setTempoMap(points: TempoPoint[]): void;
   /** Live: the player's tempo (see TEMPO above). */
