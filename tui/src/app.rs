@@ -236,6 +236,9 @@ pub struct App {
     pub cur: [(usize, usize); 9],
     /// Row (see SONG_ROWS) and bar of the cursor in the arrangement.
     pub song_cur: (usize, usize),
+    /// The value bar the mouse holds, from the press on it until the button is let go: the
+    /// control, and where its bar is (x, width).
+    pub grab: Option<(Item, (u16, u16))>,
 
     pub transport: Transport,
     /// Peaks of the five channels and of the master's two sides, falling.
@@ -291,6 +294,7 @@ impl App {
             sel: [[0; 2]; 9],
             cur: [(0, 0); 9],
             song_cur: (0, 0),
+            grab: None,
             transport: Transport {
                 playing: false,
                 song_mode: false,
