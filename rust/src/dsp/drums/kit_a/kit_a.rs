@@ -3,9 +3,9 @@
 //!
 //! Parameter timing:
 //!  - level: immediate, 5 ms linear ramp (VoiceBase).
-//!  - decay (bd, cy, oh): immediate. They set an exponential envelope's per-sample multiplier,
+//!  - decay (bd, toms, cp, cb, cy, oh, ch): immediate. They set an exponential envelope's per-sample multiplier,
 //!    which changes the slope of the decay but never jumps the signal.
-//!  - tone (bd, sd, cy), snappy (sd), tune (toms): latched at the next trigger, like a sample-and-
+//!  - tune (bd, sd, toms, cb), tone (bd, sd, cp, cy), snappy (sd): latched at the next trigger, like a sample-and-
 //!    hold on the trigger. Changing them mid-hit would retune a ringing resonator or jump a
 //!    balance; the sequencer sets parameters at step boundaries anyway.
 //!  - kit accent: latched at trigger.

@@ -83,7 +83,16 @@ fn build_params() -> Vec<ParamSpec> {
         let voices: &[(&str, &[&str])] = if k == 0 { &KIT_A_VOICE_PARAMS } else { &KIT_B_VOICE_PARAMS };
         for (v, params) in voices {
             for p in params.iter() {
-                knob(&mut list, format!("{d}.{v}.{p}"), if *p == "level" { Some(0.8) } else { None });
+                // Knobs added to voices that had a fixed sound, which is what they give at this
+                // value: songs saved before then sound the same. (The other knobs added that way
+                // have it at their name's default.)
+                let def = match (*v, *p) {
+                    (_, "level") => Some(0.8),
+                    ("cp", "decay") => Some(0.7),
+                    ("cr" | "rd", "decay") => Some(0.75),
+                    _ => None,
+                };
+                knob(&mut list, format!("{d}.{v}.{p}"), def);
             }
         }
     }

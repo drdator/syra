@@ -155,6 +155,17 @@ const KNOB_DEFAULTS: Record<string, number> = {
   attack: 0.5,
 };
 
+/**
+ * Voice knobs whose default is not the one of their name. These were added to voices that had a
+ * fixed sound, which is what they give at this value: songs saved before then sound the same.
+ * (The other knobs added that way have it at their name's default.)
+ */
+const VOICE_KNOB_DEFAULTS: Record<string, number> = {
+  'cp.decay': 0.7,
+  'cr.decay': 0.75,
+  'rd.decay': 0.75,
+};
+
 function buildParams(): ParamSpec[] {
   const list: ParamSpec[] = [];
   const add = (id: string, kind: ParamKind, def: number, extra: Partial<ParamSpec> = {}) => {
@@ -183,7 +194,7 @@ function buildParams(): ParamSpec[] {
     const voiceParams = KIT_VOICE_PARAMS[d] as Record<string, readonly string[]>;
     for (const v of KIT_VOICES[d]) {
       for (const p of voiceParams[v]) {
-        knob(`${d}.${v}.${p}`, p === 'level' ? 0.8 : undefined);
+        knob(`${d}.${v}.${p}`, p === 'level' ? 0.8 : VOICE_KNOB_DEFAULTS[`${v}.${p}`]);
       }
     }
   }

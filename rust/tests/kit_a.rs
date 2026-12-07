@@ -146,6 +146,125 @@ fn edge_cases() {
     });
 }
 
+/// One hit of `voice` at 48 kHz, ten seconds of it, with its knobs set as in `before` ahead of the
+/// hit and as in `after` just after it.
+fn hit(voice: &str, before: &[(&str, f64)], after: &[(&str, f64)]) -> Vec<f32> {
+    let mut kit = KitA::new(48000.0);
+    for (name, v) in before {
+        kit.set_voice_param(voice, name, *v);
+    }
+    let mut out = vec![0.0f32; 480_000];
+    kit.trigger(KIT_A_VOICES.iter().position(|&v| v == voice).unwrap(), false);
+    for (name, v) in after {
+        kit.set_voice_param(voice, name, *v);
+    }
+    kit.process(&mut out, 0, 480_000);
+    out
+}
+
+fn bits(x: &[f32]) -> Vec<u32> {
+    x.iter().map(|v| v.to_bits()).collect()
+}
+
+/// Where a sound ends, in samples.
+fn end(x: &[f32]) -> usize {
+    x.iter().rposition(|&v| v != 0.0).map_or(0, |i| i + 1)
+}
+
+/// Sign changes in the first `n` samples of a sound averaged over `smooth` samples (which keeps
+/// what is above the pitch out of the count): fewer the lower the sound.
+fn crossings(x: &[f32], n: usize, smooth: usize) -> usize {
+    let y: Vec<f64> = x[..n].windows(smooth).map(|w| w.iter().map(|&v| v as f64).sum()).collect();
+    y.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count()
+}
+
+/// Knobs that were added to voices with a fixed sound: at their defaults the voice renders what
+/// it did before it had them, to the bit, so songs from before sound the same.
+#[test]
+fn added_knobs_at_their_defaults_change_nothing() {
+    for (voice, name, default) in ADDED_KNOBS {
+        let plain = bits(&hit(voice, &[], &[]));
+        assert_eq!(
+            bits(&hit(voice, &[(name, default)], &[])),
+            plain,
+            "{voice} {name} at {default} is not {voice} untouched"
+        );
+    }
+}
+
+/// The decay knobs among them make the sound shorter and longer, around the default.
+#[test]
+fn added_decay_knobs() {
+    for (voice, _, default) in ADDED_KNOBS.iter().filter(|k| k.1 == "decay") {
+        let ends: Vec<usize> =
+            [0.0, default / 2.0, *default, 1.0].iter().map(|&v| end(&hit(voice, &[("decay", v)], &[]))).collect();
+        assert!(ends.windows(2).all(|w| w[0] < w[1]), "{voice} does not grow with its decay: {ends:?}");
+        assert!(ends[0] * 2 < ends[2], "the shortest {voice} is not much shorter: {ends:?}");
+        assert!(ends[3] < 480_000, "the longest {voice} does not ring out");
+    }
+}
+
+/// The clap's tone knob: lower is lower in pitch and about as loud; and it waits for the next hit.
+#[test]
+fn clap_tone() {
+    let plain = hit("cp", &[], &[]);
+    assert_eq!(
+        bits(&hit("cp", &[], &[("tone", 0.0)])),
+        bits(&plain),
+        "the tone knob changed a clap that was already sounding"
+    );
+    let rms = |x: &[f32]| (x[..4800].iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>() / 4800.0).sqrt();
+    let at = |v: f64| hit("cp", &[("tone", v)], &[]);
+    let (low, high) = (at(0.0), at(1.0));
+    let counts: Vec<usize> =
+        [&low, &at(0.25), &plain, &at(0.75), &high].iter().map(|x| crossings(x, 4800, 1)).collect();
+    assert!(counts.windows(2).all(|w| w[0] < w[1]), "the clap does not rise with its tone: {counts:?}");
+    assert!(counts[0] * 2 < counts[2], "the lowest clap is not much lower: {counts:?}");
+    for (name, x) in [("lowest", &low), ("highest", &high)] {
+        let ratio = rms(x) / rms(&plain);
+        assert!((0.6..1.6).contains(&ratio), "the {name} clap is {ratio} times as loud as the plain one");
+    }
+}
+
+/// The knobs added to voices that had a fixed sound, with the default of each.
+const ADDED_KNOBS: [(&str, &str, f64); 10] = [
+    ("bd", "tune", 0.5),
+    ("sd", "tune", 0.5),
+    ("lt", "decay", 0.4),
+    ("mt", "decay", 0.4),
+    ("ht", "decay", 0.4),
+    ("cp", "tone", 0.5),
+    ("cp", "decay", 0.7),
+    ("cb", "tune", 0.5),
+    ("cb", "decay", 0.4),
+    ("ch", "decay", 0.4),
+];
+
+/// The tune knobs among them: an octave from end to end, and they wait for the next hit.
+#[test]
+fn added_tune_knobs() {
+    // Per voice: the knobs that leave the pitch alone to hear, how much of the hit to look at and
+    // how much to smooth it.
+    let cases: [(&str, &[(&str, f64)], usize, usize); 3] =
+        [("bd", &[], 19_200, 48), ("sd", &[("snappy", 0.0)], 2400, 96), ("cb", &[], 4800, 1)];
+    for (voice, fixed, n, smooth) in cases {
+        let at = |tune: f64| hit(voice, &[fixed, &[("tune", tune)]].concat(), &[]);
+        let plain = hit(voice, fixed, &[]);
+        assert_eq!(
+            bits(&hit(voice, fixed, &[("tune", 0.0)])),
+            bits(&plain),
+            "the tune knob changed a {voice} that was already sounding"
+        );
+        let counts = [crossings(&at(0.0), n, smooth), crossings(&plain, n, smooth), crossings(&at(1.0), n, smooth)];
+        assert!(counts.windows(2).all(|w| w[0] < w[1]), "{voice} does not rise with its tune: {counts:?}");
+        let octave = counts[2] as f64 / counts[0] as f64;
+        assert!(
+            (1.6..2.4).contains(&octave),
+            "{voice}: {octave} from one end of the tune knob to the other: {counts:?}"
+        );
+    }
+}
+
 /// Random knob values, hits, retriggers, chokes, resets and call sizes.
 #[test]
 fn randomized() {

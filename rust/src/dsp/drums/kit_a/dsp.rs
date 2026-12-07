@@ -22,6 +22,18 @@ pub fn t60_coef(t60: f64, sr: f64) -> f64 {
     math::exp(-LN_1000 / (t60 * sr))
 }
 
+/// A tune knob as a frequency ratio: half an octave down at 0, half an octave up at 1, and exactly
+/// 1 at the centre, where the voice is at the pitch it had before it had the knob.
+pub fn tune_ratio(tune: f64) -> f64 {
+    math::pow(2.0, tune - 0.5)
+}
+
+/// A decay knob as a multiplier on a voice's own decay time: `span` from one end of the knob to
+/// the other, and exactly 1 at `default`, where the voice decays as it did before it had the knob.
+pub fn decay_ratio(decay: f64, default: f64, span: f64) -> f64 {
+    math::pow(span, decay - default)
+}
+
 /// One-pole low-pass coefficient for a cutoff in Hz (y += a * (x - y)).
 pub fn one_pole_coef(fc: f64, sr: f64) -> f64 {
     1.0 - math::exp((-2.0 * PI * math::min_js(fc, 0.45 * sr)) / sr)
@@ -121,6 +133,10 @@ impl Square {
 
     pub fn reset(&mut self, phase: f64) {
         self.phase = phase;
+    }
+
+    pub fn set_freq(&mut self, freq: f64, sr: f64) {
+        self.dt = freq / sr;
     }
 
     #[inline(always)]

@@ -372,7 +372,7 @@ describe('kit B: edge cases', () => {
       // Bass drum: the hold shrinks and grows with the knob, counted from the hit.
       b.hit('bd').run(100).param('bd', 'decay', 0).run(2000).param('bd', 'decay', 1).run(5000).param('bd', 'decay', 0.3).ringOut();
       b.param('bd', 'decay', 0.9).hit('bd', true).run(1000).param('bd', 'decay', 0.1).run(700).param('bd', 'decay', 0.9).ringOut();
-      for (const v of ['lt', 'mt', 'ht', 'oh', 'ch'] as const) {
+      for (const v of ['lt', 'mt', 'ht', 'cp', 'cr', 'rd', 'oh', 'ch'] as const) {
         b.hit(v).secs(0.02).param(v, 'decay', 1).secs(0.05).param(v, 'decay', 0).secs(0.01).param(v, 'decay', 0.7).ringOut();
       }
       emit('edges', `edge_decay_moves_${rate(sr)}`, b);

@@ -119,6 +119,12 @@
    "def": 0.8
   },
   {
+   "id": "drumA.bd.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
    "id": "drumA.bd.tone",
    "label": "Tone",
    "kind": "knob",
@@ -135,6 +141,12 @@
    "label": "Level",
    "kind": "knob",
    "def": 0.8
+  },
+  {
+   "id": "drumA.sd.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
   },
   {
    "id": "drumA.sd.tone",
@@ -161,6 +173,12 @@
    "def": 0.5
   },
   {
+   "id": "drumA.lt.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
    "id": "drumA.mt.level",
    "label": "Level",
    "kind": "knob",
@@ -171,6 +189,12 @@
    "label": "Tune",
    "kind": "knob",
    "def": 0.5
+  },
+  {
+   "id": "drumA.mt.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
   },
   {
    "id": "drumA.ht.level",
@@ -185,6 +209,12 @@
    "def": 0.5
   },
   {
+   "id": "drumA.ht.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
+  },
+  {
    "id": "drumA.rs.level",
    "label": "Level",
    "kind": "knob",
@@ -197,10 +227,34 @@
    "def": 0.8
   },
   {
+   "id": "drumA.cp.tone",
+   "label": "Tone",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.cp.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.7
+  },
+  {
    "id": "drumA.cb.level",
    "label": "Level",
    "kind": "knob",
    "def": 0.8
+  },
+  {
+   "id": "drumA.cb.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumA.cb.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
   },
   {
    "id": "drumA.cy.level",
@@ -237,6 +291,12 @@
    "label": "Level",
    "kind": "knob",
    "def": 0.8
+  },
+  {
+   "id": "drumA.ch.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.4
   },
   {
    "id": "drumB.accent",
@@ -359,6 +419,18 @@
    "def": 0.8
   },
   {
+   "id": "drumB.cp.tone",
+   "label": "Tone",
+   "kind": "knob",
+   "def": 0.5
+  },
+  {
+   "id": "drumB.cp.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.7
+  },
+  {
    "id": "drumB.cr.level",
    "label": "Level",
    "kind": "knob",
@@ -371,6 +443,12 @@
    "def": 0.5
   },
   {
+   "id": "drumB.cr.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.75
+  },
+  {
    "id": "drumB.rd.level",
    "label": "Level",
    "kind": "knob",
@@ -381,6 +459,12 @@
    "label": "Tune",
    "kind": "knob",
    "def": 0.5
+  },
+  {
+   "id": "drumB.rd.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 0.75
   },
   {
    "id": "drumB.oh.level",
@@ -1034,6 +1118,7 @@
     "name": "Bass Drum",
     "params": [
      "level",
+     "tune",
      "tone",
      "decay"
     ]
@@ -1043,6 +1128,7 @@
     "name": "Snare",
     "params": [
      "level",
+     "tune",
      "tone",
      "snappy"
     ]
@@ -1052,7 +1138,8 @@
     "name": "Low Tom",
     "params": [
      "level",
-     "tune"
+     "tune",
+     "decay"
     ]
    },
    {
@@ -1060,7 +1147,8 @@
     "name": "Mid Tom",
     "params": [
      "level",
-     "tune"
+     "tune",
+     "decay"
     ]
    },
    {
@@ -1068,7 +1156,8 @@
     "name": "High Tom",
     "params": [
      "level",
-     "tune"
+     "tune",
+     "decay"
     ]
    },
    {
@@ -1082,14 +1171,18 @@
     "id": "cp",
     "name": "Clap",
     "params": [
-     "level"
+     "level",
+     "tone",
+     "decay"
     ]
    },
    {
     "id": "cb",
     "name": "Cowbell",
     "params": [
-     "level"
+     "level",
+     "tune",
+     "decay"
     ]
    },
    {
@@ -1113,7 +1206,8 @@
     "id": "ch",
     "name": "Closed Hat",
     "params": [
-     "level"
+     "level",
+     "decay"
     ]
    }
   ],
@@ -1176,7 +1270,9 @@
     "id": "cp",
     "name": "Clap",
     "params": [
-     "level"
+     "level",
+     "tone",
+     "decay"
     ]
    },
    {
@@ -1184,7 +1280,8 @@
     "name": "Crash",
     "params": [
      "level",
-     "tune"
+     "tune",
+     "decay"
     ]
    },
    {
@@ -1192,7 +1289,8 @@
     "name": "Ride",
     "params": [
      "level",
-     "tune"
+     "tune",
+     "decay"
     ]
    },
    {
@@ -1488,26 +1586,36 @@
     "values": {
      "accent": 0.6,
      "bd.level": 0.8,
+     "bd.tune": 0.5,
      "bd.tone": 0.5,
      "bd.decay": 0.4,
      "sd.level": 0.8,
+     "sd.tune": 0.5,
      "sd.tone": 0.5,
      "sd.snappy": 0.5,
      "lt.level": 0.8,
      "lt.tune": 0.5,
+     "lt.decay": 0.4,
      "mt.level": 0.8,
      "mt.tune": 0.5,
+     "mt.decay": 0.4,
      "ht.level": 0.8,
      "ht.tune": 0.5,
+     "ht.decay": 0.4,
      "rs.level": 0.8,
      "cp.level": 0.8,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cb.level": 0.8,
+     "cb.tune": 0.5,
+     "cb.decay": 0.4,
      "cy.level": 0.8,
      "cy.tone": 0.5,
      "cy.decay": 0.4,
      "oh.level": 0.8,
      "oh.decay": 0.4,
-     "ch.level": 0.8
+     "ch.level": 0.8,
+     "ch.decay": 0.4
     }
    },
    {
@@ -1515,26 +1623,36 @@
     "values": {
      "accent": 0.6,
      "bd.level": 0.95,
+     "bd.tune": 0.5,
      "bd.tone": 0.45,
      "bd.decay": 0.65,
      "sd.level": 0.8,
+     "sd.tune": 0.5,
      "sd.tone": 0.5,
      "sd.snappy": 0.5,
      "lt.level": 0.8,
      "lt.tune": 0.5,
+     "lt.decay": 0.4,
      "mt.level": 0.8,
      "mt.tune": 0.5,
+     "mt.decay": 0.4,
      "ht.level": 0.8,
      "ht.tune": 0.5,
+     "ht.decay": 0.4,
      "rs.level": 0.55,
      "cp.level": 0.7,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cb.level": 0.45,
+     "cb.tune": 0.5,
+     "cb.decay": 0.4,
      "cy.level": 0.8,
      "cy.tone": 0.5,
      "cy.decay": 0.4,
      "oh.level": 0.6,
      "oh.decay": 0.4,
-     "ch.level": 0.55
+     "ch.level": 0.55,
+     "ch.decay": 0.4
     }
    },
    {
@@ -1542,26 +1660,36 @@
     "values": {
      "accent": 0.6,
      "bd.level": 0.95,
+     "bd.tune": 0.5,
      "bd.tone": 0.4,
      "bd.decay": 0.6,
      "sd.level": 0.85,
+     "sd.tune": 0.5,
      "sd.tone": 0.5,
      "sd.snappy": 0.6,
      "lt.level": 0.7,
      "lt.tune": 0.5,
+     "lt.decay": 0.4,
      "mt.level": 0.7,
      "mt.tune": 0.5,
+     "mt.decay": 0.4,
      "ht.level": 0.7,
      "ht.tune": 0.5,
+     "ht.decay": 0.4,
      "rs.level": 0.8,
      "cp.level": 0.7,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cb.level": 0.5,
+     "cb.tune": 0.5,
+     "cb.decay": 0.4,
      "cy.level": 0.8,
      "cy.tone": 0.5,
      "cy.decay": 0.4,
      "oh.level": 0.7,
      "oh.decay": 0.4,
-     "ch.level": 0.85
+     "ch.level": 0.85,
+     "ch.decay": 0.4
     }
    },
    {
@@ -1569,26 +1697,36 @@
     "values": {
      "accent": 0.6,
      "bd.level": 0.95,
+     "bd.tune": 0.5,
      "bd.tone": 0.3,
      "bd.decay": 0.8,
      "sd.level": 0.75,
+     "sd.tune": 0.5,
      "sd.tone": 0.4,
      "sd.snappy": 0.5,
      "lt.level": 0.8,
      "lt.tune": 0.35,
+     "lt.decay": 0.4,
      "mt.level": 0.8,
      "mt.tune": 0.4,
+     "mt.decay": 0.4,
      "ht.level": 0.8,
      "ht.tune": 0.45,
+     "ht.decay": 0.4,
      "rs.level": 0.8,
      "cp.level": 0.7,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cb.level": 0.8,
+     "cb.tune": 0.5,
+     "cb.decay": 0.4,
      "cy.level": 0.8,
      "cy.tone": 0.5,
      "cy.decay": 0.4,
      "oh.level": 0.65,
      "oh.decay": 0.4,
-     "ch.level": 0.6
+     "ch.level": 0.6,
+     "ch.decay": 0.4
     }
    },
    {
@@ -1596,26 +1734,36 @@
     "values": {
      "accent": 0.7,
      "bd.level": 0.8,
+     "bd.tune": 0.5,
      "bd.tone": 0.65,
      "bd.decay": 0.15,
      "sd.level": 0.8,
+     "sd.tune": 0.5,
      "sd.tone": 0.6,
      "sd.snappy": 0.35,
      "lt.level": 0.8,
      "lt.tune": 0.5,
+     "lt.decay": 0.4,
      "mt.level": 0.8,
      "mt.tune": 0.5,
+     "mt.decay": 0.4,
      "ht.level": 0.8,
      "ht.tune": 0.5,
+     "ht.decay": 0.4,
      "rs.level": 0.8,
      "cp.level": 0.8,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cb.level": 0.8,
+     "cb.tune": 0.5,
+     "cb.decay": 0.4,
      "cy.level": 0.8,
      "cy.tone": 0.5,
      "cy.decay": 0.2,
      "oh.level": 0.7,
      "oh.decay": 0.2,
-     "ch.level": 0.7
+     "ch.level": 0.7,
+     "ch.decay": 0.4
     }
    }
   ],
@@ -1643,10 +1791,14 @@
      "ht.decay": 0.4,
      "rs.level": 0.8,
      "cp.level": 0.8,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cr.level": 0.8,
      "cr.tune": 0.5,
+     "cr.decay": 0.75,
      "rd.level": 0.8,
      "rd.tune": 0.5,
+     "rd.decay": 0.75,
      "oh.level": 0.8,
      "oh.decay": 0.4,
      "ch.level": 0.8,
@@ -1676,10 +1828,14 @@
      "ht.decay": 0.4,
      "rs.level": 0.8,
      "cp.level": 0.65,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cr.level": 0.55,
      "cr.tune": 0.5,
+     "cr.decay": 0.75,
      "rd.level": 0.4,
      "rd.tune": 0.5,
+     "rd.decay": 0.75,
      "oh.level": 0.55,
      "oh.decay": 0.45,
      "ch.level": 0.5,
@@ -1709,10 +1865,14 @@
      "ht.decay": 0.4,
      "rs.level": 0.8,
      "cp.level": 0.7,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cr.level": 0.5,
      "cr.tune": 0.5,
+     "cr.decay": 0.75,
      "rd.level": 0.32,
      "rd.tune": 0.5,
+     "rd.decay": 0.75,
      "oh.level": 0.5,
      "oh.decay": 0.4,
      "ch.level": 0.8,
@@ -1742,10 +1902,14 @@
      "ht.decay": 0.4,
      "rs.level": 0.8,
      "cp.level": 0.8,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cr.level": 0.6,
      "cr.tune": 0.5,
+     "cr.decay": 0.75,
      "rd.level": 0.45,
      "rd.tune": 0.5,
+     "rd.decay": 0.75,
      "oh.level": 0.6,
      "oh.decay": 0.35,
      "ch.level": 0.65,
@@ -1775,10 +1939,14 @@
      "ht.decay": 0.3,
      "rs.level": 0.8,
      "cp.level": 0.8,
+     "cp.tone": 0.5,
+     "cp.decay": 0.7,
      "cr.level": 0.8,
      "cr.tune": 0.5,
+     "cr.decay": 0.75,
      "rd.level": 0.8,
      "rd.tune": 0.5,
+     "rd.decay": 0.75,
      "oh.level": 0.8,
      "oh.decay": 0.35,
      "ch.level": 0.8,

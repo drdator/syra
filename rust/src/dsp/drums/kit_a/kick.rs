@@ -6,6 +6,8 @@
 //! one-pole low-pass, adds the beater click.
 //!
 //! Knobs:
+//!  - tune  (latched at trigger): the resonator's pitch, half an octave either way (37..74 Hz),
+//!            52 Hz at the centre. The drop at the onset moves with it.
 //!  - tone  (latched at trigger): click amount 0.12..0.6, click pulse length (time constant)
 //!            1.2 ms..0.12 ms and click low-pass 500 Hz..9 kHz: low = soft thud, high = sharp tick.
 //!  - decay (immediate): body T60 from 0.15 s to 2.4 s (exponential knob).
@@ -14,7 +16,7 @@
 
 use std::f64::consts::PI;
 
-use super::dsp::{one_pole_coef, t60_coef, tau_coef, Voice, VoiceBase, ENV_OFF};
+use super::dsp::{one_pole_coef, t60_coef, tau_coef, tune_ratio, Voice, VoiceBase, ENV_OFF};
 use crate::math;
 use crate::util::{exp_map, lerp};
 
@@ -24,6 +26,7 @@ const TWO_PI: f64 = 2.0 * PI;
 
 pub struct Kick {
     base: VoiceBase,
+    tune: f64,
     tone: f64,
     phase: f64,
     env: f64,
@@ -43,6 +46,7 @@ impl Kick {
     pub fn new(sr: f64) -> Self {
         Self {
             base: VoiceBase::new(sr),
+            tune: 0.5,
             tone: 0.5,
             phase: 0.0,
             env: 0.0,
@@ -93,7 +97,9 @@ impl Voice for Kick {
     }
 
     fn set_param(&mut self, name: &str, v: f64) {
-        if name == "tone" {
+        if name == "tune" {
+            self.tune = v;
+        } else if name == "tone" {
             self.tone = v;
         } else if name == "decay" {
             self.env_k = t60_coef(exp_map(v, 0.15, 2.4), self.base.sr);
@@ -102,6 +108,7 @@ impl Voice for Kick {
 
     fn start(&mut self) {
         self.phase = 0.0;
+        self.base_inc = KICK_HZ * tune_ratio(self.tune) / self.base.sr;
         self.env = 1.0;
         self.pe = 1.0;
         self.click = 1.0;

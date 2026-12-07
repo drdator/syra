@@ -27,17 +27,17 @@ pub const TRACK_IDS: [&str; 6] = ["bass1", "bass2", "drumA", "drumB", "pcf", "ch
 
 /// Per-voice knobs of kit A, in voice (trigger index) order. Every voice has `level`.
 pub const KIT_A_VOICE_PARAMS: [(&str, &[&str]); 11] = [
-    ("bd", &["level", "tone", "decay"]),
-    ("sd", &["level", "tone", "snappy"]),
-    ("lt", &["level", "tune"]),
-    ("mt", &["level", "tune"]),
-    ("ht", &["level", "tune"]),
+    ("bd", &["level", "tune", "tone", "decay"]),
+    ("sd", &["level", "tune", "tone", "snappy"]),
+    ("lt", &["level", "tune", "decay"]),
+    ("mt", &["level", "tune", "decay"]),
+    ("ht", &["level", "tune", "decay"]),
     ("rs", &["level"]),
-    ("cp", &["level"]),
-    ("cb", &["level"]),
+    ("cp", &["level", "tone", "decay"]),
+    ("cb", &["level", "tune", "decay"]),
     ("cy", &["level", "tone", "decay"]),
     ("oh", &["level", "decay"]),
-    ("ch", &["level"]),
+    ("ch", &["level", "decay"]),
 ];
 
 /// Per-voice knobs of kit B, in voice (trigger index) order.
@@ -48,9 +48,9 @@ pub const KIT_B_VOICE_PARAMS: [(&str, &[&str]); 11] = [
     ("mt", &["level", "tune", "decay"]),
     ("ht", &["level", "tune", "decay"]),
     ("rs", &["level"]),
-    ("cp", &["level"]),
-    ("cr", &["level", "tune"]),
-    ("rd", &["level", "tune"]),
+    ("cp", &["level", "tone", "decay"]),
+    ("cr", &["level", "tune", "decay"]),
+    ("rd", &["level", "tune", "decay"]),
     ("oh", &["level", "decay"]),
     ("ch", &["level", "decay"]),
 ];

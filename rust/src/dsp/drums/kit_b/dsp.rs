@@ -125,6 +125,11 @@ impl DampedSine {
         self.s = amp * math::sin(phase);
     }
 
+    /// A new decay time from here on; the sine goes on where it is.
+    pub fn set_t60(&mut self, t60: f64) {
+        self.r = t60_mul(t60, self.sample_rate);
+    }
+
     pub fn stop(&mut self) {
         self.c = 0.0;
         self.s = 0.0;

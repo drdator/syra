@@ -352,7 +352,7 @@ describe('kit A: edge cases', () => {
     for (const sr of rates) {
       const ms = sr / 1000;
       const t = new Timeline();
-      // Immediate: bd, cy, oh decay on a ringing hit.
+      // Immediate: bd, cy, oh decay on a ringing hit (and the clap's, at the end).
       t.param(0, 'bd', 'decay', 1).hit(5 * ms, V.bd).param(55 * ms, 'bd', 'decay', 0).param(85 * ms, 'bd', 'decay', 0.7);
       t.hit(300 * ms, V.cy).param(400 * ms, 'cy', 'decay', 0).param(450 * ms, 'cy', 'decay', 1);
       t.param(500 * ms, 'cy', 'decay', 0.2);
@@ -370,7 +370,22 @@ describe('kit A: edge cases', () => {
       // The kit accent is latched too.
       t.accent(2400 * ms, 1).hit(2401 * ms, V.rs, true).accent(2402 * ms, 0).hit(2460 * ms, V.rs, true);
       t.accent(2500 * ms, 0.3).hit(2501 * ms, V.cb, true).hit(2501 * ms, V.cp, true);
-      emit('edge', `edge_knobs_${srTag(sr)}`, sr, t.build(4000 * ms, randomSizes(scenarioRng(sr + 7))));
+      // The clap's decay is immediate too: shortest during the bursts, longest once the tail runs.
+      t.param(2520 * ms, 'cp', 'decay', 0).param(2560 * ms, 'cp', 'decay', 1);
+      // Its tone is latched like the other tones.
+      t.param(2800 * ms, 'cp', 'tone', 0).hit(2801 * ms, V.cp).param(2810 * ms, 'cp', 'tone', 1).hit(2900 * ms, V.cp, true);
+      // Immediate as well: the decay of the toms, the cowbell and the closed hat, on a ringing hit.
+      ['lt', 'mt', 'ht'].forEach((id, k) => {
+        const at = (4000 + k * 200) * ms;
+        t.hit(at, V.lt + k).param(at + 30 * ms, id, 'decay', 0).param(at + 60 * ms, id, 'decay', 1);
+      });
+      t.hit(4600 * ms, V.cb).param(4630 * ms, 'cb', 'decay', 1).param(4700 * ms, 'cb', 'decay', 0);
+      t.hit(4800 * ms, V.ch).param(4805 * ms, 'ch', 'decay', 1).param(4860 * ms, 'ch', 'decay', 0);
+      // Latched: the tune of the bass drum, the snare and the cowbell.
+      t.param(5100 * ms, 'bd', 'tune', 0).hit(5101 * ms, V.bd).param(5120 * ms, 'bd', 'tune', 1).hit(5300 * ms, V.bd, true);
+      t.param(5500 * ms, 'sd', 'tune', 1).hit(5501 * ms, V.sd).param(5510 * ms, 'sd', 'tune', 0).hit(5600 * ms, V.sd, true);
+      t.param(5800 * ms, 'cb', 'tune', 0).hit(5801 * ms, V.cb).param(5810 * ms, 'cb', 'tune', 1).hit(5900 * ms, V.cb, true);
+      emit('edge', `edge_knobs_${srTag(sr)}`, sr, t.build(8000 * ms, randomSizes(scenarioRng(sr + 7))));
     }
   });
 
@@ -399,7 +414,7 @@ describe('kit A: edge cases', () => {
       // Ignored: unknown voices and names, knobs of other voices, NaN, trigger indices past the kit.
       t.param(0, 'zz', 'level', 1).param(0, '', 'level', 0).param(0, 'BD', 'decay', 1).param(0, 'bd', 'nope', 1);
       t.param(0, 'bd', '', 0).param(0, 'bd', 'Level', 0).param(0, 'bd', 'snappy', 1).param(0, 'rs', 'tone', 0.3);
-      t.param(0, 'ch', 'decay', 0.9).param(0, 'bd', 'decay', Number.NaN).param(0, 'sd', 'level', Number.NaN);
+      t.param(0, 'ch', 'tone', 0.9).param(0, 'bd', 'decay', Number.NaN).param(0, 'sd', 'level', Number.NaN);
       t.accent(0, Number.NaN);
       t.hit(0, N_VOICES, true).hit(0, 1000, true).hit(0, 4294967295, false);
       for (let v = 0; v < N_VOICES; v++) t.hit((10 + v * 25) * ms, v, v % 2 === 0);

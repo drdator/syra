@@ -1,12 +1,16 @@
 //! lt / mt / ht: a damped sine resonator with a slight downward pitch sweep (starts 20 % sharp,
 //! 25 ms time constant) and a short burst of low-passed noise for the stick.
 //!
-//! tune (latched at trigger): +-1/4 octave around the register's center, so the three registers
-//! never overlap: lt 80..113 Hz, mt 118..166 Hz, ht 172..244 Hz.
+//! Knobs:
+//!  - tune (latched at trigger): +-1/4 octave around the register's center, so the three
+//!    registers never overlap: lt 80..113 Hz, mt 118..166 Hz, ht 172..244 Hz.
+//!  - decay (immediate): how long the resonator rings, from a third of the register's own time
+//!    to five times it (lt: -60 dB in 0.23 s to 3.6 s); the register's own time at 0.4, the knob's
+//!    default. The stick noise and the pitch sweep stay as they are.
 
 use std::f64::consts::PI;
 
-use super::dsp::{noise_scale, one_pole_coef, tau_coef, Voice, VoiceBase, ENV_OFF};
+use super::dsp::{decay_ratio, noise_scale, one_pole_coef, tau_coef, Voice, VoiceBase, ENV_OFF};
 use crate::math;
 use crate::util::{lerp, Rng};
 
@@ -38,6 +42,10 @@ pub fn tom_hz(spec: &TomSpec, tune: f64) -> f64 {
     spec.hz * math::pow(2.0, (tune - 0.5) * 0.5)
 }
 
+/// The decay knob's default: the register's own time constant there.
+const DECAY_DEFAULT: f64 = 0.4;
+/// Longest decay over shortest.
+const DECAY_SPAN: f64 = 16.0;
 const GAIN: f64 = 0.59;
 const TWO_PI: f64 = 2.0 * PI;
 
@@ -119,6 +127,8 @@ impl Voice for Tom {
     fn set_param(&mut self, name: &str, v: f64) {
         if name == "tune" {
             self.tune = v;
+        } else if name == "decay" {
+            self.env_k = tau_coef(self.spec.tau * decay_ratio(v, DECAY_DEFAULT, DECAY_SPAN), self.base.sr);
         }
     }
 
