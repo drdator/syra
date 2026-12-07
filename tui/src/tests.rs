@@ -6,13 +6,13 @@ use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use syra_engine::host::Host;
 
-use crate::app::{App, Overlay, Tab, TABS};
+use crate::app::{App, Item, Overlay, Tab, Tag, TABS};
 use crate::audio::Audio;
 use crate::data::{data, demo_json};
 use crate::input;
 use crate::model::{Pattern, Song, T_BASS1, T_DRUMA};
 use crate::ui::testing::screen;
-use crate::ui::View;
+use crate::ui::{Hit, View};
 
 struct Rig {
     app: App,
@@ -55,15 +55,18 @@ impl Rig {
         screen(&mut self.app, &mut self.view, w, h)
     }
 
-    fn click(&mut self, x: u16, y: u16) {
-        let m = MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: x,
-            row: y,
-            modifiers: KeyModifiers::NONE,
-        };
+    fn mouse(&mut self, kind: MouseEventKind, x: u16, y: u16) {
+        let m = MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE };
         input::mouse(&mut self.app, &self.view, m);
         self.app.tick();
+    }
+
+    fn click(&mut self, x: u16, y: u16) {
+        self.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    }
+
+    fn drag(&mut self, x: u16, y: u16) {
+        self.mouse(MouseEventKind::Drag(MouseButton::Left), x, y);
     }
 
     /// Where a piece of text is on the screen.
@@ -409,7 +412,7 @@ fn a_song_is_saved_and_opened_again() {
     assert_eq!(rig.app.song, saved);
 
     // And as sound: a bar of it, as a WAV file.
-    rig.app.edit(crate::app::Tag::Once, |s| s.set_length(1));
+    rig.app.edit(Tag::Once, |s| s.set_length(1));
     rig.keys("p");
     let wav = dir.join("song.wav");
     rig.app.export(&wav.display().to_string());
@@ -482,6 +485,137 @@ fn clicks_land_on_what_is_drawn() {
     let wheel = MouseEvent { kind: MouseEventKind::ScrollUp, column: x + 12, row: y, modifiers: KeyModifiers::NONE };
     input::mouse(&mut rig.app, &rig.view, wheel);
     assert_eq!(rig.app.song.params[data().param("bass1.accent")], 0.86);
+}
+
+#[test]
+fn a_drag_turns_the_bar_that_was_pressed_and_no_other() {
+    let mut rig = Rig::new("voltage");
+    let d = data();
+    let (reso, env) = (d.param("bass1.reso"), d.param("bass1.envmod"));
+    let before = rig.app.song.params.clone();
+    // The bar of Reso, with Env Mod on the line under it.
+    let (x, y) = rig.find(80, 24, "Reso");
+    assert_eq!(rig.find(80, 24, "Env Mod").1, y + 1);
+    let (bar, last) = (x + 9, x + 9 + 16);
+    rig.click(bar + 4, y);
+    assert_eq!(rig.app.song.params[reso], 0.25);
+    // Down over the other controls, and back up over the ones above: still Reso.
+    for (dx, dy, v) in [(8, 1, 0.5), (12, 3, 0.75), (8, -2, 0.5)] {
+        rig.drag(bar + dx, (y as i32 + dy) as u16);
+        assert_eq!(rig.app.song.params[reso], v);
+    }
+    // Past the ends of the bar it stays at the end, and off the pane altogether.
+    rig.drag(last + 9, y + 2);
+    assert_eq!(rig.app.song.params[reso], 1.0);
+    rig.drag(0, y + 5);
+    assert_eq!(rig.app.song.params[reso], 0.0);
+    rig.drag(60, y);
+    assert_eq!(rig.app.song.params[reso], 1.0);
+    let mut after = rig.app.song.params.clone();
+    after[reso] = before[reso];
+    assert_eq!(after, before, "only Reso was turned");
+    let line = rig.app.items(Tab::Bass1, 0).iter().position(|i| *i == Item::Param(reso));
+    assert_eq!(Some(rig.app.sel[0][0]), line, "and its line is the chosen one");
+    // Let go, and a drag turns nothing.
+    rig.mouse(MouseEventKind::Up(MouseButton::Left), 60, y);
+    rig.drag(bar + 4, y);
+    rig.drag(bar + 4, y + 1);
+    assert_eq!(rig.app.song.params[reso], 1.0);
+    assert_eq!(rig.app.song.params[env], before[env]);
+    // A press beside a bar chooses the line; dragging from there into the bars turns nothing.
+    rig.click(x, y + 1);
+    rig.drag(bar + 4, y + 1);
+    rig.drag(bar + 4, y);
+    assert_eq!((rig.app.song.params[reso], rig.app.song.params[env]), (1.0, before[env]));
+    // A drag that starts on a tab, or anywhere that is not a bar, turns nothing either.
+    let (tx, ty) = rig.find(80, 24, "1 Bass 1");
+    rig.click(tx, ty);
+    rig.drag(bar + 4, y);
+    assert_eq!(rig.app.song.params[reso], 1.0);
+
+    // The mixer's bars are held the same way.
+    rig.keys("8");
+    let before = rig.app.song.params.clone();
+    rig.screen(80, 24);
+    let level = rig.view.hits.iter().find_map(|(r, h)| match h {
+        Hit::Mix { row: 0, col: 0, bar: Some(bar) } => Some((*r, *bar)),
+        _ => None,
+    });
+    let (r, (bx, bw)) = level.unwrap();
+    rig.click(bx, r.y);
+    assert_eq!(rig.app.song.params[d.param("bass1.level")], 0.0);
+    // Over the level of Bass 2, then over the pans further down.
+    rig.drag(bx + bw - 1, r.y + 3);
+    rig.drag(bx + bw + 4, r.y + 9);
+    let mut after = rig.app.song.params.clone();
+    assert_eq!(after[d.param("bass1.level")], 1.0);
+    after[d.param("bass1.level")] = before[d.param("bass1.level")];
+    assert_eq!(after, before, "only the level of Bass 1 was turned");
+}
+
+#[test]
+fn the_top_bar_turns_the_tempo_and_the_shuffle() {
+    let mut rig = Rig::new("voltage");
+    let up = MouseEventKind::ScrollUp;
+    let down = MouseEventKind::ScrollDown;
+    // The shuffle is there at 0, to be turned.
+    let (sx, y) = rig.find(80, 24, "shuffle 0%");
+    let (tx, _) = rig.find(80, 24, "140 bpm");
+    assert_eq!(y, 0);
+    rig.mouse(up, sx + 3, y);
+    rig.mouse(up, sx + 3, y);
+    assert_eq!(rig.app.song.shuffle, 0.02);
+    rig.mouse(down, sx, y);
+    rig.mouse(down, sx, y);
+    rig.mouse(down, sx, y);
+    assert_eq!(rig.app.song.shuffle, 0.0);
+    rig.mouse(up, tx, y);
+    rig.mouse(up, tx + 6, y);
+    assert_eq!(rig.app.song.tempo, 142.0);
+    rig.mouse(down, tx + 1, y);
+    assert_eq!(rig.app.song.tempo, 141.0);
+    assert!(rig.screen(80, 24)[0].contains("141 bpm  shuffle 0%"));
+    // Between the two, and on the position, the wheel turns nothing.
+    rig.mouse(up, tx - 2, y);
+    rig.mouse(up, tx + 8, y);
+    assert_eq!((rig.app.song.tempo, rig.app.song.shuffle), (141.0, 0.0));
+    // A click on the tempo asks for one, like t.
+    rig.click(tx + 4, y);
+    assert!(matches!(rig.app.overlay, Some(Overlay::Prompt { .. })));
+    for _ in 0..3 {
+        rig.key(KeyCode::Backspace);
+    }
+    rig.keys("128");
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.song.tempo, 128.0);
+    // A song with a tempo track, playing: the bar shows the tempo at the playhead, and the
+    // wheel leaves the tempo the song starts at alone.
+    rig.app.edit(Tag::Once, |s| s.tempo_map = vec![(0.0, 128.0), (64.0, 150.0)]);
+    rig.keys("p ");
+    rig.play(0.2);
+    assert!(rig.app.transport.playing && rig.app.transport.song_mode);
+    let (tx, _) = rig.find(80, 24, " bpm");
+    rig.mouse(up, tx + 1, 0);
+    assert_eq!(rig.app.song.tempo, 128.0);
+    assert!(!rig.app.status.as_ref().unwrap().1);
+    rig.keys(" ");
+    rig.play(0.1);
+    let (tx, _) = rig.find(80, 24, "128 bpm");
+    rig.mouse(up, tx, 0);
+    assert_eq!(rig.app.song.tempo, 129.0);
+}
+
+#[test]
+fn a_long_name_is_cut_and_keeps_its_star() {
+    let mut rig = Rig::new("voltage");
+    assert!(rig.screen(100, 24)[0].ends_with("Voltage (demo) "));
+    let line = rig.screen(80, 24)[0].clone();
+    assert!(line.ends_with("  Voltag… "), "{line:?}");
+    rig.keys("=");
+    assert!(rig.app.dirty);
+    let line = rig.screen(80, 24)[0].clone();
+    assert!(line.ends_with("  Volt… * "), "{line:?}");
+    assert!(rig.screen(100, 24)[0].ends_with("Voltage (demo) * "));
 }
 
 #[test]

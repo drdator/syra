@@ -4,7 +4,7 @@ The groovebox as a terminal program: the same engine, the same sounds and the sa
 the web app, played from the keyboard (and the mouse, where the terminal passes it on).
 
 ```
- SYRA   ■ Stop    Pattern  Song   Bar 2   Step 09  140 bpm              Voltage (demo)
+ SYRA   ■ Stop    Pattern  Song   Bar 2   Step 09  140 bpm  shuffle 0%  Voltag…
 1 Bass 1 2 Bass 2 3 Drum A 4 Drum B 5 Chords 6 Filter 7 Effects 8 Mixer 9 Song
 ┌─ Bass 1 ─────────────────────────────┐┌─ Pattern A1 ─────────────────────────┐
 │ Preset   ‹ Scream ›                  ││A B C D  1 2 3 4 5 6 7 8      16 steps│
@@ -56,6 +56,11 @@ panes, the controls and the pattern. **?** lists every key, **f** is the File me
 | The mixer | arrows move, `-` `=` turn, `m` `s` `d` mute, solo, distortion |
 | The song | `-` `=` the pattern in a bar, Enter puts the chosen one, `x` silence, `[` `]` length, `l` `(` `)` the loop, `b` where Play starts, `e` edit the pattern |
 | Everywhere | `p` pattern or song mode, `t` tempo, `z` `Z` undo and redo, Ctrl+S save |
+
+Tempo and Shuffle are controls of the Song tab. With the mouse: click a tab, a step or a
+control's bar, and drag along the bar (the drag stays with the bar that was pressed); the wheel
+turns the control under it. In the top bar the wheel turns the tempo and the shuffle, and a click
+on the tempo asks for one, like `t`.
 
 While the music plays, Mute, Solo and Dist wait for the end of the bar, a pattern chosen starts
 when the one playing ends, and `b` in the song goes to the bar at the next bar line. The capital

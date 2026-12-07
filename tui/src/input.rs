@@ -4,8 +4,10 @@ use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
-use crate::app::{grid_rows, menu_items, App, Item, Overlay, Pending, PromptKind, Row, Tab, MIX_COLS, SONG_ROWS, TABS};
-use crate::data::{data, Kind, DEVICES};
+use crate::app::{
+    grid_rows, menu_items, App, Item, Overlay, Pending, PromptKind, Row, Tab, Tag, MIX_COLS, SONG_ROWS, TABS,
+};
+use crate::data::{data, DEVICES};
 use crate::model::{Pattern, SLOTS, STEPS};
 use crate::ui::{Hit, View, HELP};
 
@@ -290,9 +292,25 @@ fn bar_value(x: u16, bar: Option<(u16, u16)>) -> Option<f64> {
     Some((((x - bx) as f64 / (bw - 1) as f64) * 100.0).round() / 100.0)
 }
 
+/// Set what a value bar shows: a knob, or the shuffle.
+fn set_bar(app: &mut App, item: Item, v: f64) {
+    match item {
+        Item::Param(p) => app.set_param(p, v),
+        Item::Shuffle => {
+            app.edit(Tag::Shuffle, |s| s.shuffle = v);
+        }
+        _ => {}
+    }
+}
+
 pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
     if app.export.is_some() {
         return;
+    }
+    let press = m.kind == MouseEventKind::Down(MouseButton::Left);
+    let drag = m.kind == MouseEventKind::Drag(MouseButton::Left);
+    if !drag || app.overlay.is_some() {
+        app.grab = None;
     }
     let hit = view.hit(m.column, m.row);
     let wheel = match m.kind {
@@ -314,9 +332,18 @@ pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
         }
         return;
     }
+    if drag {
+        // A drag turns the bar that was pressed and nothing else: the pointer can leave its
+        // line, and past either end of the bar the value stays at that end.
+        if let Some((item, (bx, bw))) = app.grab {
+            let x = m.column.clamp(bx, bx + bw.saturating_sub(1));
+            if let Some(v) = bar_value(x, Some((bx, bw))) {
+                set_bar(app, item, v);
+            }
+        }
+        return;
+    }
     let ti = app.tab.index();
-    let press = m.kind == MouseEventKind::Down(MouseButton::Left);
-    let drag = m.kind == MouseEventKind::Drag(MouseButton::Left);
     let Some(hit) = hit else { return };
     if press {
         app.status = None;
@@ -325,10 +352,21 @@ pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
         Hit::Tab(i) if press => app.tab = TABS[i],
         Hit::Play if press => app.toggle_play(),
         Hit::Mode(song) if press => app.set_song_mode(song),
+        Hit::Tempo if press => app.press_item(Item::Tempo),
+        Hit::Tempo if wheel != 0 => {
+            // With a tempo track the bar shows the tempo at the playhead while the song plays,
+            // and the wheel would turn the tempo the song starts at: a number not on the screen.
+            if app.transport.playing && app.transport.song_mode && !app.song.tempo_map.is_empty() {
+                app.say("The tempo track sets the tempo while the song plays");
+            } else {
+                app.adjust_item(Item::Tempo, wheel, false);
+            }
+        }
+        Hit::Shuffle if wheel != 0 => app.adjust_item(Item::Shuffle, wheel, false),
         Hit::Item { pane, index, bar } => {
             let items = app.items(app.tab, pane);
             let Some(item) = items.get(index).copied() else { return };
-            if !(press || drag || wheel != 0) {
+            if !(press || wheel != 0) {
                 return;
             }
             app.pane[ti] = pane;
@@ -336,14 +374,15 @@ pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
             if wheel != 0 {
                 return app.adjust_item(item, wheel, false);
             }
-            let knob = matches!(item, Item::Param(p) if data().params[p].kind == Kind::Knob);
-            match (item, bar_value(m.column, bar)) {
-                (Item::Param(p), Some(v)) if knob => app.set_param(p, v),
-                (Item::Shuffle, Some(v)) => {
-                    app.edit(crate::app::Tag::Shuffle, |s| s.shuffle = v);
+            // A line with a bar is a knob or the shuffle: a press on the bar sets it and takes
+            // hold of it. The other lines are pressed like Enter.
+            match bar_value(m.column, bar) {
+                Some(v) => {
+                    app.grab = bar.map(|b| (item, b));
+                    set_bar(app, item, v);
                 }
-                _ if press && !knob => app.press_item(item),
-                _ => {}
+                None if bar.is_none() => app.press_item(item),
+                None => {}
             }
         }
         Hit::Cell { row, col } if press => {
@@ -365,17 +404,19 @@ pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
         }
         Hit::Mix { row, col, bar } => {
             let p = mix_param(row, col);
-            if wheel != 0 {
-                app.cur[ti] = (row, col);
-                return app.adjust_param(p, wheel, false);
-            }
-            if !(press || drag) {
+            if !(press || wheel != 0) {
                 return;
             }
             app.cur[ti] = (row, col);
+            if wheel != 0 {
+                return app.adjust_param(p, wheel, false);
+            }
             match bar_value(m.column, bar) {
-                Some(v) => app.set_param(p, v),
-                None if press && bar.is_none() => app.toggle(p, false),
+                Some(v) => {
+                    app.grab = bar.map(|b| (Item::Param(p), b));
+                    app.set_param(p, v);
+                }
+                None if bar.is_none() => app.toggle(p, false),
                 None => {}
             }
         }

@@ -19,6 +19,9 @@ pub enum Hit {
     Tab(usize),
     Play,
     Mode(bool),
+    /// The tempo and the shuffle in the top bar.
+    Tempo,
+    Shuffle,
     /// A line of a list of controls; `bar` is where its value bar is (x, width), if it has one.
     Item {
         pane: usize,
@@ -343,15 +346,31 @@ fn top_bar(cv: &mut Cv, app: &App, view: &mut View, area: Rect) {
     x = cv.text(x, y, end, " Step ", dim);
     x = cv.text(x, y, end, &format!("{step:02}"), lcd);
     let bpm = if t.playing && t.song_mode { t.bpm } else { app.song.tempo };
-    x = cv.text(x + 2, y, end, &format!("{}", (bpm * 10.0).round() / 10.0), lcd);
+    // The tempo and the shuffle are turned here with the wheel, so the shuffle shows at 0 too,
+    // where there is room for all of it.
+    let x0 = x + 2;
+    x = cv.text(x0, y, end, &format!("{}", (bpm * 10.0).round() / 10.0), lcd);
     x = cv.text(x, y, end, " bpm", dim);
-    if app.song.shuffle > 0.0 {
-        x = cv.text(x + 2, y, end, &format!("shuffle {}%", (app.song.shuffle * 100.0).round()), dim);
+    view.hits.push((Rect::new(x0, y, x.saturating_sub(x0), 1), Hit::Tempo));
+    let shuffle = format!("shuffle {}%", (app.song.shuffle * 100.0).round());
+    let x0 = x + 2;
+    if x0 + shuffle.chars().count() as u16 <= end {
+        x = cv.text(x0, y, end, &shuffle, dim);
+        view.hits.push((Rect::new(x0, y, x - x0, 1), Hit::Shuffle));
     }
-    // The song's name at the right, with a star while it has changes that are not saved.
-    let name = format!("{}{}", app.song.name, if app.dirty { " *" } else { "" });
+    // The song's name at the right, with a star while it has changes that are not saved. A name
+    // too long for the room is cut; the star stays.
+    let star = if app.dirty { " *" } else { "" };
     let room = (end.saturating_sub(x + 3)) as usize;
-    let shown: String = name.chars().take(room).collect();
+    let whole = app.song.name.chars().count() + star.len();
+    let shown = if whole <= room {
+        format!("{}{star}", app.song.name)
+    } else if room > star.len() + 1 {
+        let cut: String = app.song.name.chars().take(room - star.len() - 1).collect();
+        format!("{}…{star}", cut.trim_end())
+    } else {
+        star.trim_start().chars().take(room).collect()
+    };
     let w = shown.chars().count() as u16;
     if w > 0 {
         cv.text(end - w - 1, y, end, &shown, cv.fg(INK2));
@@ -933,7 +952,8 @@ pub const HELP: &[&str] = &[
     "                   pattern filter, effects, mixer, song",
     "  Tab              the other pane (controls, grid)",
     "  p                pattern mode / song mode",
-    "  t                type a tempo",
+    "  t                type a tempo (Tempo and Shuffle are controls of the Song",
+    "                   tab, 9, and are turned there)",
     "  z   Z            undo, redo",
     "  f                the File menu: new, open, save, export a WAV, demo songs",
     "  Ctrl+S  Ctrl+O   save, open",
@@ -978,8 +998,9 @@ pub const HELP: &[&str] = &[
     "  b                Play starts here; while playing: go here at the bar",
     "                   line (B: at once)",
     "",
-    "The mouse works too: click a tab, a step, a control's bar; the wheel turns",
-    "the control under it.",
+    "The mouse works too: click a tab, a step, a control's bar, and drag along",
+    "the bar; the wheel turns the control under it. In the top bar the wheel",
+    "turns the tempo and the shuffle, and a click on the tempo is t.",
     "",
     "Songs are the web app's files (.syra.json): they open in both.",
 ];
