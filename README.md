@@ -9,8 +9,10 @@ one opens in the others and sounds the same there.
 
 **Play it in a browser: [dator.dev/syra](https://dator.dev/syra/)**
 
-**Hear it: [Blue Hour](https://dator.dev/syra/audio/blue-hour.mp3)**, one of the demo songs (MP3,
-1 min 13 s)
+**Hear it:** two of the demo songs, as MP3s
+
+- [Blue Hour](https://dator.dev/syra/audio/blue-hour.mp3) (1 min 13 s)
+- [En God Technoupplevelse](https://dator.dev/syra/audio/en-god-technoupplevelse.mp3) (1 min 29 s)
 
 ![SYRA in a browser: the arrangement and the two bass synths of the demo song Voltage, playing](docs/screenshots/web.png)
 
