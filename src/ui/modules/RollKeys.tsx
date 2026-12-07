@@ -27,6 +27,7 @@ export function RollKeys(props: { track: string; onPlay: (note: number) => void 
         <button
           type="button"
           tabIndex={-1}
+          aria-hidden="true"
           class="roll-key"
           classList={{ black: BLACK.has(n % 12), c: n % 12 === 0 }}
           data-track={props.track}

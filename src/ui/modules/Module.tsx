@@ -11,7 +11,8 @@ import { page } from '../page';
  * The frame every pattern-playing module shares, always in the same order so the eye learns it
  * once: identity and pattern choice, with an instrument's presets in the corner, then the
  * controls, then the editing window (tools + grid). (On a phone the name and the presets are
- * over the controls, and the pattern choice is the first line of the editing window.)
+ * over the controls, and the pattern choice is the first line of the editing window.) `tools`
+ * are a module's own, among the tools of the pattern: how its steps are played.
  */
 export function ModuleFrame(props: {
   track: TrackId;
@@ -19,6 +20,7 @@ export function ModuleFrame(props: {
   title: string;
   label?: string;
   controls: JSX.Element;
+  tools?: JSX.Element;
   children: JSX.Element;
 }) {
   let win: HTMLDivElement | undefined;
@@ -44,7 +46,7 @@ export function ModuleFrame(props: {
       {/* The thin scrollbar lies over the box's bottom padding, so it sits outside the scroll box. */}
       <div class="mod-window-wrap">
         <div ref={win} class="mod-window">
-          <PatternTools track={props.track} />
+          <PatternTools track={props.track} extra={props.tools} />
           {props.children}
         </div>
         <HScrollbar target={() => win} />

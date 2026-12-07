@@ -30,7 +30,7 @@
 use serde_json::{json, Value};
 
 use super::channel_filter::ChannelFilter;
-use super::chords::{chord_notes, CHORD_COUNT};
+use super::chords::{arp_step, chord_notes, ARP_OFF, ARP_RATE_DEFAULT, ARP_RATE_SIXTHS, CHORD_COUNT, STEP_SIXTHS};
 use super::ducker::{duck_depth_for, Ducker};
 use super::ids::{DEVICE_IDS, MAX_STEPS, MAX_TEMPO, MIN_TEMPO, PATTERN_COUNT, TRACK_IDS};
 use super::insert_slot::InsertSlot;
@@ -386,6 +386,16 @@ pub struct SynthCore {
     audition_off_at: [f64; GATED],
     /// The notes of the chord being struck.
     chord_buf: [f64; MAX_CHORD_NOTES],
+    /// The arpeggiator of the chord track (chord.arp: an index into CHORD_ARPS, 0 = off).
+    chord_arp: usize,
+    /// The time from one of its notes to the next, in sixths of a step (chord.arpRate).
+    arp_every: usize,
+    /// A note it is still to strike inside the step that fired last: how far into the step, in
+    /// sixths (0: none), and the note, with the accent and the tie of the step.
+    arp_due: u8,
+    arp_due_note: f64,
+    arp_due_accent: bool,
+    arp_due_tie: bool,
 
     // --- automation ------------------------------------------------------------------------
     auto_cursor: usize,
@@ -511,6 +521,12 @@ impl SynthCore {
             prev_slide: [false; GATED],
             audition_off_at: [f64::INFINITY; GATED],
             chord_buf: [0.0; MAX_CHORD_NOTES],
+            chord_arp: ARP_OFF,
+            arp_every: ARP_RATE_SIXTHS[ARP_RATE_DEFAULT],
+            arp_due: 0,
+            arp_due_note: 0.0,
+            arp_due_accent: false,
+            arp_due_tie: false,
             auto_cursor: 0,
             chase_val: vec![0.0; n],
             chase_set: vec![false; n],
@@ -1044,6 +1060,11 @@ impl SynthCore {
             {
                 any = true;
             }
+            if self.playing && self.arp_due != 0 && self.arp_due_frame() <= now {
+                self.arp_due = 0;
+                self.arp_strike(self.arp_due_note, self.arp_due_accent, self.arp_due_tie);
+                any = true;
+            }
             if self.playing && self.clock.next_fire_frame(now) <= now {
                 self.fire_step();
                 any = true;
@@ -1083,6 +1104,12 @@ impl SynthCore {
         }
         if self.playing && self.mode == MODE_SONG {
             let f = self.intra_step_automation_frame();
+            if f < next {
+                next = f;
+            }
+        }
+        if self.playing && self.arp_due != 0 {
+            let f = self.arp_due_frame();
             if f < next {
                 next = f;
             }
@@ -1340,19 +1367,49 @@ impl SynthCore {
         }
         // Chord synth: the bass rules, with a chord for the note and tie for slide.
         {
-            if self.gate_off_at[G_CHORD] != f64::INFINITY {
+            let arp = self.chord_arp != ARP_OFF;
+            // A note of the arpeggiator the step before did not get to (a sudden tempo jump) is not played late.
+            self.arp_due = 0;
+            if !arp && self.gate_off_at[G_CHORD] != f64::INFINITY {
                 self.gate_off_at[G_CHORD] = f64::INFINITY;
                 self.gate_open[G_CHORD] = false;
                 self.chord.note_off();
             }
             let p = self.active[T_CHORD];
             let mut flags = 0u8;
+            let mut i = 0usize;
             let mut idx = 0usize;
             if p >= 0 {
-                idx = p as usize * MAX_STEPS + self.pattern_step(T_CHORD, p as usize, s, pos_in_bar);
+                i = self.pattern_step(T_CHORD, p as usize, s, pos_in_bar);
+                idx = p as usize * MAX_STEPS + i;
                 flags = self.song.chord_flags[idx];
             }
-            if flags & CHORD_GATE != 0 {
+            let accent = (flags & CHORD_ACCENT) != 0;
+            if flags & CHORD_GATE != 0 && arp {
+                // The arpeggiator: the step strikes notes of its chord one at a time, as often as
+                // the rate says: on the step, inside it, or not at all (a slow rate; what sounds
+                // goes on). Accent and tie go on as they do for a chord: a tied note is held until
+                // the next one, which takes over from it, or until a rest.
+                let count = chord_notes(
+                    self.song.chord_root[idx] as f64,
+                    self.song.chord_type[idx] as usize,
+                    &mut self.chord_buf,
+                );
+                let row = self.song.chord_run(p as usize, i);
+                let notes = arp_step(self.chord_arp, self.arp_every, count, row, i, s);
+                let tie = (flags & CHORD_TIE) != 0;
+                for k in 0..notes.count {
+                    let note = self.chord_buf[notes.note[k] as usize];
+                    if notes.at[k] == 0 {
+                        self.arp_strike(note, accent, tie);
+                    } else {
+                        self.arp_due = notes.at[k];
+                        self.arp_due_note = note;
+                        self.arp_due_accent = accent;
+                        self.arp_due_tie = tie;
+                    }
+                }
+            } else if flags & CHORD_GATE != 0 {
                 let tie = self.prev_slide[G_CHORD];
                 self.audition_off_at[G_CHORD] = f64::INFINITY;
                 let count = chord_notes(
@@ -1360,7 +1417,7 @@ impl SynthCore {
                     self.song.chord_type[idx] as usize,
                     &mut self.chord_buf,
                 );
-                self.chord.note_on(&self.chord_buf, count, (flags & CHORD_ACCENT) != 0, tie);
+                self.chord.note_on(&self.chord_buf, count, accent, tie);
                 self.gate_open[G_CHORD] = true;
                 if flags & CHORD_TIE != 0 {
                     self.prev_slide[G_CHORD] = true;
@@ -1369,7 +1426,8 @@ impl SynthCore {
                     self.gate_off_at[G_CHORD] = now + half_step;
                 }
             } else {
-                if self.gate_open[G_CHORD] {
+                // A rest. A note of the arpeggiator with a length of its own rings it out.
+                if self.gate_open[G_CHORD] && self.gate_off_at[G_CHORD] == f64::INFINITY {
                     self.gate_open[G_CHORD] = false;
                     self.chord.note_off();
                 }
@@ -1419,6 +1477,41 @@ impl SynthCore {
         ((if pos_in_bar < 0 { s } else { pos_in_bar }) % len) as usize
     }
 
+    /// The arpeggiator strikes a note. It is as long as half the time to the next one, or, tied,
+    /// held until the next one (which takes over from it) or a rest.
+    fn arp_strike(&mut self, note: f64, accent: bool, tie: bool) {
+        if self.gate_off_at[G_CHORD] != f64::INFINITY {
+            // The note before it has not run out (shuffle, a sudden tempo jump): it ends here.
+            self.gate_off_at[G_CHORD] = f64::INFINITY;
+            self.gate_open[G_CHORD] = false;
+            self.chord.note_off();
+        }
+        let tied = self.prev_slide[G_CHORD];
+        self.audition_off_at[G_CHORD] = f64::INFINITY;
+        // Not through chord_buf: the step may have another note of the chord in it to strike.
+        self.chord.note_on(&[note], 1, accent, tied);
+        self.gate_open[G_CHORD] = true;
+        self.prev_slide[G_CHORD] = tie;
+        if !tie {
+            // At a note a step this is the half step of a chord.
+            let half = self.clock.step_samples * (self.arp_every as f64 / (2 * STEP_SIXTHS) as f64);
+            self.gate_off_at[G_CHORD] = self.now + math::max_js(1.0, math::round_js(half));
+        }
+    }
+
+    /// Frame of the note the arpeggiator is to strike inside the step that fired last: that far
+    /// from the time of the step to the time of the next one (shuffle makes steps long and short).
+    fn arp_due_frame(&self) -> f64 {
+        let from = self.clock.fire_time(self.last_clock_step);
+        let to = self.clock.fire_time(self.last_clock_step + 1);
+        let f = ceil_frame(from + (to - from) * (self.arp_due as f64 / STEP_SIXTHS as f64));
+        if f < self.now {
+            self.now
+        } else {
+            f
+        }
+    }
+
     fn kit_trigger(&mut self, k: usize, voice: usize, accent: bool) {
         if k == 0 {
             self.kit_a.trigger(voice, accent);
@@ -1463,6 +1556,7 @@ impl SynthCore {
             self.gate_off_at[g] = f64::INFINITY;
             self.prev_slide[g] = false;
         }
+        self.arp_due = 0;
     }
 
     /// Gate off on a gated instrument: a bass, or the chord synth.
@@ -1832,6 +1926,15 @@ impl SynthCore {
         match self.routes.kind[i] {
             R_BASS => self.basses[d].set_param(&self.routes.name[i], v),
             R_CHORD => self.chord.set_param(&self.routes.name[i], v),
+            R_CHORD_ARP => {
+                self.chord_arp = v as usize;
+                if self.chord_arp == ARP_OFF {
+                    self.arp_due = 0;
+                }
+            }
+            R_CHORD_ARP_RATE => {
+                self.arp_every = ARP_RATE_SIXTHS.get(v as usize).copied().unwrap_or(ARP_RATE_SIXTHS[ARP_RATE_DEFAULT]);
+            }
             R_KIT_ACCENT => {
                 if d == 0 {
                     self.kit_a.set_accent(v);

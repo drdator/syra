@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHORD_ARPS,
+  CHORD_ARP_RATES,
+  CHORD_ARP_RATE_DEFAULT,
   CHORD_COUNT,
   CHORD_MODES,
   CHORD_MODE_ANALOG,
@@ -13,11 +16,12 @@ import {
   chordNotes,
   chordRoot,
 } from './chords';
-import { createDemoSong } from './demo';
+import { createDemoSong, DEMO_SONGS } from './demo';
 import { createEmptySong, emptyChordPattern, emptyChordStep } from './factory';
 import { CHORD_BASE_NOTE, DEVICE_IDS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { clearPattern, clonePattern, isPatternEmpty, randomChordPattern, randomizePattern, shiftPattern, transposeChord } from './ops';
 import { COMP_TARGETS, PARAMS, PCF_TARGETS, clampParam, defaultParams, paramIndex } from './params';
+import { PRESETS } from './presets';
 import { SongFormatError, normalizeSong, songFromJson, songProblems, songToJson } from './serialize';
 import { decodeShare, encodeShare } from './share';
 import { seeded } from './testing';
@@ -43,7 +47,7 @@ function numbered(n: number, length = MAX_STEPS): ChordPattern {
 
 describe('chord types', () => {
   it('songs store a chord by its position in the list, so the list only grows at its end', () => {
-    expect(CHORD_TYPES.slice(0, 12).map((c) => c.id)).toEqual(['maj', 'min', 'maj7', 'min7', 'dom7', 'sus2', 'sus4', 'min9', 'maj9', 'dim', 'fifth', 'note']);
+    expect(CHORD_TYPES.slice(0, 13).map((c) => c.id)).toEqual(['maj', 'min', 'maj7', 'min7', 'dom7', 'sus2', 'sus4', 'min9', 'maj9', 'dim', 'fifth', 'note', 'octave']);
     expect(CHORD_TYPES[DEFAULT_CHORD].id).toBe('min7');
     expect(CHORD_COUNT).toBe(CHORD_TYPES.length);
     // The same goes for the ratios (the `chord.ratio` param stores the position).
@@ -81,6 +85,9 @@ describe('chord types', () => {
     expect(of('maj9')).toEqual([0, 4, 11, 14]);
     expect(of('fifth')).toEqual([0, 7, 12]);
     expect(of('note')).toEqual([0]);
+    // Two notes for the arpeggiator to leap between.
+    expect(of('octave')).toEqual([0, 12]);
+    expect(CHORD_TYPES.find((c) => c.id === 'octave')).toMatchObject({ name: 'Octave', short: '8' });
   });
 
   it('chordRoot: note and octave above C3', () => {
@@ -155,6 +162,59 @@ describe('the modes of the chord synth', () => {
   });
 });
 
+describe('the arpeggiator', () => {
+  it('Off comes first: it is what a song from before there was an arpeggiator was made with', async () => {
+    // Saved by position, so the list only grows at its end.
+    expect(CHORD_ARPS).toEqual(['Off', 'Up', 'Down', 'Up-Down', 'Random']);
+    const spec = PARAMS[paramIndex('chord.arp')];
+    expect(spec).toMatchObject({ kind: 'select', def: 0, label: 'Arp' });
+    expect(spec.options).toEqual(CHORD_ARPS);
+    expect(defaultParams()['chord.arp']).toBe(0);
+    expect(clampParam('chord.arp', 9)).toBe(4);
+    expect(clampParam('chord.arp', 2.6)).toBe(3);
+    expect(clampParam('chord.arp', NaN)).toBe(0);
+    // A song saved without it plays its chords whole; one saved with it keeps it, in a file and in a link.
+    const old = JSON.parse(songToJson(createDemoSong()));
+    delete old.params['chord.arp'];
+    expect(normalizeSong(old).params['chord.arp']).toBe(0);
+    expect(normalizeSong(old)).toEqual(createDemoSong());
+    const song = createEmptySong();
+    song.params['chord.arp'] = 3;
+    expect(songProblems(song)).toEqual([]);
+    expect(songFromJson(songToJson(song)).params['chord.arp']).toBe(3);
+    expect((await decodeShare(await encodeShare(song))).params['chord.arp']).toBe(3);
+  });
+
+  it('plays a note a step until another rate is chosen: what a song from before there were rates was made with', async () => {
+    // Saved by position, so the list only grows at its end. As note values, slowest first.
+    expect(CHORD_ARP_RATES).toEqual(['1/4', '3/16', '1/8', '1/12', '1/16', '1/24', '1/32']);
+    expect(CHORD_ARP_RATES[CHORD_ARP_RATE_DEFAULT]).toBe('1/16');
+    const spec = PARAMS[paramIndex('chord.arpRate')];
+    expect(spec).toMatchObject({ kind: 'select', def: 4, label: 'Arp Rate' });
+    expect(spec.options).toEqual(CHORD_ARP_RATES);
+    // Right after the arpeggiator itself.
+    expect(paramIndex('chord.arpRate')).toBe(paramIndex('chord.arp') + 1);
+    expect(defaultParams()['chord.arpRate']).toBe(4);
+    expect(clampParam('chord.arpRate', 9)).toBe(6);
+    expect(clampParam('chord.arpRate', -1)).toBe(0);
+    expect(clampParam('chord.arpRate', NaN)).toBe(4);
+    const old = JSON.parse(songToJson(createDemoSong()));
+    delete old.params['chord.arpRate'];
+    expect(normalizeSong(old).params['chord.arpRate']).toBe(4);
+    expect(normalizeSong(old)).toEqual(createDemoSong());
+    const song = createEmptySong();
+    song.params['chord.arpRate'] = 1;
+    expect(songProblems(song)).toEqual([]);
+    expect(songFromJson(songToJson(song)).params['chord.arpRate']).toBe(1);
+    expect((await decodeShare(await encodeShare(song))).params['chord.arpRate']).toBe(1);
+  });
+
+  it('no demo song or preset turns it on or changes its rate: they sound as they did', () => {
+    for (const d of DEMO_SONGS) expect([d.create().params['chord.arp'], d.create().params['chord.arpRate']], d.id).toEqual([0, 4]);
+    for (const p of PRESETS.chord) expect(Object.keys(p.values).filter((k) => k.startsWith('arp')), p.name).toEqual([]);
+  });
+});
+
 describe('the chord track among the others', () => {
   it('comes last, so what songs and links store about the older tracks still means the same', () => {
     expect(DEVICE_IDS).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord']);
@@ -163,10 +223,12 @@ describe('the chord track among the others', () => {
     expect(PCF_TARGETS).toEqual(['off', 'bass1', 'bass2', 'drumA', 'drumB', 'chord']);
   });
 
-  it('has the channel strip of a device, seven controls of its own and its mode', () => {
+  it('has the channel strip of a device, seven controls of its own, its mode and its arpeggiator', () => {
     const ids = PARAMS.map((p) => p.id as string).filter((id) => id.startsWith('chord.'));
     expect(ids.sort()).toEqual(
-      ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'mode', 'level', 'pan', 'mute', 'solo', 'dist', 'delaySend', 'reverbSend', 'duck', 'filter'].map((n) => `chord.${n}`).sort(),
+      ['ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'mode', 'arp', 'arpRate', 'level', 'pan', 'mute', 'solo', 'dist', 'delaySend', 'reverbSend', 'duck', 'filter']
+        .map((n) => `chord.${n}`)
+        .sort(),
     );
     for (const id of ids) {
       const bass = PARAMS.find((p) => p.id === id.replace('chord.', 'bass1.'));

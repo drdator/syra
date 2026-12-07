@@ -867,7 +867,8 @@ impl App {
             }
             (Tab::Chords, 0) => {
                 items.push(Item::Preset(4));
-                for name in ["mode", "ratio", "fm", "decay", "attack", "release", "detune", "accent"] {
+                // The synth's controls, then the arpeggiator: how the chords are played.
+                for name in ["mode", "ratio", "fm", "decay", "attack", "release", "detune", "accent", "arp", "arpRate"] {
                     items.push(p(&format!("chord.{name}")));
                 }
                 items.push(Item::Head("Channel"));

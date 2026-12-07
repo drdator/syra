@@ -70,6 +70,12 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
   const undoStack: Song[] = [];
   const redoStack: Song[] = [];
   let gestureDepth = 0;
+  /** A drag across the steps of a roll: open until its first edit, which is its one undo step. */
+  let stroke: 'open' | 'taken' | null = null;
+  const stepSnapshot = () => {
+    if (stroke !== 'taken') snapshot();
+    if (stroke === 'open') stroke = 'taken';
+  };
   const snapshot = () => {
     if (gestureDepth > 1) return;
     undoStack.push(clone(unwrap(state.song)));
@@ -436,12 +442,18 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
         if (!state.transport.playing) setState('active', t, index);
       }
     },
+    beginStroke: () => {
+      stroke = 'open';
+    },
+    endStroke: () => {
+      stroke = null;
+    },
     setBassStep: (device, step, patch) => {
-      snapshot();
+      stepSnapshot();
       setState('song', 'patterns', device, selIdx(device), 'steps', step, patch);
     },
     setChordStep: (step, patch) => {
-      snapshot();
+      stepSnapshot();
       setState('song', 'patterns', 'chord', selIdx('chord'), 'steps', step, patch);
     },
     setDrumHit: (device, voice, step, hit) => {

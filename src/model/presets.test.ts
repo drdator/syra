@@ -44,7 +44,8 @@ describe('presets', () => {
     const left = PARAMS.map((p) => p.id as string).filter(
       (id) => DEVICE_IDS.some((d) => id.startsWith(`${d}.`)) && !covered.has(id) && !CHANNEL_PARAMS.some((c) => id.endsWith(`.${c}`) && id.split('.').length === 2),
     );
-    expect(left.sort()).toEqual(['bass1.tune', 'bass2.tune']);
+    // The arpeggiator is not a sound either: how the chords are played belongs to the song too.
+    expect(left.sort()).toEqual(['bass1.tune', 'bass2.tune', 'chord.arp', 'chord.arpRate']);
   });
 
   it('every value is a legal setting of its control', () => {

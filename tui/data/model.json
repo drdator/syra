@@ -553,6 +553,34 @@
    ]
   },
   {
+   "id": "chord.arp",
+   "label": "Arp",
+   "kind": "select",
+   "def": 0,
+   "options": [
+    "Off",
+    "Up",
+    "Down",
+    "Up-Down",
+    "Random"
+   ]
+  },
+  {
+   "id": "chord.arpRate",
+   "label": "Arp Rate",
+   "kind": "select",
+   "def": 4,
+   "options": [
+    "1/4",
+    "3/16",
+    "1/8",
+    "1/12",
+    "1/16",
+    "1/24",
+    "1/32"
+   ]
+  },
+  {
    "id": "bass1.level",
    "label": "Level",
    "kind": "knob",
@@ -1077,6 +1105,10 @@
   {
    "name": "Single note",
    "short": "1"
+  },
+  {
+   "name": "Octave",
+   "short": "8"
   }
  ],
  "chordModes": [

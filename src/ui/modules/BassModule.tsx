@@ -9,6 +9,7 @@ import { MixGroup } from './Channel';
 import { ModuleFrame } from './Module';
 import { gridKeyNav } from './gridNav';
 import { RollKeys } from './RollKeys';
+import { createRollPainter } from './rollPaint';
 
 const STEPS = Array.from({ length: MAX_STEPS }, (_, i) => i);
 /** Note rows top to bottom: the high C first. */
@@ -65,14 +66,13 @@ function BassRoll(props: { device: BassId }) {
 
   const step = (i: number): BassStep => pattern().steps[i];
 
+  const noteAt = (i: number) => (step(i).gate ? step(i).note : null);
+  const draw = (i: number, n: number) => actions.setBassStep(d, i, { note: n, gate: true });
+  const erase = (i: number) => actions.setBassStep(d, i, { gate: false });
   const clickNote = (i: number, n: number) => {
-    const s = step(i);
-    if (s.gate && s.note === n) {
-      actions.setBassStep(d, i, { gate: false });
-    } else {
-      actions.setBassStep(d, i, { note: n, gate: true });
-      actions.auditionBass(d, i);
-    }
+    if (noteAt(i) === n) return erase(i);
+    draw(i, n);
+    actions.auditionBass(d, i);
   };
 
   const flagOn = (i: number, f: Flag) => {
@@ -81,12 +81,28 @@ function BassRoll(props: { device: BassId }) {
     if (f === 'up') return s.oct === 1;
     return s[f];
   };
-  const toggleFlag = (i: number, f: Flag) => {
-    const s = step(i);
-    if (f === 'down') actions.setBassStep(d, i, { oct: s.oct === -1 ? 0 : -1 });
-    else if (f === 'up') actions.setBassStep(d, i, { oct: s.oct === 1 ? 0 : 1 });
-    else actions.setBassStep(d, i, { [f]: !s[f] });
+  /** Up and Down are the two ways of one setting: one of them switched off leaves the other alone. */
+  const setFlag = (i: number, f: Flag, on: boolean) => {
+    if (f === 'accent' || f === 'slide') return actions.setBassStep(d, i, { [f]: on });
+    const oct = f === 'down' ? -1 : 1;
+    if (on || step(i).oct === oct) actions.setBassStep(d, i, { oct: on ? oct : 0 });
   };
+  const toggleFlag = (i: number, f: Flag) => setFlag(i, f, !flagOn(i, f));
+
+  // With a mouse the cells are painted: see rollPaint. A tap or a key is a click on one cell.
+  const paint = createRollPainter<Flag, BassStep>({
+    note: noteAt,
+    draw,
+    erase,
+    hear: (i) => actions.auditionBass(d, i),
+    flag: flagOn,
+    setFlag,
+    read: (i) => ({ ...step(i) }),
+    write: (i, from) => actions.setBassStep(d, i, from),
+    begin: () => actions.beginStroke(),
+    end: () => actions.endStroke(),
+  });
+  let cols!: HTMLDivElement;
 
   return (
     <div class="roll" role="grid" aria-label={`${TRACK_LABELS[d]} steps`} onKeyDown={gridKeyNav}>
@@ -96,7 +112,13 @@ function BassRoll(props: { device: BassId }) {
         <div class="roll-gap" />
         <For each={FLAGS}>{(f) => <div class="roll-flag-label" title={f.title}>{f.label}</div>}</For>
       </div>
-      <div class="roll-cols">
+      <div
+        ref={cols}
+        class="roll-cols"
+        onPointerDown={(e) => paint.down(e, cols)}
+        onPointerOver={(e) => paint.over(e)}
+        onContextMenu={(e) => e.preventDefault()}
+      >
         <Index each={STEPS}>
           {(_, i) => (
             <div class="roll-col" role="row" classList={{ playing: isPlaying(i), beyond: i >= length(), beat: i % 4 === 0 }}>
@@ -126,7 +148,9 @@ function BassRoll(props: { device: BassId }) {
                       }}
                       aria-pressed={on()}
                       aria-label={`Step ${i + 1} ${NOTE_NAMES[n]}${n === 12 ? ' high' : ''}`}
-                      onClick={() => clickNote(i, n)}
+                      onClick={(e) => {
+                        if (!paint.took(e)) clickNote(i, n);
+                      }}
                     >
                       {on() && step(i).oct !== 0 ? (step(i).oct > 0 ? '↑' : '↓') : ''}
                     </button>
@@ -150,7 +174,9 @@ function BassRoll(props: { device: BassId }) {
                     aria-pressed={flagOn(i, f.flag)}
                     aria-label={`Step ${i + 1} ${f.label}`}
                     title={`${f.title} (step ${i + 1})`}
-                    onClick={() => toggleFlag(i, f.flag)}
+                    onClick={(e) => {
+                      if (!paint.took(e)) toggleFlag(i, f.flag);
+                    }}
                   />
                 )}
               </For>

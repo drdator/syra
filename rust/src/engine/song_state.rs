@@ -179,6 +179,28 @@ impl SongState {
         self.lengths[track * PATTERN_COUNT + pattern] as i64
     }
 
+    /// The steps of chord pattern `pattern` that have played the chord of step `step` in a row
+    /// before it, a bit for each (bit 0 is the first step): the steps with a chord between it and
+    /// the start of the pattern, or the last step with another chord (another root, another
+    /// type). Rests in between are not in the row and do not end it. It is what the
+    /// arpeggiator has walked through of that chord (`arp_step` in chords.rs).
+    pub fn chord_run(&self, pattern: usize, step: usize) -> u16 {
+        let base = pattern * MAX_STEPS;
+        let root = self.chord_root[base + step];
+        let chord = self.chord_type[base + step];
+        let mut run = 0u16;
+        for s in (0..step).rev() {
+            if self.chord_flags[base + s] & CHORD_GATE == 0 {
+                continue;
+            }
+            if self.chord_root[base + s] != root || self.chord_type[base + s] != chord {
+                break;
+            }
+            run |= 1 << s;
+        }
+        run
+    }
+
     /// Copy one pattern in (sanitized). Returns false if track/index are invalid.
     pub fn set_pattern(&mut self, track: i32, index: f64, pattern: Option<&Value>) -> bool {
         if track < 0 || track >= TRACK_COUNT as i32 {

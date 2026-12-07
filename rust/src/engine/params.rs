@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 
+use super::chords::{ARP_RATE_DEFAULT, CHORD_ARPS, CHORD_ARP_RATES};
 use super::ids::{BASS_IDS, CHORD_ID, DEVICE_IDS, DRUM_IDS, KIT_A_VOICE_PARAMS, KIT_B_VOICE_PARAMS};
 use crate::math;
 
@@ -108,6 +109,12 @@ fn build_params() -> Vec<ParamSpec> {
     knob(&mut list, format!("{CHORD_ID}.accent"), None);
     // `chord.mode`: FM, VA. FM first: it is what a song from before the choice existed was made with.
     add(&mut list, format!("{CHORD_ID}.mode"), ParamKind::Select, 0.0, 2);
+    // `chord.arp`: Off, Up, Down, Up-Down, Random (CHORD_ARPS). Off first: it is what a song
+    // from before the arpeggiator existed was made with.
+    add(&mut list, format!("{CHORD_ID}.arp"), ParamKind::Select, 0.0, CHORD_ARPS.len());
+    // `chord.arpRate`: 1/4, 3/16, 1/8, 1/12, 1/16, 1/24, 1/32 (CHORD_ARP_RATES). 1/16, a note a step, is
+    // what a song from before there were rates was made with.
+    add(&mut list, format!("{CHORD_ID}.arpRate"), ParamKind::Select, ARP_RATE_DEFAULT as f64, CHORD_ARP_RATES.len());
 
     for d in DEVICE_IDS {
         knob(&mut list, format!("{d}.level"), None);

@@ -195,6 +195,12 @@ export interface Actions {
   setChordStep(step: number, patch: Partial<ChordStep>): void;
   setDrumHit(device: DrumId, voiceIndex: number, step: number, hit: DrumHit): void;
   setPcfStep(step: number, on: boolean): void;
+  /**
+   * Around a drag across the steps of a bass or chord pattern: the setBassStep and setChordStep
+   * calls from beginStroke until endStroke are one undo step.
+   */
+  beginStroke(): void;
+  endStroke(): void;
   /** Set the selected pattern's length, 1..MAX_STEPS. */
   setPatternLength(track: TrackId, length: number): void;
   /** Transform the selected pattern. Transpose only applies to the bass and chord tracks (no-op elsewhere). */

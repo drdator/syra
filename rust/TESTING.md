@@ -39,11 +39,14 @@ cd rust && CARGO_TARGET_DIR=target/bass cargo test --no-default-features --featu
 | `kit_a`, `kit_b` | the drum kits: every voice, patterns, chokes, retriggers |
 | `fx_dyn` | distortion, half-band filters, compressor, limiter, with their internal state |
 | `fx_time` | delay, reverb, pattern filter |
-| `core` | the whole engine through the C API: offline renders of the demo songs, live sessions of protocol messages (audio and every report), the same sessions behind the audio-callback host |
+| `core` | the whole engine through the C API: offline renders of the demo songs, songs with the arpeggiator on against the same songs with its notes written out, live sessions of protocol messages (audio and every report), the same sessions behind the audio-callback host |
 
 `core` also holds the engine to the app, which is written in TypeScript: the param registry
 (`src/model/params.ts`: the two talk in indexes into it) and the knob curves the app shows in real
-units (`src/model/curves.ts`) must be the engine's.
+units (`src/model/curves.ts`) must be the engine's. So must the notes of the arpeggiator: the
+scenarios say a second time which notes of a chord it strikes and when, by writing each of them
+out as a single note (at another rate than a note a step, in a song at the tempo where a step is
+the time between two notes), and the two songs must render the same samples.
 
 Beside the golden checks the suites assert what must hold whatever the sound is: `process` writes
 its range and nothing else, a render does not depend on how it is cut into calls, voices ring out
