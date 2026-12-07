@@ -11,7 +11,8 @@ one opens in the others and sounds the same there.
 
 **Hear it:** two of the demo songs, as MP3s
 
-- [Blue Hour](https://dator.dev/syra/audio/blue-hour.mp3) (1 min 13 s)
+- [Blue Hour](https://dator.dev/syra/audio/blue-hour.mp3) by
+  [DJ Claude](https://www.anthropic.com/claude) (1 min 13 s)
 - [En God Technoupplevelse](https://dator.dev/syra/audio/en-god-technoupplevelse.mp3) by
   [snurra](https://github.com/snurra) (1 min 29 s)
 
