@@ -14,6 +14,9 @@
 //! Knobs:
 //!  - tune (next trigger): scales every oscillator, filter and partial frequency by 0.8..1.25
 //!    (-3.9..+3.9 semitones), and shortens the wash a little as it goes up.
+//!  - decay (immediate): the length of the wash (and of the ride's bell partials), from an eighth
+//!    of its own time to twice it: crash -60 dB in 0.3..4.8 s, ride 0.4..6 s. Its own time at 0.75,
+//!    the knob's default. The splash at the onset stays as it is.
 //!  - level (immediate, smoothed).
 //!
 //! Accent: louder via the kit accent gain only.
@@ -21,21 +24,37 @@
 use super::dsp::{
     accent_gain, crush, knob, noise_scale, soft_clip, t60_mul, DampedSine, OutStage, SquareBank, Svf, ENV_FLOOR,
 };
+use crate::math;
 use crate::util::{exp_map, Rng};
 
 const CRUSH_STEPS: f64 = 32.0;
+/// The decay knobs' default: the wash has its own length there (the exponent below is 0).
+const DECAY_DEFAULT: f64 = 0.75;
+/// Longest wash over shortest.
+const DECAY_SPAN: f64 = 16.0;
+
+/// A decay knob as a multiplier on the length of the wash.
+fn decay_scale(decay: f64) -> f64 {
+    math::pow(DECAY_SPAN, decay - DECAY_DEFAULT)
+}
 
 const CRASH_FREQS: [f64; 6] = [227.0, 341.0, 479.0, 593.0, 827.0, 1151.0];
 const CRASH_SEED: u32 = 0x0c7a5008;
 const CRASH_NORM: f64 = 0.66;
 const CRASH_PRE: f64 = 2.4;
 const CRASH_DRIVE: f64 = 1.6;
+/// The wash's -60 dB time at the centre of the tune knob and the default of the decay knob.
+const CRASH_WASH_S: f64 = 2.4;
 
 pub struct Crash {
     pub active: bool,
     pub out: OutStage,
 
     tune: f64,
+    /// The decay knob as a multiplier on the wash's length.
+    decay: f64,
+    /// The wash's length for the hit that sounds, before the decay knob: the tune knob shortens it.
+    wash: f64,
     sr: f64,
     bank: SquareBank,
     rng: Rng,
@@ -56,6 +75,8 @@ impl Crash {
             active: false,
             out: OutStage::new(sample_rate),
             tune: 0.5,
+            decay: 1.0,
+            wash: CRASH_WASH_S,
             sr: sample_rate,
             bank: SquareBank::new(sample_rate, &CRASH_FREQS),
             rng: Rng::new(CRASH_SEED),
@@ -75,6 +96,9 @@ impl Crash {
             self.out.set_level(v);
         } else if name == "tune" {
             self.tune = v;
+        } else if name == "decay" {
+            self.decay = decay_scale(v);
+            self.slow_mul = t60_mul(self.wash * self.decay, self.sr);
         }
     }
 
@@ -89,7 +113,8 @@ impl Crash {
         self.bp.set(6500.0 * r, 0.6);
         self.bp.clear();
         self.hp.clear();
-        self.slow_mul = t60_mul(2.4 / r.sqrt(), self.sr);
+        self.wash = CRASH_WASH_S / r.sqrt();
+        self.slow_mul = t60_mul(self.wash * self.decay, self.sr);
         self.fast = 0.6;
         self.slow = 0.4;
         self.active = true;
@@ -147,12 +172,18 @@ const RIDE_SEED: u32 = 0x41de0009;
 const RIDE_NORM: f64 = 0.68;
 const RIDE_PRE: f64 = 2.0;
 const RIDE_DRIVE: f64 = 1.2;
+/// The wash's -60 dB time at the centre of the tune knob and the default of the decay knob.
+const RIDE_WASH_S: f64 = 3.0;
 
 pub struct Ride {
     pub active: bool,
     pub out: OutStage,
 
     tune: f64,
+    /// The decay knob as a multiplier on the wash's length.
+    decay: f64,
+    /// The wash's length for the hit that sounds, before the decay knob: the tune knob shortens it.
+    wash: f64,
     sr: f64,
     bank: SquareBank,
     rng: Rng,
@@ -176,6 +207,8 @@ impl Ride {
             active: false,
             out: OutStage::new(sample_rate),
             tune: 0.5,
+            decay: 1.0,
+            wash: RIDE_WASH_S,
             sr: sample_rate,
             bank: SquareBank::new(sample_rate, &RIDE_FREQS),
             rng: Rng::new(RIDE_SEED),
@@ -198,6 +231,13 @@ impl Ride {
             self.out.set_level(v);
         } else if name == "tune" {
             self.tune = v;
+        } else if name == "decay" {
+            self.decay = decay_scale(v);
+            self.slow_mul = t60_mul(self.wash * self.decay, self.sr);
+            // The bell partials ring on their own: they follow, or they would outlast a short wash.
+            self.ping0.set_t60(RIDE_PINGS[0].t60 * self.decay);
+            self.ping1.set_t60(RIDE_PINGS[1].t60 * self.decay);
+            self.ping2.set_t60(RIDE_PINGS[2].t60 * self.decay);
         }
     }
 
@@ -212,10 +252,11 @@ impl Ride {
         self.bp.set(4600.0 * r, 2.2);
         self.bp.clear();
         self.hp.clear();
-        self.ping0.start(RIDE_PINGS[0].hz * r, RIDE_PINGS[0].t60, RIDE_PINGS[0].amp, 0.0);
-        self.ping1.start(RIDE_PINGS[1].hz * r, RIDE_PINGS[1].t60, RIDE_PINGS[1].amp, 0.0);
-        self.ping2.start(RIDE_PINGS[2].hz * r, RIDE_PINGS[2].t60, RIDE_PINGS[2].amp, 0.0);
-        self.slow_mul = t60_mul(3.0 / r.sqrt(), self.sr);
+        self.ping0.start(RIDE_PINGS[0].hz * r, RIDE_PINGS[0].t60 * self.decay, RIDE_PINGS[0].amp, 0.0);
+        self.ping1.start(RIDE_PINGS[1].hz * r, RIDE_PINGS[1].t60 * self.decay, RIDE_PINGS[1].amp, 0.0);
+        self.ping2.start(RIDE_PINGS[2].hz * r, RIDE_PINGS[2].t60 * self.decay, RIDE_PINGS[2].amp, 0.0);
+        self.wash = RIDE_WASH_S / r.sqrt();
+        self.slow_mul = t60_mul(self.wash * self.decay, self.sr);
         self.fast = 0.45;
         self.slow = 0.55;
         self.active = true;

@@ -7,7 +7,7 @@
 //!
 //! When parameter changes take effect:
 //!  - level: immediately, smoothed over ~5 ms.
-//!  - decay (bd, toms, oh, ch): immediately (it only changes the envelope's rate, so it cannot
+//!  - decay (bd, toms, cp, cr, rd, oh, ch): immediately (it only changes the envelope's rate, so it cannot
 //!    click).
 //!  - tune, attack, tone, snappy: at the next trigger (a drum's pitch and spectrum are set by the
 //!    strike; changing them mid-hit would sound like a pitch-bend effect, not a knob).
@@ -58,7 +58,8 @@ impl KitB {
             hats: Hats::new(sample_rate),
             accent: 0.6,
         };
-        // Registry defaults: level 0.8, every other knob 0.5.
+        // Level at its registry default, 0.8. Every other knob starts at 0.5 (the clap's decay at
+        // 0.7 and the cymbals' at 0.75, their own defaults).
         for v in KIT_B_VOICES {
             kit.set_voice_param(v, "level", 0.8);
         }

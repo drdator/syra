@@ -79,17 +79,17 @@ export const VOICE_LABELS: Record<KitAVoice | KitBVoice, string> = {
 
 /** Per-voice knobs (normalized 0..1). Every voice has `level`. */
 export const KIT_A_VOICE_PARAMS = {
-  bd: ['level', 'tone', 'decay'],
-  sd: ['level', 'tone', 'snappy'],
-  lt: ['level', 'tune'],
-  mt: ['level', 'tune'],
-  ht: ['level', 'tune'],
+  bd: ['level', 'tune', 'tone', 'decay'],
+  sd: ['level', 'tune', 'tone', 'snappy'],
+  lt: ['level', 'tune', 'decay'],
+  mt: ['level', 'tune', 'decay'],
+  ht: ['level', 'tune', 'decay'],
   rs: ['level'],
-  cp: ['level'],
-  cb: ['level'],
+  cp: ['level', 'tone', 'decay'],
+  cb: ['level', 'tune', 'decay'],
   cy: ['level', 'tone', 'decay'],
   oh: ['level', 'decay'],
-  ch: ['level'],
+  ch: ['level', 'decay'],
 } as const satisfies Record<KitAVoice, readonly string[]>;
 
 export const KIT_B_VOICE_PARAMS = {
@@ -99,9 +99,9 @@ export const KIT_B_VOICE_PARAMS = {
   mt: ['level', 'tune', 'decay'],
   ht: ['level', 'tune', 'decay'],
   rs: ['level'],
-  cp: ['level'],
-  cr: ['level', 'tune'],
-  rd: ['level', 'tune'],
+  cp: ['level', 'tone', 'decay'],
+  cr: ['level', 'tune', 'decay'],
+  rd: ['level', 'tune', 'decay'],
   oh: ['level', 'decay'],
   ch: ['level', 'decay'],
 } as const satisfies Record<KitBVoice, readonly string[]>;

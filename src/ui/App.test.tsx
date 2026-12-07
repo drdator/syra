@@ -75,7 +75,7 @@ describe('help', () => {
 
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params, beside the mixer page', () => {
-    expect(PARAMS.length).toBe(144);
+    expect(PARAMS.length).toBe(158);
     const counts = new Map<string, number>();
     for (const el of $$('[data-param]')) {
       if (el.closest('.mixer')) continue;

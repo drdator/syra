@@ -2,7 +2,9 @@
 //! drop at the onset) plus white noise (the snares) through a 2-pole high-pass at 1.6 kHz and a
 //! tone-dependent one-pole low-pass.
 //!
-//! Knobs (both latched at trigger):
+//! Knobs (all latched at trigger):
+//!  - tune:   the pitch of both head modes, half an octave either way (body 127..255 Hz), where
+//!            they have always been at the centre. The noise stays where it is.
 //!  - tone:   body/overtone balance (body 0.9 -> 0.45, overtone 0.2 -> 0.7) and noise low-pass
 //!            3.5 kHz -> 12 kHz, so higher tone = brighter.
 //!  - snappy: noise amount 0.08 -> 0.9 and noise decay time constant 40 -> 95 ms.
@@ -11,7 +13,7 @@
 
 use std::f64::consts::PI;
 
-use super::dsp::{noise_scale, one_pole_coef, tau_coef, Svf, Voice, VoiceBase, ENV_OFF};
+use super::dsp::{noise_scale, one_pole_coef, tau_coef, tune_ratio, Svf, Voice, VoiceBase, ENV_OFF};
 use crate::math;
 use crate::util::{exp_map, lerp, Rng};
 
@@ -23,6 +25,7 @@ const TWO_PI: f64 = 2.0 * PI;
 
 pub struct Snare {
     base: VoiceBase,
+    tune: f64,
     tone: f64,
     snappy: f64,
     rng: Rng,
@@ -51,6 +54,7 @@ impl Snare {
     pub fn new(sr: f64) -> Self {
         Self {
             base: VoiceBase::new(sr),
+            tune: 0.5,
             tone: 0.5,
             snappy: 0.5,
             rng: Rng::new(SEED),
@@ -117,7 +121,9 @@ impl Voice for Snare {
     }
 
     fn set_param(&mut self, name: &str, v: f64) {
-        if name == "tone" {
+        if name == "tune" {
+            self.tune = v;
+        } else if name == "tone" {
             self.tone = v;
         } else if name == "snappy" {
             self.snappy = v;
@@ -126,6 +132,9 @@ impl Voice for Snare {
 
     fn start(&mut self) {
         let amp = GAIN * self.base.acc_gain;
+        let ratio = tune_ratio(self.tune);
+        self.inc1 = SNARE_BODY_HZ * ratio / self.base.sr;
+        self.inc2 = SNARE_OVER_HZ * ratio / self.base.sr;
         self.p1 = 0.0;
         self.p2 = 0.0;
         self.hp.clear();

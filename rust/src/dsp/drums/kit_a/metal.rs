@@ -16,7 +16,7 @@
 //! voice that starts while another metal voice sounds opens its envelope on a filter output that is
 //! already settled (filters started from rest on a running input would spike).
 
-use super::dsp::{t60_coef, tau_coef, Square, Svf, Voice, VoiceBase, ENV_OFF};
+use super::dsp::{decay_ratio, t60_coef, tau_coef, Square, Svf, Voice, VoiceBase, ENV_OFF};
 use crate::math;
 use crate::util::{exp_map, lerp};
 
@@ -259,6 +259,12 @@ fn cy_tone_comp(tone: f64) -> f64 {
 
 const OH_GAIN: f64 = 3.37;
 const CH_GAIN: f64 = 5.55;
+/// The closed hat's T60 at its decay knob's default, in seconds.
+const CH_T60_S: f64 = 0.06;
+/// The closed hat's decay knob's default: exactly `CH_T60_S` there.
+const CH_DECAY_DEFAULT: f64 = 0.4;
+/// The closed hat's longest decay over its shortest.
+const CH_DECAY_SPAN: f64 = 10.0;
 
 /// oh. decay (immediate) sets T60 from 0.15 s to 1.1 s. `choke()` (called when ch is triggered)
 /// switches the envelope to a 4 ms time constant: a fast fade with no discontinuity.
@@ -336,7 +342,8 @@ impl Voice for OpenHat {
     }
 }
 
-/// ch: the hat path with a short (T60 60 ms) envelope.
+/// ch: the hat path with a short envelope. decay (immediate) sets its T60 from 24 ms to 240 ms;
+/// 60 ms at 0.4, the knob's default.
 pub struct ClosedHat {
     base: VoiceBase,
     env: f64,
@@ -346,7 +353,7 @@ pub struct ClosedHat {
 
 impl ClosedHat {
     pub fn new(sr: f64) -> Self {
-        Self { base: VoiceBase::new(sr), env: 0.0, env_k: t60_coef(0.06, sr), amp: 0.0 }
+        Self { base: VoiceBase::new(sr), env: 0.0, env_k: t60_coef(CH_T60_S, sr), amp: 0.0 }
     }
 
     /// ADD this voice into out[from..to). `src` is the shared hat signal, `src_off` the chunk start.
@@ -371,7 +378,11 @@ impl Voice for ClosedHat {
         &mut self.base
     }
 
-    fn set_param(&mut self, _name: &str, _v: f64) {}
+    fn set_param(&mut self, name: &str, v: f64) {
+        if name == "decay" {
+            self.env_k = t60_coef(CH_T60_S * decay_ratio(v, CH_DECAY_DEFAULT, CH_DECAY_SPAN), self.base.sr);
+        }
+    }
 
     fn start(&mut self) {
         self.env = 1.0;
