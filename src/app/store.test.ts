@@ -3,6 +3,7 @@ import { createEffect, createRoot } from 'solid-js';
 import { unwrap } from 'solid-js/store';
 import { createAppStore, AUTOSAVE_KEY, type StoreOptions } from './index';
 import { FakeEngine, MemoryStorage } from './fakeEngine';
+import { CHORD_COUNT } from '../model/chords';
 import { DEMO_SONGS, createDemoSong } from '../model/demo';
 import { createEmptySong } from '../model/factory';
 import { DEVICE_IDS } from '../model/ids';
@@ -343,6 +344,69 @@ describe('document edits are forwarded with the narrowest call', () => {
   });
 });
 
+describe('a stroke across the steps of a pattern', () => {
+  it('is one undo step, whatever it changed; an edit outside one is its own', () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    const notes = () => s.song.patterns.bass1[0].steps.slice(0, 6).map((x) => (x.gate ? x.note : '-')).join(' ');
+    a.beginStroke();
+    a.setBassStep('bass1', 0, { note: 3, gate: true });
+    a.setBassStep('bass1', 1, { note: 4, gate: true, slide: true });
+    a.setBassStep('bass1', 1, { note: 4, gate: true }); // nothing new: not an edit
+    a.setChordStep(2, { note: 5, gate: true, tie: true });
+    a.endStroke();
+    // The engine has every edit as it is made.
+    expect(engine.callsOf('setPattern')).toHaveLength(3);
+    a.setBassStep('bass1', 2, { note: 5, gate: true });
+    a.setBassStep('bass1', 3, { note: 6, gate: true });
+    // A stroke nothing was done in is nothing to undo, and one that is begun ends the one before it.
+    a.beginStroke();
+    a.endStroke();
+    a.endStroke();
+    a.beginStroke();
+    a.setBassStep('bass1', 4, { note: 7, gate: true });
+    a.beginStroke();
+    a.setBassStep('bass1', 5, { note: 8, gate: true });
+    a.setBassStep('bass1', 0, { gate: false });
+    a.endStroke();
+    expect(notes()).toBe('- 4 5 6 7 8');
+
+    a.undo();
+    expect(notes()).toBe('3 4 5 6 7 -');
+    a.undo();
+    expect(notes()).toBe('3 4 5 6 - -');
+    a.undo();
+    a.undo();
+    expect(notes()).toBe('3 4 - - - -');
+    expect(s.song.patterns.chord[0].steps[2]).toMatchObject({ note: 5, gate: true, tie: true });
+    a.undo();
+    expect(notes()).toBe('- - - - - -');
+    expect(s.song.patterns.bass1[0].steps[1].slide).toBe(false);
+    expect(s.song.patterns.chord[0].steps[2]).toMatchObject({ gate: false, tie: false });
+    expect(s.canUndo).toBe(false);
+    // And it comes back as one.
+    a.redo();
+    expect(notes()).toBe('3 4 - - - -');
+    expect(s.song.patterns.chord[0].steps[2].gate).toBe(true);
+  });
+
+  it('an undo in the middle of one leaves what is drawn after it as a step of its own', () => {
+    const { a, s } = setup({ song: createEmptySong() });
+    const gates = () => s.song.patterns.bass1[0].steps.slice(0, 4).map((x) => +x.gate).join('');
+    a.beginStroke();
+    a.setBassStep('bass1', 0, { gate: true });
+    a.setBassStep('bass1', 1, { gate: true });
+    a.undo();
+    expect(gates()).toBe('0000');
+    a.setBassStep('bass1', 2, { gate: true });
+    a.setBassStep('bass1', 3, { gate: true });
+    a.endStroke();
+    expect(gates()).toBe('0011');
+    a.undo();
+    expect(gates()).toBe('0000');
+    expect(s.canUndo).toBe(false);
+  });
+});
+
 describe('chords', () => {
   it('setChordStep edits the selected chord pattern, clamped, as one undo step per edit', () => {
     const { a, s, engine } = setup({ song: createEmptySong() });
@@ -356,7 +420,7 @@ describe('chords', () => {
     expect(call[2]).toEqual(unwrap(s.song.patterns.chord[2]));
     expect(call[2]).not.toBe(unwrap(s.song.patterns.chord[2]));
     a.setChordStep(4, { note: 40, oct: -7 as never, chord: 99, accent: true, tie: true });
-    expect(unwrap(s.song.patterns.chord[2].steps[4])).toEqual({ note: 12, oct: -1, chord: 11, gate: true, accent: true, tie: true });
+    expect(unwrap(s.song.patterns.chord[2].steps[4])).toEqual({ note: 12, oct: -1, chord: CHORD_COUNT - 1, gate: true, accent: true, tie: true });
     a.setChordStep(4, { note: 2.6, chord: -3, oct: 0.4 as never });
     expect(s.song.patterns.chord[2].steps[4]).toMatchObject({ note: 3, oct: 0, chord: 0 });
     expect(engine.names().every((n) => n === 'setPattern')).toBe(true);
@@ -373,7 +437,7 @@ describe('chords', () => {
     expect(engine.calls.length).toBe(n);
 
     a.undo();
-    expect(s.song.patterns.chord[2].steps[4]).toMatchObject({ note: 12, oct: -1, chord: 11 });
+    expect(s.song.patterns.chord[2].steps[4]).toMatchObject({ note: 12, oct: -1, chord: CHORD_COUNT - 1 });
     a.undo();
     a.undo();
     expect(unwrap(s.song.patterns.chord[2].steps[4])).toEqual({ note: 0, oct: 0, chord: 3, gate: false, accent: false, tie: false });

@@ -5,19 +5,22 @@
  *    and the knob curves the app shows in real units (src/model/curves.ts), likewise;
  *  - offline renders: the demo songs (what the WAV export produces), and songs with a tempo track
  *    and with channel filters;
+ *  - the arpeggiator: songs with it on, each beside the same song with it off and every chord
+ *    written out as the one note it is to strike, which must render the very same samples;
  *  - "live" sessions: lists of protocol messages and process() calls, as an AudioWorklet gets
  *    them. Some of them play the arrangement's sections live: latched knobs and tempo, hold,
  *    advance and skip, a tempo track, and several messages in one batch.
  *
  * Run: npx vitest run --config rust/scenarios/vitest.config.ts core.gen
  */
-import { describe, it } from 'vitest';
-import { CHORD_COUNT } from '../../src/model/chords';
+import { describe, expect, it } from 'vitest';
+import { CHORD_ARPS, CHORD_ARP_RATES, CHORD_COUNT, CHORD_TYPES, chordRoot } from '../../src/model/chords';
 import { decaySecondsFor, duckDepthFor, duckReleaseBeatsFor, filterHzFor, filterPositionFor, rt60For, slideTauFor } from '../../src/model/curves';
 import { DEMO_SONGS } from '../../src/model/demo';
-import { KIT_VOICES, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from '../../src/model/ids';
+import { createEmptySong, emptyChordStep } from '../../src/model/factory';
+import { CHORD_BASE_NOTE, KIT_VOICES, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from '../../src/model/ids';
 import { PARAMS, PARAM_COUNT, paramMax } from '../../src/model/params';
-import type { AnyPattern, Arrangement, AutomationEvent, Section, Song, TempoPoint } from '../../src/model/types';
+import type { AnyPattern, Arrangement, AutomationEvent, ChordPattern, ChordStep, Section, Song, TempoPoint } from '../../src/model/types';
 import { scenarioRng, writeJson } from './write';
 
 // ---------------------------------------------------------------------------------------------
@@ -132,6 +135,310 @@ describe('core scenarios: offline renders', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// The arpeggiator
+// ---------------------------------------------------------------------------------------------
+//
+// With chord.arp on, the notes of a chord are struck one at a time, chord.arpRate apart. Which
+// note and when is said here a second time (the engine's own words are in
+// rust/src/engine/chords.rs, song_state.rs and synth_core.rs), by writing every one of them out
+// as a step with the chord "Single note" on it. The engine must render the two songs to the very
+// same samples.
+//
+// At a note a step the notes are written on the steps of the chords. At another rate they are
+// written into a song that many times faster or slower, whose steps are as long as the time from
+// one note of the arpeggiator to the next.
+
+type Rnd = () => number;
+const int = (rnd: Rnd, n: number) => Math.floor(rnd() * n);
+const pick = <T>(rnd: Rnd, list: readonly T[]): T => list[int(rnd, list.length)];
+
+type Arp = (typeof CHORD_ARPS)[number];
+type Rate = (typeof CHORD_ARP_RATES)[number];
+const NOTE_CHORD = CHORD_TYPES.findIndex((c) => c.id === 'note');
+/** The lowest and the highest note a chord step can be given as its root. */
+const LOWEST = CHORD_BASE_NOTE - 12;
+const HIGHEST = CHORD_BASE_NOTE + 24;
+/** Places in a pattern and in the song are counted in sixths of a step: every rate is a whole number of them. */
+const STEP = 6;
+/** The time from one note to the next at a rate, in sixths of a step: a rate is that part of a bar. */
+const apart = (rate: Rate) => {
+  const [a, b] = rate.split('/').map(Number);
+  return (MAX_STEPS * STEP * a) / b;
+};
+
+/** The whole number Random draws for a place in the song (the integer hash called lowbias32). */
+function placeHash(place: number): number {
+  let x = place >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x7feb352d);
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x846ca68b);
+  x ^= x >>> 16;
+  return x >>> 0;
+}
+
+/**
+ * The steps before `at` that play its chord in a row, first to last: back to the start of the
+ * pattern, or to the last step with another chord. Rests are passed over.
+ */
+function rowBefore(p: ChordPattern, at: number): number[] {
+  const row: number[] = [];
+  for (let j = at - 1; j >= 0; j--) {
+    const s = p.steps[j];
+    if (!s.gate) continue;
+    if (chordRoot(s) !== chordRoot(p.steps[at]) || s.chord !== p.steps[at].chord) break;
+    row.unshift(j);
+  }
+  return row;
+}
+
+/**
+ * The notes the arpeggiator strikes in step `at` of a pattern when it is step `songStep` of the
+ * song: how far into the step each is struck (in sixths of it), and which note of the chord it
+ * is (0 is the lowest).
+ */
+function strikes(arp: Arp, rate: Rate, p: ChordPattern, at: number, songStep: number): { sixth: number; index: number }[] {
+  const count = CHORD_TYPES[p.steps[at].chord].notes.length;
+  // Where every note of the row is struck, as a place in the pattern: steps that follow each
+  // other keep time from the first of them, and a step after a rest starts on time.
+  const row = [...rowBefore(p, at), at];
+  const places: number[] = [];
+  let first = row[0];
+  row.forEach((j, n) => {
+    if (n > 0 && row[n - 1] !== j - 1) first = j;
+    for (let place = STEP * j; place < STEP * (j + 1); place++) if ((place - STEP * first) % apart(rate) === 0) places.push(place);
+  });
+  // The walk through the chord, a note on for each of them.
+  const up = Array.from({ length: count }, (_, i) => i);
+  // Up-Down goes back down between the ends: 0 1 2 3 2 1.
+  const round = arp === 'Up' ? up : arp === 'Down' ? [...up].reverse() : [...up, ...up.slice(1, -1).reverse()];
+  const out: { sixth: number; index: number }[] = [];
+  let note = -1;
+  places.forEach((place, turn) => {
+    if (count < 2) note = 0;
+    else if (arp === 'Random') {
+      // The first of the row is any note, each one after it any of the others.
+      const h = placeHash(STEP * (songStep - at) + place);
+      note = note < 0 ? h % count : (note + 1 + (h % (count - 1))) % count;
+    } else note = round[turn % round.length];
+    if (place >= STEP * at) out.push({ sixth: place - STEP * at, index: note });
+  });
+  return out;
+}
+
+/** Note `index` of the chord of a step, written out: a step with that note alone, and the step's accent and tie. */
+function single(s: ChordStep, index: number): ChordStep {
+  const midi = chordRoot(s) + CHORD_TYPES[s.chord].notes[index];
+  const oct = midi < CHORD_BASE_NOTE ? -1 : midi < CHORD_BASE_NOTE + 12 ? 0 : 1;
+  return { note: midi - CHORD_BASE_NOTE - 12 * oct, oct, chord: NOTE_CHORD, gate: true, accent: s.accent, tie: s.tie };
+}
+
+/** Step `at` of a pattern as the arpeggiator plays it at a note a step: its chord written out as the one note it strikes. */
+function struck(arp: Arp, p: ChordPattern, at: number, songStep: number): ChordStep {
+  const s = p.steps[at];
+  if (!s.gate) return { ...s };
+  const notes = strikes(arp, '1/16', p, at, songStep);
+  expect(notes.map((n) => n.sixth)).toEqual([0]);
+  return single(s, notes[0].index);
+}
+
+/**
+ * A chord pattern for the arpeggiator: a few chords, each for some steps in a row with rests
+ * among them, any step tied or accented. No note of a chord is above what a step can be given
+ * as its root (so it can be written out), and a root is spelled any way it can be (C3 is the
+ * C of the octave below raised an octave, too): the same chord all the same.
+ *
+ * `grid` is for a song whose notes are to be written out in another tempo, where a step is the
+ * time between two notes: a chord then only starts where such a step does (every `grid` steps;
+ * the first of them `offset` steps before the pattern, for a bar that starts between two), after
+ * a rest or after another chord.
+ */
+function arpPattern(rnd: Rnd, length: number, grid = 1, offset = 0): ChordPattern {
+  const chord = () => {
+    const type = int(rnd, CHORD_COUNT);
+    const top = Math.max(...CHORD_TYPES[type].notes);
+    return { root: LOWEST + int(rnd, HIGHEST - top - LOWEST + 1), type };
+  };
+  const spelled = (root: number) => pick(rnd, ([-1, 0, 1] as const).map((oct) => ({ note: root - CHORD_BASE_NOTE - 12 * oct, oct })).filter((x) => x.note >= 0 && x.note <= 12));
+  let now = chord();
+  const steps: ChordStep[] = [];
+  for (let i = 0; i < MAX_STEPS; i++) {
+    const onGrid = (i + offset) % grid === 0;
+    if (i > 0 && onGrid && rnd() < 0.2 * grid) now = chord();
+    const starts = onGrid || (i > 0 && steps[i - 1].gate);
+    steps.push({ ...spelled(now.root), chord: now.type, gate: starts && rnd() < 0.8, accent: rnd() < 0.25, tie: rnd() < 0.35 });
+  }
+  return { length, steps };
+}
+
+/** A song with nothing but chords in it, and the arpeggiator on. */
+function arpSong(rnd: Rnd, arp: Arp): Song {
+  const song = createEmptySong();
+  song.tempo = 96 + int(rnd, 70);
+  song.shuffle = rnd() < 0.4 ? Math.round(rnd() * 100) / 100 : 0;
+  song.params['chord.arp'] = CHORD_ARPS.indexOf(arp);
+  song.params['chord.mode'] = int(rnd, 2);
+  song.params['chord.release'] = pick(rnd, [0.1, 0.45, 0.7]);
+  song.params['chord.attack'] = pick(rnd, [0, 0.1, 0.3]);
+  return song;
+}
+
+interface ArpRender {
+  name: string;
+  /** The song with the arpeggiator on; the same with it off and the notes written out; the same with it off. */
+  on: string;
+  notes: string;
+  off: string;
+  patternMode: boolean;
+  bars: number;
+  tail: number;
+  sampleRate: number;
+}
+
+describe('core scenarios: the arpeggiator', () => {
+  it('songs with the arpeggiator on, and the same songs with its notes written out', () => {
+    const index: ArpRender[] = [];
+    const write = (name: string, on: Song, notes: Song, patternMode: boolean, bars: number, sampleRate: number) => {
+      const off: Song = { ...on, params: { ...on.params, 'chord.arp': 0 } };
+      writeJson(`${name}_on`, on);
+      writeJson(`${name}_notes`, notes);
+      writeJson(`${name}_off`, off);
+      index.push({ name, on: `${name}_on`, notes: `${name}_notes`, off: `${name}_off`, patternMode, bars, tail: 1, sampleRate });
+    };
+    const copy = (song: Song): Song => JSON.parse(JSON.stringify(song)) as Song;
+    const id = (arp: Arp) => arp.toLowerCase().replace(/-/g, '_');
+    /** Bars of four patterns of these lengths, a silent bar now and then. */
+    const arrange = (rnd: Rnd, song: Song, bars: number, lengths: number[], grid = 1) => {
+      lengths.forEach((length, i) => {
+        song.patterns.chord[i] = arpPattern(rnd, length, grid);
+      });
+      song.arrangement.length = bars;
+      for (const t of TRACK_IDS) song.arrangement.tracks[t] = new Array<number>(bars).fill(0);
+      song.arrangement.tracks.chord = Array.from({ length: bars }, (_, bar) => (bar > 0 && rnd() < 0.12 ? -1 : int(rnd, lengths.length)));
+      song.arrangement.loop = { enabled: false, start: 0, end: bars };
+    };
+
+    // A note a step, in song mode: patterns of several lengths (a short one starts over inside the
+    // bar). The notes take a pattern for each bar, written out over the whole bar: Random is other
+    // notes in every bar.
+    CHORD_ARPS.slice(1).forEach((arp, k) => {
+      for (const n of [0, 1]) {
+        const rnd = scenarioRng(0xa49 + 131 * k + 17 * n);
+        const on = arpSong(rnd, arp);
+        const bars = n === 0 ? 6 : 9;
+        arrange(rnd, on, bars, [MAX_STEPS, MAX_STEPS, 1 + int(rnd, MAX_STEPS), pick(rnd, [3, 5, 7, 12])]);
+        const notes = copy(on);
+        notes.params['chord.arp'] = 0;
+        on.arrangement.tracks.chord.forEach((source, bar) => {
+          if (source < 0) return;
+          const p = on.patterns.chord[source];
+          notes.patterns.chord[bar] = {
+            length: MAX_STEPS,
+            steps: Array.from({ length: MAX_STEPS }, (_, pos) => struck(arp, p, pos % p.length, bar * MAX_STEPS + pos)),
+          };
+          notes.arrangement.tracks.chord[bar] = bar;
+        });
+        write(`core_arp_song_${id(arp)}_${n}`, on, notes, false, bars, (k + n) % 2 === 0 ? 48000 : 44100);
+      }
+    });
+
+    // A note a step, in pattern mode: the selected pattern goes around at its own length, and so
+    // do its notes. Random counts the steps since Play, so its notes are written out for the first
+    // time around.
+    CHORD_ARPS.slice(1).forEach((arp, k) => {
+      const rnd = scenarioRng(0xb07 + 211 * k);
+      const on = arpSong(rnd, arp);
+      const length = arp === 'Random' ? MAX_STEPS : [7, 12, MAX_STEPS][k];
+      const p = arpPattern(rnd, length);
+      on.patterns.chord[5] = p;
+      on.selected.chord = 5;
+      const notes = copy(on);
+      notes.params['chord.arp'] = 0;
+      notes.patterns.chord[5] = { length, steps: p.steps.map((s, at) => (at < length ? struck(arp, p, at, at) : { ...s })) };
+      write(`core_arp_pattern_${id(arp)}`, on, notes, true, arp === 'Random' ? 1 : 3, k % 2 === 0 ? 44100 : 48000);
+    });
+
+    // The other rates. The song is at 120 BPM and 48 kHz, where a step is 6000 frames and the
+    // time between two notes a whole number of them at every rate; it has no shuffle. Its notes
+    // are written out in a song at the tempo where that time is a step: 1/8 at half the tempo,
+    // 1/32 at twice, the triplets at 90 and 180, the dotted eighth at 40, which is as slow as a
+    // song goes (so the quarter notes are played at 160). The bars are as many as make a whole
+    // number of bars there.
+    (['1/8', '1/12', '1/24', '1/32', '1/4', '3/16'] as const).forEach((rate, k) => {
+      const every = apart(rate);
+      // A chord starts every `grid` steps at the closest: where a step of the other song starts.
+      const grid = [1, 2, 3, 4].find((g) => (g * STEP) % every === 0)!;
+      for (const arp of ['Random', (['Up', 'Down', 'Up-Down', 'Up', 'Down', 'Up-Down'] as const)[k]] as const) {
+        const rnd = scenarioRng(0xc11 + 97 * k + (arp === 'Random' ? 0 : 7));
+        const on = arpSong(rnd, arp);
+        const bars = rate === '1/4' ? 16 : rate === '3/16' ? 9 : 8;
+        on.tempo = rate === '1/4' ? 160 : 120;
+        on.shuffle = 0;
+        on.params['chord.arpRate'] = CHORD_ARP_RATES.indexOf(rate);
+        if (MAX_STEPS % grid === 0) {
+          // Patterns that start over inside the bar do so where a step of the other song starts.
+          arrange(rnd, on, bars, [MAX_STEPS, MAX_STEPS, 12, 8], grid);
+        } else {
+          // Three steps to a note: a bar starts on a step of the other song one time in three, so
+          // each bar takes one of the patterns made for where it starts, and none starts over.
+          for (let from = 0; from < grid; from++) for (const n of [0, 1]) on.patterns.chord[2 * from + n] = arpPattern(rnd, MAX_STEPS, grid, from);
+          on.arrangement.length = bars;
+          for (const t of TRACK_IDS) on.arrangement.tracks[t] = new Array<number>(bars).fill(0);
+          on.arrangement.tracks.chord = Array.from({ length: bars }, (_, bar) => (bar > 0 && rnd() < 0.12 ? -1 : 2 * ((bar * MAX_STEPS) % grid) + int(rnd, 2)));
+          on.arrangement.loop = { enabled: false, start: 0, end: bars };
+        }
+        // A tied note is held until the next one, or until a rest: a rest the other song has no
+        // step for (it comes between two notes) would let go of it earlier there. Not tied, then.
+        // The end of the pattern is such a rest when the bar after it starts between two.
+        const same = (a: ChordStep, b: ChordStep) => chordRoot(a) === chordRoot(b) && a.chord === b.chord;
+        for (const p of on.patterns.chord.filter((x) => x.steps.some((y) => y.gate))) {
+          for (let rest = 1; rest <= p.length; rest++) {
+            if ((rest < p.length && p.steps[rest].gate) || !p.steps[rest - 1].gate) continue;
+            // The steps that follow each other up to the rest, and the last of them with a note in it.
+            let first = rest - 1;
+            while (first > 0 && p.steps[first - 1].gate && same(p.steps[first - 1], p.steps[first])) first--;
+            let last = rest - 1;
+            while (strikes(arp, rate, p, last, last).length === 0) last--;
+            if ((STEP * (rest - first)) % every !== 0) p.steps[last].tie = false;
+          }
+        }
+        // Every note of the song, in the step of the other song it falls on.
+        const slots: ChordStep[] = Array.from({ length: (bars * MAX_STEPS * STEP) / every }, emptyChordStep);
+        on.arrangement.tracks.chord.forEach((source, bar) => {
+          if (source < 0) return;
+          const p = on.patterns.chord[source];
+          for (let pos = 0; pos < MAX_STEPS; pos++) {
+            const at = pos % p.length;
+            if (!p.steps[at].gate) continue;
+            const songStep = bar * MAX_STEPS + pos;
+            for (const n of strikes(arp, rate, p, at, songStep)) {
+              const slot = (STEP * songStep + n.sixth) / every;
+              expect(Number.isInteger(slot), `${rate} ${arp}: a note between two steps of the other song`).toBe(true);
+              slots[slot] = single(p.steps[at], n.index);
+            }
+          }
+        });
+        expect(slots.filter((x) => x.gate).length, `${rate} ${arp}: next to no notes`).toBeGreaterThan(slots.length / 4);
+        const notes = copy(on);
+        notes.tempo = (on.tempo * STEP) / every;
+        notes.params['chord.arp'] = 0;
+        const theirs = slots.length / MAX_STEPS;
+        expect(Number.isInteger(theirs) && Number.isInteger(notes.tempo) && notes.tempo >= 40, `${rate}: ${theirs} bars at ${notes.tempo}`).toBe(true);
+        notes.arrangement.length = theirs;
+        for (const t of TRACK_IDS) notes.arrangement.tracks[t] = new Array<number>(theirs).fill(0);
+        notes.arrangement.loop = { enabled: false, start: 0, end: theirs };
+        for (let bar = 0; bar < theirs; bar++) {
+          notes.patterns.chord[bar] = { length: MAX_STEPS, steps: slots.slice(bar * MAX_STEPS, (bar + 1) * MAX_STEPS) };
+          notes.arrangement.tracks.chord[bar] = bar;
+        }
+        write(`core_arp_rate_${rate.startsWith('1/') ? rate.slice(2) : rate.replace('/', '_')}_${id(arp)}`, on, notes, false, bars, 48000);
+      }
+    });
+    writeJson('core_arps', index);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // Live sessions
 // ---------------------------------------------------------------------------------------------
 
@@ -144,9 +451,6 @@ function writeSession(name: string, sampleRate: number, ops: Op[]): void {
   writeJson(name, { sampleRate, frames, ops });
 }
 
-type Rnd = () => number;
-const int = (rnd: Rnd, n: number) => Math.floor(rnd() * n);
-const pick = <T>(rnd: Rnd, list: readonly T[]): T => list[int(rnd, list.length)];
 /** Values that survive JSON as themselves, with the ends of the range now and then. */
 const knob = (rnd: Rnd) => pick(rnd, [0, 1, rnd(), rnd(), rnd(), rnd(), -0.3, 1.7, 0.5]);
 
@@ -506,8 +810,80 @@ describe('core scenarios: live sessions', () => {
     writeSession('core_live_set', 48000, ops);
   });
 
+  it('the arpeggiator switched while the music plays', () => {
+    // Blue Hour has chords from its first bar: short ones, apart from each other. Its second chord
+    // pattern is given a chord held for ten steps too, tied all the way, for the rates to play.
+    // In song mode the arpeggiator and its rate are automated (a menu jumps from value to value,
+    // here between two steps too); in pattern mode they are set by hand, to values off their
+    // lists as well, and once queued for when the pattern starts over.
+    const song = DEMO_SONGS[2].create();
+    const held = song.patterns.chord[1];
+    const chord = held.steps.find((x) => x.gate)!;
+    for (let i = 3; i < 13; i++) held.steps[i] = { ...chord, accent: i === 8, tie: i < 12 };
+    song.selected.chord = 1;
+    const arp = PARAMS.findIndex((p) => p.id === 'chord.arp');
+    const rate = PARAMS.findIndex((p) => p.id === 'chord.arpRate');
+    const at = (r: Rate) => CHORD_ARP_RATES.indexOf(r);
+    const events: AutomationEvent[] = [
+      { t: 0, p: 'chord.arp', v: 0 },
+      { t: 16, p: 'chord.arp', v: 1 },
+      { t: 32, p: 'chord.arp', v: 3 },
+      { t: 40, p: 'chord.arp', v: 4 },
+      { t: 56.5, p: 'chord.arp', v: 2 },
+      { t: 72, p: 'chord.arp', v: 0 },
+      { t: 0, p: 'chord.arpRate', v: at('1/16') },
+      { t: 16, p: 'chord.arpRate', v: at('1/32') },
+      { t: 24, p: 'chord.arpRate', v: at('1/8') },
+      { t: 32, p: 'chord.arpRate', v: at('1/12') },
+      { t: 48, p: 'chord.arpRate', v: at('1/24') },
+      { t: 60.25, p: 'chord.arpRate', v: at('1/32') },
+      { t: 72, p: 'chord.arpRate', v: at('1/16') },
+    ];
+    song.automation = [...song.automation, ...events].map((e, i) => ({ e, i })).sort((a, b) => a.e.t - b.e.t || a.i - b.i).map((x) => x.e);
+    const ops: Op[] = [];
+    const m = (x: unknown) => ops.push({ op: 'm', m: x });
+    const run = (blocks: number) => {
+      for (let k = 0; k < blocks; k++) ops.push({ op: 'p', n: 128 });
+    };
+    // About 0.12 s a step at this tempo: 740 blocks is roughly a bar.
+    run(8);
+    m({ t: 'load', song });
+    m({ t: 'mode', mode: 'song' });
+    m({ t: 'play', bar: 0 });
+    // Five bars: off; up, two notes a step and then one every two; up and down then random, in
+    // triplets; random and then down from between two steps, in faster triplets and then two a
+    // step from inside a step; off.
+    run(3700);
+    m({ t: 'p', i: arp, v: 1 }); // by hand, after the last point of its automation
+    m({ t: 'p', i: rate, v: at('1/8') });
+    run(700);
+    m({ t: 'stop' });
+    run(300);
+    m({ t: 'mode', mode: 'pattern' });
+    m({ t: 'play', bar: 0 });
+    m({ t: 'p', i: arp, v: 4 });
+    m({ t: 'p', i: rate, v: at('1/24') });
+    run(1500);
+    m({ t: 'pq', i: arp, v: 2 }); // waits for the chord pattern to start over
+    m({ t: 'pq', i: rate, v: at('3/16') });
+    run(1500);
+    m({ t: 'p', i: arp, v: 9 }); // past the end of the list: the last one
+    m({ t: 'p', i: rate, v: 9 });
+    run(300);
+    m({ t: 'p', i: arp, v: -3 }); // off, with a note of the arpeggiator still to come in the step
+    run(300);
+    m({ t: 'p', i: arp, v: 2.5 }); // between two: rounded
+    m({ t: 'p', i: rate, v: -3 }); // before the start of the list: the first one, a note every four steps
+    run(700);
+    m({ t: 'p', i: rate, v: at('1/32') });
+    run(410);
+    m({ t: 'stop' }); // inside a step
+    run(600);
+    writeSession('core_live_arp', 48000, ops);
+  });
+
   it('random sessions', () => {
-    const index: string[] = ['core_live_app', 'core_live_set'];
+    const index: string[] = ['core_live_app', 'core_live_set', 'core_live_arp'];
     const plan: [number, number, number, { garbage?: boolean; blocks?: 'web' | 'mixed' }][] = [
       [1, 48000, 10, { blocks: 'web' }],
       [2, 44100, 10, { blocks: 'web' }],

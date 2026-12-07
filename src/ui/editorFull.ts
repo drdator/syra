@@ -5,6 +5,7 @@
  * screen, not of the song, so it lives here and not in the store.
  */
 import { createSignal } from 'solid-js';
+import { PHONE_LAYOUT } from './phoneLayout';
 
 const [editorsFull, setEditorsFull] = createSignal(false);
 
@@ -19,11 +20,8 @@ export function closeEditorsFull(): void {
   setEditorsFull(false);
 }
 
-/** The phone layout (the same query as in styles.css): the only one with full-screen editors. */
-const PHONE_LAYOUT = '(orientation: landscape) and (max-height: 500px)';
-
 /**
- * Leave the mode when the screen leaves the phone layout (the phone is turned upright, a window is
+ * Leave the mode when the screen leaves the phone layout, the only one with full-screen editors (the phone is turned upright, a window is
  * made larger): the other layouts have no button to get out of it. Returns the undo.
  */
 export function closeEditorsFullOutsidePhoneLayout(): () => void {

@@ -244,7 +244,7 @@ export function agentTools(store: AppStore): Record<string, AgentTool> {
         bass2: 'a second mono bass synth, same notation',
         drumA: `drum machine, 808 style; voices ${KIT_VOICES.drumA.join(' ')}`,
         drumB: `drum machine, 909 style; voices ${KIT_VOICES.drumB.join(' ')}`,
-        chord: 'polyphonic FM chord synth: one chord per step',
+        chord: 'polyphonic FM chord synth: one chord per step. With the param chord.arp on (Up, Down, Up-Down, Random) the notes of a chord are struck one at a time instead, walking through the chord and starting over with every new chord; chord.arpRate is how often (1/16: a note for every step with a chord; at the other rates, steps with the same chord that follow each other hold it down and the notes are struck that far apart)',
         pcf: 'pattern-controlled filter: each x opens a filter on the channel pcf.target names',
       },
       chords: CHORD_TYPES.map((c) => c.id),

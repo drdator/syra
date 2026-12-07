@@ -1100,6 +1100,21 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     engine.setPattern(track, index, clone(state.song.patterns[track][index]) as AnyPattern);
   }
 
+  /** The open stroke (see beginStroke): the step edits made while it is open are one undo step. */
+  let stroke: string | null = null;
+  const stepCheckpoint = () => (stroke === null ? checkpoint() : checkpoint(stroke, true));
+
+  function beginStroke() {
+    // A key of its own: the edits of no other stroke, before or after, are in its undo step.
+    stroke = `stroke:${++editCounter}`;
+  }
+
+  function endStroke() {
+    if (stroke === null) return;
+    closeGroup(stroke);
+    stroke = null;
+  }
+
   function setBassStep(device: BassId, step: number, patch: Partial<BassStep>) {
     if (!isBassTrack(device) || !validStep(step) || !patch) return;
     const idx = state.song.selected[device];
@@ -1110,7 +1125,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     for (const k of ['gate', 'accent', 'slide'] as const) if (typeof patch[k] === 'boolean') next[k] = patch[k];
     const keys = (Object.keys(next) as (keyof BassStep)[]).filter((k) => next[k] !== cur[k]);
     if (!keys.length) return;
-    checkpoint();
+    stepCheckpoint();
     batch(() => {
       for (const k of keys) setState('song', 'patterns', device, idx, 'steps', step, k, next[k] as never);
     });
@@ -1128,7 +1143,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     for (const k of ['gate', 'accent', 'tie'] as const) if (typeof patch[k] === 'boolean') next[k] = patch[k];
     const keys = (Object.keys(next) as (keyof ChordStep)[]).filter((k) => next[k] !== cur[k]);
     if (!keys.length) return;
-    checkpoint();
+    stepCheckpoint();
     batch(() => {
       for (const k of keys) setState('song', 'patterns', 'chord', idx, 'steps', step, k, next[k] as never);
     });
@@ -1535,6 +1550,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     selectPattern,
     setBassStep,
     setChordStep,
+    beginStroke,
+    endStroke,
     setDrumHit,
     setPcfStep,
     setPatternLength,

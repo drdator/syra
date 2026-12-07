@@ -4,14 +4,28 @@
  * code around it.)
  */
 import { describe, expect, it } from 'vitest';
+import { CHORD_ARPS, CHORD_ARP_RATES, CHORD_TYPES } from '../../model/chords';
 import { DEMO_SONGS } from '../../model/demo';
+import { createEmptySong, emptyChordStep } from '../../model/factory';
+import { MAX_STEPS, TRACK_IDS } from '../../model/ids';
 import { PARAM_IDS, paramIndex } from '../../model/params';
+import type { ChordPattern, ChordStep, Song } from '../../model/types';
 import type { ToWorklet } from '../protocol';
 import { LiveCore, peakOf, wasm } from '../test/wasm';
 import { WasmCore } from './api';
 import { renderSongToFloat } from './render';
 
 const encoder = new TextEncoder();
+
+/** The place of a chord in the list of them. */
+const type = (id: string) => CHORD_TYPES.findIndex((c) => c.id === id);
+/** A chord pattern with these steps; a step left out is a rest. */
+const pattern = (steps: (Partial<ChordStep> | undefined)[]): ChordPattern => ({
+  length: MAX_STEPS,
+  steps: Array.from({ length: MAX_STEPS }, (_, i) => ({ ...emptyChordStep(), ...(steps[i] ? { gate: true, ...steps[i] } : {}) })),
+});
+/** Whether two renders are the very same samples. */
+const same = (a: Float32Array, b: Float32Array) => Buffer.from(a.buffer).equals(Buffer.from(b.buffer));
 
 describe('the WebAssembly engine', () => {
   it('renders every demo song: loud, clean, and the same every time', async () => {
@@ -29,6 +43,154 @@ describe('the WebAssembly engine', () => {
       expect(Buffer.from(again.left.buffer).equals(Buffer.from(first.left.buffer)), demo.name).toBe(true);
       expect(Buffer.from(again.right.buffer).equals(Buffer.from(first.right.buffer)), demo.name).toBe(true);
     }
+  });
+
+  it('plays the arpeggiator: a chord a step at a time, the very samples of its notes written out', async () => {
+    const song = (arp: (typeof CHORD_ARPS)[number], steps: Partial<ChordStep>[]) => {
+      const s = createEmptySong();
+      s.params['chord.arp'] = CHORD_ARPS.indexOf(arp);
+      s.patterns.chord[0] = pattern(steps);
+      return s;
+    };
+    const render = (s: Song) => renderSongToFloat(wasm, s, { mode: 'pattern', bars: 1, tailSeconds: 0.5 }, 0);
+
+    // A minor (A3 C4 E4) on five steps, the fourth tied into the fifth and a rest among them; then
+    // F major (F3 A3 C4) on three, one accented.
+    const am = { note: 9, oct: 0, chord: type('min') } as const;
+    const f = { note: 5, oct: 0, chord: type('maj') } as const;
+    const chords = [am, am, undefined, am, { ...am, tie: true }, am, f, { ...f, accent: true }, f] as Partial<ChordStep>[];
+    // The same steps with one note on each.
+    const note = type('note');
+    const [F3, A3, C4, E4] = [{ note: 5, oct: 0 }, { note: 9, oct: 0 }, { note: 0, oct: 1 }, { note: 4, oct: 1 }].map((n) => ({ ...n, chord: note }));
+    const written = (notes: { note: number; oct: number; chord: number }[]) => {
+      const out = [...notes] as (Partial<ChordStep> | undefined)[];
+      out.splice(2, 0, undefined);
+      out[4] = { ...out[4], tie: true };
+      out[7] = { ...out[7], accent: true };
+      return out as Partial<ChordStep>[];
+    };
+    const walks: [(typeof CHORD_ARPS)[number], { note: number; oct: number; chord: number }[]][] = [
+      // Every chord from its lowest note, the rest passed over...
+      ['Up', [A3, C4, E4, A3, C4, F3, A3, C4]],
+      // ...or from its highest...
+      ['Down', [E4, C4, A3, E4, C4, C4, A3, F3]],
+      // ...or up and back down between the ends.
+      ['Up-Down', [A3, C4, E4, C4, A3, F3, A3, C4]],
+    ];
+    const whole = await render(song('Off', chords));
+    expect(peakOf(whole.left)).toBeGreaterThan(0.05);
+    for (const [arp, notes] of walks) {
+      const played = await render(song(arp, chords));
+      const expected = await render(song('Off', written(notes)));
+      expect(same(played.left, expected.left) && same(played.right, expected.right), arp).toBe(true);
+      expect(same(played.left, whole.left), arp).toBe(false);
+    }
+    // Random is some note of the chord on every step, never the one before it, and the same ones
+    // every time; a single note has nowhere to go.
+    const random = await render(song('Random', chords));
+    expect(same(random.left, (await render(song('Random', chords))).left)).toBe(true);
+    for (const [arp, notes] of walks) expect(same(random.left, (await render(song('Off', written(notes)))).left), arp).toBe(false);
+    const single = written(walks[0][1]);
+    expect(same((await render(song('Random', single))).left, (await render(song('Off', single))).left)).toBe(true);
+  });
+
+  it('plays the arpeggiator at other rates: notes that far apart while the steps of a chord follow each other', async () => {
+    // At 120 BPM and 48 kHz a step is 6000 frames, and the time from one note to the next a whole
+    // number of frames at every rate. A song of `bars` bars with these chord steps in its first.
+    const song = (tempo: number, bars: number, steps: (Partial<ChordStep> | undefined)[], params: Partial<Song['params']> = {}) => {
+      const s = createEmptySong();
+      s.tempo = tempo;
+      Object.assign(s.params, params);
+      s.patterns.chord[0] = pattern(steps);
+      s.arrangement.length = bars;
+      for (const t of TRACK_IDS) s.arrangement.tracks[t] = new Array<number>(bars).fill(1);
+      s.arrangement.tracks.chord[0] = 0;
+      s.arrangement.loop = { enabled: false, start: 0, end: bars };
+      return s;
+    };
+    const render = (s: Song) => renderSongToFloat(wasm, s, { mode: 'song', tailSeconds: 0.5, sampleRate: 48000 }, 0);
+    // Single notes, written as "A3~ C4^ -": ~ tied, ^ accented, - a rest.
+    const NOTES: Record<string, Pick<ChordStep, 'note' | 'oct'>> = { A3: { note: 9, oct: 0 }, C4: { note: 0, oct: 1 }, E4: { note: 4, oct: 1 } };
+    const written = (notes: string): (Partial<ChordStep> | undefined)[] =>
+      notes.split(' ').map((n) => (n === '-' ? undefined : { ...NOTES[n.slice(0, 2)], chord: type('note'), tie: n.endsWith('~'), accent: n.endsWith('^') }));
+    const arp = (rate: (typeof CHORD_ARP_RATES)[number]) => ({ 'chord.arp': CHORD_ARPS.indexOf('Up'), 'chord.arpRate': CHORD_ARP_RATES.indexOf(rate) });
+
+    // A minor (A3 C4 E4) on eight steps in a row: the first two tied, the fifth accented.
+    const am: Partial<ChordStep> = { note: 9, oct: 0, chord: type('min') };
+    const held = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ ...am, tie: i < 2, accent: i === 4 }));
+    const played = async (rate: (typeof CHORD_ARP_RATES)[number], tempo = 120, bars = 4) => render(song(tempo, bars, held, arp(rate)));
+    // The same notes in a song as much faster or slower as makes its steps the time between two
+    // notes, and as long: a note takes the tie and the accent of the step it is struck in. (A
+    // song is no slower than 40 BPM, so the slow rates are played faster, or for fewer bars.)
+    const rates: [(typeof CHORD_ARP_RATES)[number], [number, number], [number, number], string][] = [
+      // Every fourth step: steps 1 and 5.
+      ['1/4', [160, 4], [40, 1], 'A3~ C4^'],
+      // Every third: steps 1, 4 and 7.
+      ['3/16', [120, 3], [40, 1], 'A3~ C4 E4'],
+      // Every other step: steps 1, 3, 5 and 7.
+      ['1/8', [120, 4], [60, 2], 'A3~ C4 E4^ A3'],
+      // Three in the time of four steps.
+      ['1/12', [120, 4], [90, 3], 'A3~ C4~ E4 A3^ C4 E4'],
+      // Three in the time of two.
+      ['1/24', [120, 4], [180, 6], 'A3~ C4~ E4~ A3 C4 E4 A3^ C4^ E4 A3 C4 E4'],
+      // Two a step.
+      ['1/32', [120, 4], [240, 8], 'A3~ C4~ E4~ A3~ C4 E4 A3 C4 E4^ A3^ C4 E4 A3 C4 E4 A3'],
+    ];
+    expect(rates.map((r) => r[0])).toEqual(CHORD_ARP_RATES.filter((r) => r !== '1/16'));
+    const step = await played('1/16');
+    expect(same(step.left, (await render(song(120, 4, written('A3~ C4~ E4 A3 C4^ E4 A3 C4')))).left)).toBe(true);
+    for (const [rate, [tempo, bars], [theirTempo, theirBars], notes] of rates) {
+      const a = await played(rate, tempo, bars);
+      const b = await render(song(theirTempo, theirBars, written(notes)));
+      expect(a.left.length, rate).toBe(b.left.length);
+      expect(same(a.left, b.left) && same(a.right, b.right), rate).toBe(true);
+      expect(same(a.left, (await played('1/16', tempo, bars)).left), rate).toBe(false);
+    }
+
+    // Steps 1 and 2, a rest, steps 4 to 7, at 1/8: a step after a rest starts on time, so the notes
+    // are on steps 1, 4 and 6, a step long each (a tied note lasts until the rest after it), and
+    // the walk through the chord goes on over the rest.
+    const apart = [am, am, undefined, am, am, am, am];
+    const a = await render(song(120, 2, apart, arp('1/8')));
+    const b = await render(song(120, 2, written('A3~ - - C4~ - E4~ -')));
+    expect(same(a.left, b.left) && same(a.right, b.right)).toBe(true);
+    // Chords apart from each other are a note each at 1/8, as at 1/16 but twice as long.
+    const stabs = [am, undefined, undefined, am, undefined, undefined, am];
+    const c = await render(song(120, 2, stabs, arp('1/8')));
+    expect(same(c.left, (await render(song(120, 2, written('A3~ - - C4~ - - E4~')))).left)).toBe(true);
+    expect(same(c.left, (await render(song(120, 2, stabs, arp('1/16')))).left)).toBe(false);
+  });
+
+  it('the octave chord is a note and the same note an octave up: the arpeggiator leaps between the two', async () => {
+    const song = (arp: (typeof CHORD_ARPS)[number], steps: Partial<ChordStep>[]) => {
+      const s = createEmptySong();
+      s.params['chord.arp'] = CHORD_ARPS.indexOf(arp);
+      s.patterns.chord[0] = pattern(steps);
+      return s;
+    };
+    const render = async (arp: (typeof CHORD_ARPS)[number], steps: Partial<ChordStep>[]) =>
+      (await renderSongToFloat(wasm, song(arp, steps), { mode: 'pattern', bars: 1, tailSeconds: 0.5 }, 0)).left;
+    // A3 as an octave on six steps, and the two notes of it by themselves.
+    const octaves = [0, 1, 2, 3, 4, 5].map((i): Partial<ChordStep> => ({ note: 9, oct: 0, chord: type('octave'), accent: i === 3 }));
+    const low: Partial<ChordStep> = { note: 9, oct: 0, chord: type('note') };
+    const high: Partial<ChordStep> = { note: 9, oct: 1, chord: type('note') };
+    const leaps = (first: Partial<ChordStep>, second: Partial<ChordStep>) => octaves.map((o, i) => ({ ...(i % 2 === 0 ? first : second), accent: o.accent }));
+
+    const up = await render('Up', octaves);
+    const down = await render('Down', octaves);
+    expect(same(up, await render('Off', leaps(low, high)))).toBe(true);
+    expect(same(down, await render('Off', leaps(high, low)))).toBe(true);
+    // Up and down is the same leap, and so is Random, which never plays a note twice in a row:
+    // it only chooses which of the two comes first.
+    expect(same(await render('Up-Down', octaves), up)).toBe(true);
+    const random = await render('Random', octaves);
+    expect(same(random, up) || same(random, down)).toBe(true);
+    // Without the arpeggiator both notes sound at once: neither of them alone.
+    const both = await render('Off', octaves);
+    expect(peakOf(both)).toBeGreaterThan(0.05);
+    expect(same(both, await render('Off', leaps(low, low)))).toBe(false);
+    expect(same(both, await render('Off', leaps(high, high)))).toBe(false);
+    expect(same(both, up)).toBe(false);
   });
 
   it('reports progress and yields while rendering', async () => {

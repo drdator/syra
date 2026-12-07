@@ -128,8 +128,11 @@ export function PatternStatus(props: { track: TrackId }) {
   );
 }
 
-/** Length and editing tools for the selected pattern of one track. */
-export function PatternTools(props: { track: TrackId }) {
+/**
+ * Length and editing tools for the selected pattern of one track. `extra` are the track's own:
+ * they lead the tools at the right, so that those are in the same place on every track.
+ */
+export function PatternTools(props: { track: TrackId; extra?: JSX.Element }) {
   const { state, actions } = useStore();
   const track = props.track;
   const pattern = () => state.song.patterns[track][state.song.selected[track]];
@@ -174,6 +177,7 @@ export function PatternTools(props: { track: TrackId }) {
         </span>
       </Show>
       <span class="tool-spacer" />
+      {props.extra}
       <span class="tool-group">
         {tool('randomize', <Dice />, 'Random: replace this pattern with a random one', true)}
         {tool('clear', <Eraser />, 'Clear every step of this pattern', true)}

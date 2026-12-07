@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'solid-js/web';
+import { unwrap } from 'solid-js/store';
 import type { Actions } from '../app/types';
+import { CHORD_TYPES } from '../model/chords';
 import { DEMO_SONGS } from '../model/demo';
 import { PARAMS, PARAM_IDS } from '../model/params';
 import { App } from './App';
 import { createFakeStore, type FakeStore } from './dev/fakeStore';
 import { closeEditorsFull, editorsFull } from './editorFull';
+import { phoneLayout, watchPhoneLayout } from './phoneLayout';
 import { showPage } from './page';
 
 let store: FakeStore;
@@ -75,7 +78,7 @@ describe('help', () => {
 
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params, beside the mixer page', () => {
-    expect(PARAMS.length).toBe(158);
+    expect(PARAMS.length).toBe(160);
     const counts = new Map<string, number>();
     for (const el of $$('[data-param]')) {
       if (el.closest('.mixer')) continue;
@@ -148,6 +151,89 @@ describe('chord synth: mode', () => {
     expect(spies.setParam).toHaveBeenLastCalledWith('chord.mode', 0);
     expect(selector.getAttribute('aria-label')).toBe('Chords Ratio');
     expect(bright.getAttribute('aria-label')).toBe('Chords FM');
+  });
+
+  it('Arp and its Rate are lists among the tools of the pattern, and say how the chords are played', () => {
+    const arp = $<HTMLSelectElement>('select[data-param="chord.arp"]');
+    // Not among the controls of the sound, which are as they were (and the panel as tall as it was)...
+    expect($$('.module-chord .ctl-group.sound [data-param]').map((el) => el.dataset.param!.split('.')[1])).toEqual(['mode', 'ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent']);
+    // ...but in a box of their own at the right of the tools, before the ones every track has there.
+    const box = arp.closest<HTMLElement>('.module-chord .pattern-tools .arp-tools')!;
+    expect(box).not.toBeNull();
+    expect([box.getAttribute('role'), box.getAttribute('aria-label')]).toEqual(['group', 'Arpeggiator']);
+    expect(Array.from(box.querySelectorAll<HTMLElement>('[data-param]')).map((el) => el.dataset.param)).toEqual(['chord.arp', 'chord.arpRate']);
+    expect(box.previousElementSibling!.className).toBe('tool-spacer');
+    expect(box.nextElementSibling!.querySelector('[data-op="randomize"]')).not.toBeNull();
+    // The other tracks have no such tools.
+    expect($$('.arp-tools')).toHaveLength(1);
+    expect(arp.getAttribute('aria-label')).toBe('Chords Arp');
+    expect(arp.closest('.ctl')!.querySelector('.ctl-label')!.textContent).toBe('Arp');
+    expect(arp.closest('.ctl')!.getAttribute('title')).toContain('one at a time');
+    expect(Array.from(arp.options).map((o) => o.textContent!.trim())).toEqual(['Off', 'Up', 'Down', 'Up-Down', 'Random']);
+    // Off until it is asked for.
+    expect(arp.value).toBe('0');
+    arp.value = '3';
+    arp.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(spies.setParam).toHaveBeenLastCalledWith('chord.arp', 3);
+    expect(arp.value).toBe('3');
+    // A preset is a sound: it leaves the arpeggiator as it is.
+    const presets = $<HTMLSelectElement>('.module-chord [data-preset]');
+    presets.value = '2';
+    presets.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(Object.keys(spies.setParams.mock.calls.at(-1)![0] as object).filter((id) => id.startsWith('chord.arp'))).toEqual([]);
+    expect(arp.value).toBe('3');
+    // How often it plays a note: a note a step until another rate is asked for.
+    const rate = $<HTMLSelectElement>('select[data-param="chord.arpRate"]');
+    expect(rate.closest('.ctl')!.previousElementSibling).toBe(arp.closest('.ctl'));
+    expect(rate.getAttribute('aria-label')).toBe('Chords Arp Rate');
+    expect(rate.closest('.ctl')!.querySelector('.ctl-label')!.textContent).toBe('Rate');
+    expect(rate.closest('.ctl')!.getAttribute('title')).toContain('How often');
+    expect(Array.from(rate.options).map((o) => o.textContent!.trim())).toEqual(['1/4', '3/16', '1/8', '1/12', '1/16', '1/24', '1/32']);
+    expect(rate.selectedOptions[0].textContent!.trim()).toBe('1/16');
+    rate.value = '1';
+    rate.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(spies.setParam).toHaveBeenLastCalledWith('chord.arpRate', 1);
+    expect(rate.selectedOptions[0].textContent!.trim()).toBe('3/16');
+    // The automation lane lists it among the controls of the chords.
+    expect($<HTMLOptionElement>('[data-lane-param] optgroup[label="Chords"] option[value="chord.arp"]').textContent!.trim()).toBe('Chords Arp');
+    expect($<HTMLOptionElement>('[data-lane-param] optgroup[label="Chords"] option[value="chord.arpRate"]').textContent!.trim()).toBe('Chords Arp Rate');
+  });
+
+  it('on a phone the arpeggiator is under the knobs: the tools of the pattern have no room for it there', () => {
+    let listener: (() => void) | undefined;
+    const query = {
+      matches: true,
+      addEventListener: (_type: string, fn: () => void) => {
+        listener = fn;
+      },
+      removeEventListener: vi.fn(),
+    };
+    const matchMedia = vi.fn(() => query);
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      const stop = watchPhoneLayout();
+      expect(matchMedia).toHaveBeenCalledWith('(orientation: landscape) and (max-height: 500px)');
+      expect(phoneLayout()).toBe(true);
+      // After the synth's own controls, in the order of the panel; each control once on the page.
+      expect($$('.module-chord .ctl-group.sound [data-param]').map((el) => el.dataset.param!.split('.')[1])).toEqual(['mode', 'ratio', 'fm', 'decay', 'attack', 'release', 'detune', 'accent', 'arp', 'arpRate']);
+      expect($$('.arp-tools')).toHaveLength(0);
+      expect($$('[data-param="chord.arp"], [data-param="chord.arpRate"]')).toHaveLength(2);
+      // They are the same controls there.
+      const rate = $<HTMLSelectElement>('select[data-param="chord.arpRate"]');
+      rate.value = '0';
+      rate.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(spies.setParam).toHaveBeenLastCalledWith('chord.arpRate', 0);
+      // The phone is turned upright, or the window made larger: back among the tools, as it was set.
+      query.matches = false;
+      listener!();
+      expect(phoneLayout()).toBe(false);
+      expect($$('.module-chord .ctl-group.sound .pselect')).toHaveLength(0);
+      expect($<HTMLSelectElement>('.arp-tools select[data-param="chord.arpRate"]').value).toBe('0');
+      stop();
+      expect(query.removeEventListener).toHaveBeenCalledWith('change', listener);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('the automation lane and the control menu call them the same', () => {
@@ -469,7 +555,8 @@ describe('actions', () => {
   it('chord note cell places a chord on that root, auditions it, and a second click makes a rest', () => {
     const cell = $('[data-track="chord"][data-step="3"][data-note="0"]');
     cell.click();
-    expect(spies.setChordStep).toHaveBeenLastCalledWith(3, { note: 0, gate: true });
+    // A new step gets the chord named at the label of the Chord row: a minor seventh until another is picked.
+    expect(spies.setChordStep).toHaveBeenLastCalledWith(3, { note: 0, gate: true, chord: 3 });
     expect(spies.auditionChord).toHaveBeenLastCalledWith(3);
     expect(cell.classList.contains('on')).toBe(true);
     // The step's chord is the default minor seventh: C, D#, G, A#. Its other notes are marked.
@@ -491,7 +578,9 @@ describe('actions', () => {
     };
     const name = (step: number) => $(`select[data-track="chord"][data-step="${step}"]`).parentElement!.querySelector('.chord-cell-name')!.textContent!.trim();
     const sel = $<HTMLSelectElement>('select[data-track="chord"][data-step="5"]');
-    expect(sel.options).toHaveLength(13);
+    // No chord, and the thirteen there are; the last is the octave, made for the arpeggiator.
+    expect(sel.options).toHaveLength(14);
+    expect(sel.options[13].textContent!.trim()).toBe('Octave');
     expect(sel.value).toBe('-1');
     expect(name(5)).toBe('');
 
@@ -529,6 +618,310 @@ describe('actions', () => {
     expect(spies.setChordStep).toHaveBeenLastCalledWith(2, { oct: 1 });
     $('[data-track="chord"][data-step="2"][data-flag="up"]').click();
     expect(spies.setChordStep).toHaveBeenLastCalledWith(2, { oct: 0 });
+  });
+
+  describe('painting in the bass and chord rolls with a mouse', () => {
+    const note = (t: string, step: number, n: number) => $(`.note-cell[data-track="${t}"][data-step="${step}"][data-note="${n}"]`);
+    const flag = (t: string, step: number, f: string) => $(`.flag-cell[data-track="${t}"][data-step="${step}"][data-flag="${f}"]`);
+    /** A move with the button still down (the right one: 2). */
+    const held = { buttons: 1 };
+    const up = () => window.dispatchEvent(new Event('pointerup'));
+    const bass = () => unwrap(store.state.song.patterns.bass2[store.state.song.selected.bass2]).steps;
+    const chords = () => unwrap(store.state.song.patterns.chord[store.state.song.selected.chord]).steps;
+    const notes = (steps: readonly { gate: boolean; note: number }[], n = 10) => steps.slice(0, n).map((s) => (s.gate ? s.note : '-')).join(' ');
+    const which = (steps: readonly object[], key: string) => steps.flatMap((s, i) => ((s as Record<string, unknown>)[key] ? [i] : []));
+    /** The click a browser sends after the button of a mouse went down and up on a cell. */
+    const clicked = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+
+    beforeEach(() => {
+      // Patterns with nothing in them.
+      store.actions.selectPattern('bass2', 20);
+      store.actions.selectPattern('chord', 20);
+      expect(notes(bass(), 16) + notes(chords(), 16)).not.toMatch(/\d/);
+      for (const name of ['setBassStep', 'setChordStep', 'auditionBass', 'auditionChord', 'beginStroke', 'endStroke'] as const) spies[name].mockClear();
+    });
+
+    it('a drag among the notes draws them: every step crossed takes the note of the row, as one undo step', () => {
+      pointer('pointerdown', note('bass2', 2, 5));
+      expect(spies.setBassStep).toHaveBeenLastCalledWith('bass2', 2, { note: 5, gate: true });
+      expect(spies.auditionBass).toHaveBeenLastCalledWith('bass2', 2);
+      // Along the row: the same note again, which is not played again.
+      pointer('pointerover', note('bass2', 3, 5), held);
+      expect(notes(bass())).toBe('- - 5 5 - - - - - -');
+      expect(spies.auditionBass).toHaveBeenCalledTimes(1);
+      // Up and down in a step moves its note, and the new one is heard.
+      pointer('pointerover', note('bass2', 3, 7), held);
+      expect(notes(bass())).toBe('- - 5 7 - - - - - -');
+      expect(spies.auditionBass).toHaveBeenLastCalledWith('bass2', 3);
+      // A fast drag skips cells: the steps in between are on the line to where it is now.
+      pointer('pointerover', note('bass2', 7, 11), held);
+      expect(notes(bass())).toBe('- - 5 7 8 9 10 11 - -');
+      expect(spies.auditionBass).toHaveBeenLastCalledWith('bass2', 7);
+      expect(spies.auditionBass).toHaveBeenCalledTimes(3);
+      // And back down to the left, over the notes that are there.
+      pointer('pointerover', note('bass2', 5, 0), held);
+      expect(notes(bass())).toBe('- - 5 7 8 0 6 11 - -');
+      // Off the notes nothing is drawn, and nothing else is done to the steps there.
+      const before = JSON.stringify(bass());
+      pointer('pointerover', flag('bass2', 4, 'accent'), held);
+      pointer('pointerover', flag('bass2', 9, 'slide'), held);
+      expect(JSON.stringify(bass())).toBe(before);
+      up();
+      expect(spies.beginStroke).toHaveBeenCalledTimes(1);
+      expect(spies.endStroke).toHaveBeenCalledTimes(1);
+
+      // The click that comes after the button is not one more edit, and nothing is drawn with the button up.
+      const calls = spies.setBassStep.mock.calls.length;
+      clicked(note('bass2', 5, 0));
+      pointer('pointerover', note('bass2', 9, 3), held);
+      pointer('pointerover', note('bass2', 9, 4));
+      expect(spies.setBassStep).toHaveBeenCalledTimes(calls);
+      expect(note('bass2', 5, 0).classList.contains('on')).toBe(true);
+
+      store.actions.undo();
+      expect(notes(bass(), 16)).not.toMatch(/\d/);
+      expect(store.state.canUndo).toBe(false);
+    });
+
+    it('a button let go where nothing heard it ends the drag at the next move', () => {
+      pointer('pointerdown', note('bass2', 2, 5));
+      pointer('pointerover', note('bass2', 4, 5)); // no button down
+      pointer('pointerover', note('bass2', 6, 5), held);
+      expect(notes(bass())).toBe('- - 5 - - - - - - -');
+      expect(spies.endStroke).toHaveBeenCalledTimes(1);
+    });
+
+    it('started on a note, or with the right button, a drag erases', () => {
+      for (let i = 1; i <= 8; i++) store.actions.setBassStep('bass2', i, { note: i, gate: true });
+      pointer('pointerdown', note('bass2', 2, 2));
+      expect(spies.setBassStep).toHaveBeenLastCalledWith('bass2', 2, { gate: false });
+      // On any row, and over the steps in between.
+      pointer('pointerover', note('bass2', 4, 9), held);
+      expect(notes(bass())).toBe('- 1 - - - 5 6 7 8 -');
+      up();
+      // The right button erases from a cell with no note as well, and on its way over the settings.
+      pointer('pointerdown', note('bass2', 6, 0), { button: 2 });
+      pointer('pointerover', flag('bass2', 7, 'slide'), { buttons: 2 });
+      expect(notes(bass())).toBe('- 1 - - - 5 - - 8 -');
+      up();
+      // So does Ctrl with the only button of a Mac's mouse; neither opens the menu of the browser.
+      pointer('pointerdown', note('bass2', 5, 12), { ctrlKey: true });
+      up();
+      expect(notes(bass())).toBe('- 1 - - - - - - 8 -');
+      const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      note('bass2', 5, 12).dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(true);
+      expect(spies.auditionBass).not.toHaveBeenCalled();
+      // Three drags: three steps to undo.
+      for (let k = 0; k < 3; k++) store.actions.undo();
+      expect(notes(bass())).toBe('- 1 2 3 4 5 6 7 8 -');
+    });
+
+    it('a drag along a row of settings sets every step crossed the same as the first', () => {
+      pointer('pointerdown', flag('bass2', 2, 'slide'));
+      expect(spies.setBassStep).toHaveBeenLastCalledWith('bass2', 2, { slide: true });
+      pointer('pointerover', flag('bass2', 5, 'slide'), held);
+      // Strayed up among the notes: the row it started on still counts, and no note is drawn.
+      pointer('pointerover', note('bass2', 7, 4), held);
+      up();
+      expect(which(bass(), 'slide')).toEqual([2, 3, 4, 5, 6, 7]);
+      expect(notes(bass(), 16)).not.toMatch(/\d/);
+      // From one that is on, the drag switches off.
+      pointer('pointerdown', flag('bass2', 4, 'slide'));
+      pointer('pointerover', flag('bass2', 2, 'slide'), held);
+      up();
+      expect(which(bass(), 'slide')).toEqual([5, 6, 7]);
+      // The right button switches off wherever it starts.
+      pointer('pointerdown', flag('bass2', 9, 'slide'), { button: 2 });
+      pointer('pointerover', flag('bass2', 6, 'slide'), { buttons: 2 });
+      up();
+      expect(which(bass(), 'slide')).toEqual([5]);
+      clicked(flag('bass2', 5, 'slide'));
+      expect(which(bass(), 'slide')).toEqual([5]);
+
+      // Octave up and down are one setting: switching one off leaves a step that has the other.
+      const octs = () => bass().slice(0, 5).map((s) => s.oct);
+      pointer('pointerdown', flag('bass2', 1, 'up'));
+      pointer('pointerover', flag('bass2', 3, 'up'), held);
+      up();
+      expect(octs()).toEqual([0, 1, 1, 1, 0]);
+      pointer('pointerdown', flag('bass2', 0, 'down'), { button: 2 });
+      pointer('pointerover', flag('bass2', 4, 'down'), { buttons: 2 });
+      up();
+      expect(octs()).toEqual([0, 1, 1, 1, 0]);
+      pointer('pointerdown', flag('bass2', 0, 'down'));
+      pointer('pointerover', flag('bass2', 2, 'down'), held);
+      up();
+      expect(octs()).toEqual([-1, -1, -1, 1, 0]);
+    });
+
+    it('the rows of the chords are painted the same way', () => {
+      pointer('pointerdown', flag('chord', 0, 'tie'));
+      pointer('pointerover', flag('chord', 3, 'tie'), held);
+      up();
+      pointer('pointerdown', flag('chord', 1, 'up'));
+      pointer('pointerover', flag('chord', 2, 'up'), held);
+      up();
+      // Down switched off along the row leaves the steps that are up.
+      pointer('pointerdown', flag('chord', 0, 'down'), { button: 2 });
+      pointer('pointerover', flag('chord', 3, 'down'), { buttons: 2 });
+      up();
+      expect(which(chords(), 'tie')).toEqual([0, 1, 2, 3]);
+      expect(chords().slice(0, 4).map((s) => s.oct)).toEqual([0, 1, 1, 0]);
+      pointer('pointerdown', flag('chord', 2, 'up'));
+      up();
+      expect(chords().slice(0, 4).map((s) => s.oct)).toEqual([0, 1, 0, 0]);
+      expect(notes(chords(), 16)).not.toMatch(/\d/);
+      // Three drags and a click.
+      for (let k = 0; k < 4; k++) store.actions.undo();
+      expect(store.state.canUndo).toBe(false);
+      expect(which(chords(), 'tie')).toEqual([]);
+    });
+
+    it('Option-drag repeats the step it started on, whole, on the steps crossed', () => {
+      store.actions.setChordStep(4, { note: 9, oct: 1, chord: 12, gate: true, accent: true, tie: true });
+      const source = { ...chords()[4] };
+      spies.setChordStep.mockClear();
+      // The step it starts on is left as it is, whatever cell of it is pressed.
+      pointer('pointerdown', note('chord', 4, 2), { altKey: true });
+      expect(spies.setChordStep).not.toHaveBeenCalled();
+      pointer('pointerover', flag('chord', 6, 'tie'), { ...held, altKey: true });
+      pointer('pointerover', note('chord', 2, 0), held);
+      up();
+      expect(chords().map((s, i) => (s.gate ? i : -1)).filter((i) => i >= 0)).toEqual([2, 3, 4, 5, 6]);
+      for (const i of [2, 3, 5, 6]) expect(chords()[i], `step ${i + 1}`).toEqual(source);
+      expect(spies.auditionChord).not.toHaveBeenCalled();
+      // A rest is repeated like any step: it clears.
+      pointer('pointerdown', flag('chord', 8, 'accent'), { altKey: true });
+      pointer('pointerover', flag('chord', 5, 'accent'), held);
+      up();
+      expect(notes(chords())).toBe('- - 9 9 9 - - - - -');
+      expect(chords()[8].accent).toBe(false);
+      store.actions.undo();
+      store.actions.undo();
+      expect(notes(chords())).toBe('- - - - 9 - - - - -');
+    });
+
+    it('a finger does not paint: its tap is a click on one cell', () => {
+      pointer('pointerdown', note('bass2', 2, 5), { pointerType: 'touch' });
+      pointer('pointerover', note('bass2', 3, 5), { pointerType: 'touch', buttons: 1 });
+      up();
+      expect(spies.setBassStep).not.toHaveBeenCalled();
+      expect(spies.beginStroke).not.toHaveBeenCalled();
+      clicked(note('bass2', 2, 5));
+      clicked(flag('bass2', 2, 'accent'));
+      expect(notes(bass())).toBe('- - 5 - - - - - - -');
+      expect(which(bass(), 'accent')).toEqual([2]);
+      clicked(note('bass2', 2, 5));
+      expect(notes(bass())).toBe('- - - - - - - - - -');
+      // A key on a focused cell is a click too, also after the mouse has been at work.
+      pointer('pointerdown', note('bass2', 4, 1));
+      up();
+      note('bass2', 6, 3).click();
+      expect(notes(bass())).toBe('- - - - 1 - 3 - - -');
+    });
+
+    it('the label of the Chord row names the chord a new step gets, and picks it', () => {
+      const brush = $<HTMLSelectElement>('.chord-roll select[data-chord-brush]');
+      const named = () => $('.chord-roll .chord-brush-name').textContent!.trim();
+      const kinds = () => chords().slice(0, 8).map((s) => (s.gate ? s.chord : '-')).join(' ');
+      expect(brush.getAttribute('aria-label')).toBe('Chord of a new step');
+      expect(brush.closest('[aria-hidden="true"]')).toBeNull();
+      expect(Array.from(brush.options).map((o) => o.textContent!.trim())).toEqual(CHORD_TYPES.map((c) => c.name));
+      expect([brush.value, named()]).toEqual(['3', 'm7']);
+      // Picked there, nothing is changed yet: it is for the chords drawn from now on.
+      brush.value = '12';
+      brush.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(named()).toBe('8');
+      expect(brush.closest('label')!.getAttribute('title')).toContain('Octave');
+      expect(spies.setChordStep).not.toHaveBeenCalled();
+      pointer('pointerdown', note('chord', 1, 9));
+      expect(spies.setChordStep).toHaveBeenLastCalledWith(1, { note: 9, gate: true, chord: 12 });
+      pointer('pointerover', note('chord', 3, 9), held);
+      up();
+      expect(kinds()).toBe('- 12 12 12 - - - -');
+      // The keys at the side play that chord.
+      pointer('pointerdown', $('.roll-key[data-track="chord"][data-key="7"]'));
+      up();
+      expect(spies.auditionChordNote).toHaveBeenLastCalledWith(7, 12);
+
+      // A chord picked on a step is the one for new steps from then on, and the label says so.
+      const cell = $<HTMLSelectElement>('select[data-track="chord"][data-step="2"]');
+      cell.value = '0';
+      cell.dispatchEvent(new Event('change', { bubbles: true }));
+      expect([brush.value, named()]).toEqual(['0', 'M']);
+      // Drawn across steps with and without a chord: the new ones take it, the others keep their own.
+      pointer('pointerdown', note('chord', 0, 4));
+      pointer('pointerover', note('chord', 5, 4), held);
+      up();
+      expect(kinds()).toBe('0 12 0 12 0 0 - -');
+      expect(notes(chords(), 8)).toBe('4 4 4 4 4 4 - -');
+      // The list of a step opens at a press: without Option that is no start of a drag.
+      spies.beginStroke.mockClear();
+      pointer('pointerdown', cell);
+      pointer('pointerover', $('select[data-track="chord"][data-step="4"]'), held);
+      up();
+      expect(spies.beginStroke).not.toHaveBeenCalled();
+      expect(kinds()).toBe('0 12 0 12 0 0 - -');
+    });
+
+    it('Option-drag from the chord of a step along the Chord row gives the chords crossed its kind', () => {
+      const list = (step: number) => $<HTMLSelectElement>(`select[data-track="chord"][data-step="${step}"]`);
+      const pressed = (el: Element, init: MouseEventInit = {}) => {
+        const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ...init });
+        el.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      const kinds = () => chords().slice(0, 8).map((s) => (s.gate ? s.chord : '-')).join(' ');
+      // Chords of four kinds on four notes, one of them accented and tied, and a rest among them.
+      store.actions.setChordStep(0, { note: 0, chord: 0, gate: true });
+      store.actions.setChordStep(1, { note: 2, chord: 7, gate: true });
+      store.actions.setChordStep(3, { note: 5, oct: 1, chord: 4, gate: true, accent: true, tie: true });
+      store.actions.setChordStep(4, { note: 7, chord: 9, gate: true });
+      store.actions.setChordStep(6, { note: 9, chord: 9, gate: true });
+      const before = chords().map((s) => ({ ...s, chord: 0 }));
+      for (const name of ['setChordStep', 'beginStroke', 'endStroke'] as const) spies[name].mockClear();
+
+      // With Option the press does not open the list; without it, it does as ever.
+      expect(pressed(list(1), { altKey: true })).toBe(true);
+      expect(pressed(list(1))).toBe(false);
+      expect(pressed(note('chord', 1, 2), { altKey: true })).toBe(false);
+      pointer('pointerdown', list(1), { altKey: true });
+      expect(spies.beginStroke).toHaveBeenCalledTimes(1);
+      expect(spies.setChordStep).not.toHaveBeenCalled();
+      // To the right over a rest, and strayed down among the settings; then back to the first step.
+      pointer('pointerover', list(3), { ...held, altKey: true });
+      pointer('pointerover', flag('chord', 5, 'accent'), held);
+      pointer('pointerover', list(0), held);
+      up();
+      expect(kinds()).toBe('7 7 - 7 7 - 9 -');
+      // Nothing but the kind of chord has changed: the notes, octaves, accents and ties are as they were.
+      expect(chords().map((s) => ({ ...s, chord: 0 }))).toEqual(before);
+      expect(spies.auditionChord).not.toHaveBeenCalled();
+      // It is the chord picked last now: the next new step takes it.
+      expect($('.chord-roll .chord-brush-name').textContent!.trim()).toBe('m9');
+      // The click that ends the press changes nothing, and the whole drag is one step to undo.
+      clicked(list(1));
+      store.actions.undo();
+      expect(kinds()).toBe('0 7 - 4 9 - 9 -');
+
+      // From a step with no chord there is nothing to paint with (and the list stays shut all the same).
+      spies.beginStroke.mockClear();
+      spies.setChordStep.mockClear();
+      expect(pressed(list(2), { altKey: true })).toBe(true);
+      pointer('pointerdown', list(2), { altKey: true });
+      pointer('pointerover', list(4), held);
+      up();
+      // Nor with the right button, or with Ctrl for it.
+      pointer('pointerdown', list(1), { altKey: true, button: 2 });
+      pointer('pointerover', list(4), { buttons: 2 });
+      up();
+      pointer('pointerdown', list(1), { altKey: true, ctrlKey: true });
+      pointer('pointerover', list(4), held);
+      up();
+      expect(spies.beginStroke).not.toHaveBeenCalled();
+      expect(spies.setChordStep).not.toHaveBeenCalled();
+    });
   });
 
   it('drum cell cycles off -> hit -> accent -> off', () => {

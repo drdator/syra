@@ -19,13 +19,15 @@ one opens in the others and sounds the same there.
   every step.
 - Two drum machines with eleven voices each, one deep and round, one hard and punchy, every
   voice with its own controls.
-- A chord synth with two engines, FM and virtual analog, and a chord on every step.
+- A chord synth with two engines, FM and virtual analog, a chord on every step, and an
+  arpeggiator that plays the chords a note at a time.
 - A filter that is played from its own pattern, on any instrument.
 
 **The sequencer**
 
 - 32 patterns per instrument, up to 16 steps each, with shuffle.
-- Notes on a piano roll and drums on a grid; shift, transpose or randomize a pattern.
+- Notes on a piano roll and drums on a grid, painted by dragging across the steps; shift,
+  transpose or randomize a pattern.
 - While the music plays, the next pattern waits for the one playing to end, and mutes and solos
   land on the bar.
 

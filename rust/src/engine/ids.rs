@@ -60,6 +60,11 @@ pub const BASS_SYNTH_PARAMS: [&str; 8] = ["wave", "tune", "cutoff", "reso", "env
 /// Chord synth controls. `ratio` is a select (the FM ratios, or the waves of analog mode), then
 /// come six knobs, in panel order; `mode` is the select that chooses how the synth makes its sound.
 pub const CHORD_SYNTH_PARAMS: [&str; 8] = ["ratio", "fm", "decay", "attack", "release", "detune", "accent", "mode"];
+/// The arpeggiator of the chord track (`chord.arp`, CHORD_ARPS in chords.rs). It is not one of the
+/// synth's controls: it says which notes the sequencer strikes, not what they sound like.
+pub const CHORD_ARP_PARAM: &str = "arp";
+/// How often it strikes a note (`chord.arpRate`, CHORD_ARP_RATES in chords.rs).
+pub const CHORD_ARP_RATE_PARAM: &str = "arpRate";
 /// Mixer channel controls every device has.
 pub const CHANNEL_PARAMS: [&str; 9] =
     ["level", "pan", "delaySend", "reverbSend", "dist", "mute", "solo", "duck", "filter"];

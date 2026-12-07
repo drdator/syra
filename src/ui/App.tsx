@@ -7,6 +7,7 @@ import { ParamMenu } from './controls/paramMenu';
 import { StoreProvider } from './ctx';
 import { cameraSide, watchCameraSide } from './cameraSide';
 import { closeEditorsFull, closeEditorsFullOutsidePhoneLayout, editorsFull } from './editorFull';
+import { watchPhoneLayout } from './phoneLayout';
 import { isTyping } from './format';
 import { AudioAlert, Header } from './Header';
 import { Arrangement } from './modules/Arrangement';
@@ -85,11 +86,13 @@ export function App(props: { store: AppStore; midi?: Midi }) {
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
     const stopWatchingLayout = closeEditorsFullOutsidePhoneLayout();
+    const stopWatchingPhone = watchPhoneLayout();
     const stopWatchingCamera = watchCameraSide();
     onCleanup(() => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
       stopWatchingLayout();
+      stopWatchingPhone();
       stopWatchingCamera();
     });
   });

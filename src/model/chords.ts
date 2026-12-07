@@ -1,8 +1,10 @@
 /**
- * The chords a chord step can play, and the modes of the chord synth with what its selector
- * chooses in each: the FM ratios, the analog waves.
- * CONTRACT FILE: every list is saved by index (ChordStep.chord, the chord.ratio and chord.mode
- * params), so entries are only ever added at the end and never reordered.
+ * The chords a chord step can play, the modes of the chord synth with what its selector chooses
+ * in each (the FM ratios, the analog waves), and the ways its arpeggiator walks through a chord
+ * with the rates it walks at.
+ * CONTRACT FILE: every list is saved by index (ChordStep.chord, the chord.ratio, chord.mode,
+ * chord.arp and chord.arpRate params), so entries are only ever added at the end and never
+ * reordered.
  */
 import { CHORD_BASE_NOTE } from './ids';
 
@@ -33,6 +35,8 @@ export const CHORD_TYPES: readonly ChordType[] = [
   { id: 'dim', name: 'Diminished', short: 'dim', notes: [0, 3, 6] },
   { id: 'fifth', name: 'Fifth', short: '5', notes: [0, 7, 12] },
   { id: 'note', name: 'Single note', short: '1', notes: [0] },
+  // The note and the same note an octave up: for the arpeggiator, which then leaps between them.
+  { id: 'octave', name: 'Octave', short: '8', notes: [0, 12] },
 ];
 
 export const CHORD_COUNT = CHORD_TYPES.length;
@@ -88,6 +92,34 @@ export const CHORD_MODES: readonly ChordMode[] = [
 
 export const CHORD_MODE_FM = 0;
 export const CHORD_MODE_ANALOG = 1;
+
+/**
+ * `chord.arp` options: the arpeggiator of the chord track. Off: a step strikes every note of its
+ * chord. Otherwise the notes of the chord are struck one at a time, walking through it:
+ *   Up       from its lowest note to its highest, and again
+ *   Down     from its highest note to its lowest, and again
+ *   Up-Down  up and back down, without striking either end twice
+ *   Random   any note but the one before it; other notes in every bar of the song, and the same
+ *            ones every time the song plays
+ * A chord starts from its end: the walk counts the notes struck while the steps play the same
+ * chord in a row, from the start of the pattern or the last step with another chord, so a pattern
+ * is the same notes every time it plays. The notes take the accent and the tie of the step they
+ * are struck in (a tied note is held until the next one).
+ */
+export const CHORD_ARPS = ['Off', 'Up', 'Down', 'Up-Down', 'Random'] as const;
+
+/**
+ * `chord.arpRate` options: how often the arpeggiator strikes a note, as note values, slowest
+ * first. A step is a sixteenth note, so 1/16 is a note for every step that has a chord; 1/4 is
+ * one every four steps, 3/16 (a dotted eighth) one every three, 1/8 one every two, 1/32 two a
+ * step, and 1/12 and 1/24 are triplets (three in the time of four steps, of two).
+ * Steps with the same chord that follow each other hold the chord down, and the arpeggiator
+ * keeps time from the first of them: a step after a rest, like the first step of a chord, is
+ * always struck on time.
+ */
+export const CHORD_ARP_RATES = ['1/4', '3/16', '1/8', '1/12', '1/16', '1/24', '1/32'] as const;
+/** 1/16, a note a step: what a song from before there were rates was made with. */
+export const CHORD_ARP_RATE_DEFAULT = 4;
 
 /** The mode of a `chord.mode` value; anything that is not a mode is FM. */
 export function chordMode(value: number): ChordMode {

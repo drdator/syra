@@ -1,7 +1,10 @@
 //! Param routing, derived once from the registry ids so that applying a param on the audio
 //! thread is a table lookup and a match.
 
-use super::ids::{BASS_SYNTH_PARAMS, CHORD_ID, CHORD_SYNTH_PARAMS, DEVICE_IDS, DRUM_IDS, TRACK_IDS};
+use super::ids::{
+    BASS_SYNTH_PARAMS, CHORD_ARP_PARAM, CHORD_ARP_RATE_PARAM, CHORD_ID, CHORD_SYNTH_PARAMS, DEVICE_IDS, DRUM_IDS,
+    TRACK_IDS,
+};
 use super::params::Params;
 
 pub const R_NONE: u8 = 0;
@@ -44,6 +47,10 @@ pub const R_CH_DUCK: u8 = 21;
 pub const R_DUCK: u8 = 22;
 /// dev = device index: the channel's filter (low-pass, off, high-pass)
 pub const R_CH_FILTER: u8 = 23;
+/// chord.arp: the arpeggiator of the chord track. The sequencer plays it, not the synth.
+pub const R_CHORD_ARP: u8 = 24;
+/// chord.arpRate: how often the arpeggiator strikes a note.
+pub const R_CHORD_ARP_RATE: u8 = 25;
 
 pub struct ParamRoutes {
     pub kind: Vec<u8>,
@@ -110,6 +117,10 @@ pub fn build_param_routes(params: &Params) -> ParamRoutes {
         if head == CHORD_ID {
             if parts.len() == 2 && CHORD_SYNTH_PARAMS.contains(&last) {
                 kind[i] = R_CHORD;
+            } else if parts.len() == 2 && last == CHORD_ARP_PARAM {
+                kind[i] = R_CHORD_ARP;
+            } else if parts.len() == 2 && last == CHORD_ARP_RATE_PARAM {
+                kind[i] = R_CHORD_ARP_RATE;
             }
             continue;
         }

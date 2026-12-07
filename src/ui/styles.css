@@ -1452,6 +1452,63 @@ span.audio-chip {
   color: var(--ink-4);
 }
 
+/* The arpeggiator among the tools of the chord pattern, a box like the one of the steps: its
+   name, the way it walks through a chord, and how often it plays a note (which says what it is
+   by itself). */
+.arp-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 24px;
+  padding: 0 2px 0 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.arp-tools .pselect {
+  flex-direction: row-reverse;
+  gap: 4px;
+}
+
+.arp-tools .ctl-label {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.arp-tools .pselect + .pselect .ctl-label {
+  display: none;
+}
+
+.arp-tools .pselect select {
+  height: 20px;
+  min-width: 0;
+  padding: 0 18px 0 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.arp-tools .pselect select:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.arp-tools .pselect-box::after {
+  top: 6px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+}
+
+/* With it among them the tools of the chords need more room than the others do, and the steps
+   under them keep to their width. */
+.module-chord :is(.pattern-tools, .roll) {
+  min-width: 550px;
+}
+
 /* Shared by every 16-step row: equal cells, a wider gap before each beat. */
 .roll-cols,
 .drum-cells,
@@ -1731,6 +1788,37 @@ span.audio-chip {
   line-height: 20px;
 }
 
+/* The label of the row is a picker as well: the chord a new step gets, named on a key beside the
+   word. As in the cells, a native select lies invisibly over it. */
+.roll-flag-label.chord-brush {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.chord-brush-name {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 30px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--hue) 20%, #17181a);
+  color: var(--hue);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 16px;
+  text-align: center;
+}
+
+.chord-brush:hover .chord-brush-name {
+  background: color-mix(in srgb, var(--hue) 32%, #17181a);
+}
+
 /* The picker is a native select laid invisibly over the cell, which prints the chord's short name. */
 .chord-cell {
   position: relative;
@@ -1757,7 +1845,8 @@ span.audio-chip {
   white-space: nowrap;
 }
 
-.chord-cell select {
+.chord-cell select,
+.chord-brush select {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -3910,6 +3999,24 @@ span.audio-chip {
     font-size: 9px;
   }
 
+  /* The picker in the label is as high as its row, and no wider than the narrow gutter has room for. */
+  .rack .chord-brush {
+    gap: 2px;
+  }
+
+  .rack .chord-brush-name {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    padding: 0 1px;
+    border-radius: 2px;
+    font-size: 9px;
+    line-height: 1;
+  }
+
   /* The slide mark sits half way up the cell, whatever its height. */
   .rack .note-cell.slide::after {
     top: calc(50% - 1.5px);
@@ -4151,6 +4258,47 @@ span.audio-chip {
 
   .rack .module-chord .knob[data-param='chord.release'] {
     order: 5;
+  }
+
+  /* Under the eight controls of the sound, on a line of its own, how the chords are played: the
+     arpeggiator, with its name beside it (under it, the line would not fit a small phone), and
+     at the end of the line how often it plays a note, which says what it is by itself. */
+  .rack .module-chord .ctl-group.sound > .pselect {
+    display: grid;
+    grid-column: 1 / 4;
+    grid-template-columns: subgrid;
+    align-items: center;
+    order: 6;
+  }
+
+  .rack .module-chord .ctl-group.sound > .pselect > .ctl-label {
+    grid-area: 1 / 1;
+  }
+
+  .rack .module-chord .ctl-group.sound > .pselect > .pselect-box {
+    grid-area: 1 / 2 / 2 / -1;
+    margin: 0;
+  }
+
+  .rack .module-chord .ctl-group.sound > .pselect + .pselect {
+    grid-column: 4;
+  }
+
+  .rack .module-chord .ctl-group.sound > .pselect + .pselect > .ctl-label {
+    display: none;
+  }
+
+  .rack .module-chord .ctl-group.sound > .pselect + .pselect > .pselect-box {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+
+  /* 1/16 and the caret, in the width of one knob. */
+  .rack .module-chord .ctl-group.sound > .pselect + .pselect select {
+    padding: 0 18px 0 7px;
+  }
+
+  .rack .module-chord .ctl-group.sound > .pselect + .pselect > .pselect-box::after {
+    right: 6px;
   }
 
   /* The mixer channel: its meter, five knobs in equal cells, and under them its three keys. */

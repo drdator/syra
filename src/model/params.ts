@@ -9,7 +9,7 @@
  *
  * Tempo and shuffle are song-level properties, not params (they are not automated).
  */
-import { CHORD_MODES, CHORD_RATIOS } from './chords';
+import { CHORD_ARPS, CHORD_ARP_RATES, CHORD_ARP_RATE_DEFAULT, CHORD_MODES, CHORD_RATIOS } from './chords';
 import {
   BASS_IDS,
   CHORD_ID,
@@ -32,7 +32,8 @@ type VoiceParamIds<K extends string, M extends Record<string, readonly string[]>
 }[keyof M & string];
 
 export type BassParamId = `${BassId}.${BassSynthParam}`;
-export type ChordParamId = `${ChordId}.${ChordSynthParam}`;
+/** The synth's controls, and the arpeggiator: how the track plays its chords, not what they sound like. */
+export type ChordParamId = `${ChordId}.${ChordSynthParam}` | `${ChordId}.arp` | `${ChordId}.arpRate`;
 export type ChannelParamId = `${DeviceId}.${ChannelParam}`;
 export type DrumParamId =
   | 'drumA.accent'
@@ -134,6 +135,8 @@ const LABELS: Record<string, string> = {
   fm: 'FM',
   release: 'Release',
   detune: 'Detune',
+  arp: 'Arp',
+  arpRate: 'Arp Rate',
 };
 
 const KNOB_DEFAULTS: Record<string, number> = {
@@ -212,6 +215,10 @@ function buildParams(): ParamSpec[] {
   knob(`${CHORD_ID}.accent`);
   // FM first: it is what a song from before the choice existed was made with.
   add(`${CHORD_ID}.mode`, 'select', 0, { options: CHORD_MODE_OPTIONS });
+  // Off first: it is what a song from before the arpeggiator existed was made with.
+  add(`${CHORD_ID}.arp`, 'select', 0, { options: CHORD_ARPS });
+  // 1/16, a note a step: what a song from before there were rates was made with.
+  add(`${CHORD_ID}.arpRate`, 'select', CHORD_ARP_RATE_DEFAULT, { options: CHORD_ARP_RATES });
 
   for (const d of DEVICE_IDS) {
     knob(`${d}.level`);

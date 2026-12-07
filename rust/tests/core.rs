@@ -1,7 +1,7 @@
 //! The whole engine (scenarios from `rust/scenarios/core.gen.ts`): the param registry against
-//! the app's, offline renders of the demo songs, and live sessions of protocol messages, with
-//! the audio and every report checked against `golden/core.txt`. Everything goes through the C
-//! API. See TESTING.md.
+//! the app's, offline renders of the demo songs, the arpeggiator against its notes written out,
+//! and live sessions of protocol messages, with the audio and every report checked against
+//! `golden/core.txt`. Everything goes through the C API. See TESTING.md.
 //!
 //!   npx vitest run --config rust/scenarios/vitest.config.ts core.gen     (from the repo root)
 //!   cargo test --test core -- --nocapture
@@ -91,6 +91,39 @@ impl Drop for Bytes {
     }
 }
 
+/// The song written as scenario `song`, rendered offline the way render `r` of an index says:
+/// its mode, bars, tail and sample rate. Left and right.
+fn render_offline(name: &str, r: &Value, song: &str) -> (Vec<f32>, Vec<f32>) {
+    let song = serde_json::to_vec(&common::load_json(song)).unwrap();
+    let bars = r["bars"].as_f64().unwrap_or(f64::NAN);
+    let tail = r["tail"].as_f64().unwrap_or(f64::NAN);
+    let engine = syra_new(r["sampleRate"].as_f64().unwrap());
+    assert!(!engine.is_null());
+    let song = Bytes::new(&song);
+    let total = unsafe {
+        syra_render_start(engine, song.ptr, song.len, r["patternMode"].as_bool().unwrap() as i32, bars, tail)
+    };
+    let frames = total as usize;
+    assert!(frames > 0, "{name}: nothing to render");
+    let mut left = vec![0f32; frames];
+    let mut right = vec![0f32; frames];
+    // In slices of odd sizes, as the export does between yields.
+    let mut done = 0;
+    let mut k = 0usize;
+    loop {
+        let want = [4096usize, 1, 333, 20000, 128, 77777][k % 6].min(frames - done);
+        k += 1;
+        let n = unsafe { syra_render(engine, left[done..].as_mut_ptr(), right[done..].as_mut_ptr(), want) };
+        if n == 0 {
+            break;
+        }
+        done += n;
+    }
+    assert_eq!(done, frames, "{name}: frames rendered");
+    unsafe { syra_free(engine) };
+    (left, right)
+}
+
 #[test]
 fn offline_renders() {
     let index = common::load_json("core_renders");
@@ -98,38 +131,61 @@ fn offline_renders() {
     assert!(index.len() >= 10, "{} renders only; write the scenarios again", index.len());
     for r in index {
         let name = r["name"].as_str().unwrap();
-        let song = serde_json::to_vec(&common::load_json(r["song"].as_str().unwrap())).unwrap();
-        let bars = r["bars"].as_f64().unwrap_or(f64::NAN);
-        let tail = r["tail"].as_f64().unwrap_or(f64::NAN);
-        let engine = syra_new(r["sampleRate"].as_f64().unwrap());
-        assert!(!engine.is_null());
-        let song = Bytes::new(&song);
-        let total = unsafe {
-            syra_render_start(engine, song.ptr, song.len, r["patternMode"].as_bool().unwrap() as i32, bars, tail)
-        };
-        let frames = total as usize;
-        assert!(frames > 0, "{name}: nothing to render");
-        let mut left = vec![0f32; frames];
-        let mut right = vec![0f32; frames];
-        // In slices of odd sizes, as the export does between yields.
-        let mut done = 0;
-        let mut k = 0usize;
-        loop {
-            let want = [4096usize, 1, 333, 20000, 128, 77777][k % 6].min(frames - done);
-            k += 1;
-            let n = unsafe { syra_render(engine, left[done..].as_mut_ptr(), right[done..].as_mut_ptr(), want) };
-            if n == 0 {
-                break;
-            }
-            done += n;
-        }
-        assert_eq!(done, frames, "{name}: frames rendered");
-        unsafe { syra_free(engine) };
+        let (left, right) = render_offline(name, r, r["song"].as_str().unwrap());
+        let frames = left.len();
         let l = common::assert_golden(SUITE, &format!("{name}_l"), &left);
         let r = common::assert_golden(SUITE, &format!("{name}_r"), &right);
         println!("core {name}: {frames} frames, peak {} / {}, rms {} / {}", l.peak, r.peak, l.rms, r.rms);
         assert!(left.iter().chain(&right).any(|&x| x.abs() > 0.1), "{name}: next to silence");
     }
+}
+
+/// The arpeggiator strikes the notes of a chord one at a time, and the scenarios say which and
+/// when: a song with `chord.arp` on is the very samples of a song with it off and every one of
+/// those notes written out (a step with the chord "Single note"; at another rate than a note a
+/// step, in a song at the tempo where a step is the time between two notes). That holds the
+/// engine's walk through a chord, where it starts over, the time it keeps and what Random draws
+/// from, to the app's statement of them.
+#[test]
+fn arpeggios_are_their_notes() {
+    let index = common::load_json("core_arps");
+    let index = index.as_array().unwrap();
+    assert!(index.len() >= 24, "{} arpeggios only; write the scenarios again", index.len());
+    let mut modes = [false; 5];
+    let mut rates = [false; 7];
+    for r in index {
+        let name = r["name"].as_str().unwrap();
+        let on_song = r["on"].as_str().unwrap();
+        let params = &common::load_json(on_song)["params"];
+        modes[params["chord.arp"].as_u64().unwrap() as usize] = true;
+        rates[params["chord.arpRate"].as_u64().unwrap() as usize] = true;
+        let (left, right) = render_offline(name, r, on_song);
+        let (notes_left, notes_right) = render_offline(name, r, r["notes"].as_str().unwrap());
+        let (off_left, off_right) = render_offline(name, r, r["off"].as_str().unwrap());
+        assert!(left.iter().any(|&x| x.abs() > 0.02), "{name}: next to silence");
+        // The first sample that differs says where in the song the two part ways.
+        let differs = |a: &[f32], b: &[f32]| a.iter().zip(b).position(|(x, y)| x.to_bits() != y.to_bits());
+        assert_eq!(left.len(), notes_left.len(), "{name}: frames");
+        for (side, a, b) in [("left", &left, &notes_left), ("right", &right, &notes_right)] {
+            if let Some(frame) = differs(a, b) {
+                let rate = r["sampleRate"].as_f64().unwrap();
+                panic!(
+                    "{name}: the arpeggio is not its notes written out: {side} differs from frame {frame} ({:.3} s)",
+                    frame as f64 / rate
+                );
+            }
+        }
+        // And it is not the chords: with the arpeggiator off the song is another sound.
+        assert!(
+            differs(&left, &off_left).is_some() && differs(&right, &off_right).is_some(),
+            "{name}: the arpeggiator changes nothing"
+        );
+        let l = common::assert_golden(SUITE, &format!("{name}_l"), &left);
+        let r = common::assert_golden(SUITE, &format!("{name}_r"), &right);
+        println!("core {name}: {} frames, peak {} / {}, rms {} / {}", left.len(), l.peak, r.peak, l.rms, r.rms);
+    }
+    assert_eq!(modes, [false, true, true, true, true], "every way the arpeggiator walks is played");
+    assert_eq!(rates, [true; 7], "at every rate");
 }
 
 /// The reports as numbers, for the golden file: a line of them per report.
@@ -200,7 +256,7 @@ fn events_of(engine: *mut Engine, into: &mut Vec<Value>) {
 fn live_sessions() {
     let index = common::load_json("core_live");
     let index = index.as_array().unwrap();
-    assert!(index.len() >= 22, "{} sessions only; write the scenarios again", index.len());
+    assert!(index.len() >= 23, "{} sessions only; write the scenarios again", index.len());
     for name in index {
         let name = name.as_str().unwrap();
         let session = common::load_json(name);
