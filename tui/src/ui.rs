@@ -12,6 +12,7 @@ use crate::app::{
 use crate::data::{data, Kind, DEVICES, DEVICE_NAMES};
 use crate::format::{label, readout};
 use crate::model::{pattern_name, track_kind, Pattern, TrackKind, BANKS, NOTE_NAMES, SLOTS, STEPS};
+use crate::scope::{BANDS, CHANNELS};
 
 /// Something on the screen that can be clicked.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -176,8 +177,10 @@ impl Cv<'_> {
             self.text(r.x, y, x1 + 1, "│", style);
             self.text(x1, y, x1 + 1, "│", style);
         }
-        let bold = self.fg(title_colour).add_modifier(Modifier::BOLD);
-        self.text(r.x + 2, r.y, x1, &format!(" {title} "), bold);
+        if !title.is_empty() {
+            let bold = self.fg(title_colour).add_modifier(Modifier::BOLD);
+            self.text(r.x + 2, r.y, x1, &format!(" {title} "), bold);
+        }
         Rect::new(r.x + 1, r.y + 1, r.width - 2, r.height - 2)
     }
 
@@ -283,6 +286,14 @@ pub fn draw(frame: &mut Frame, app: &mut App, view: &mut View) {
         return;
     }
     top_bar(&mut cv, app, view, area);
+    if app.scope_view {
+        scopes(&mut cv, app, Rect::new(area.x, area.y + 1, area.width, area.height - 2));
+        footer(&mut cv, app, area);
+        if app.overlay.is_some() {
+            overlay(&mut cv, app, view, area);
+        }
+        return;
+    }
     tabs(&mut cv, app, view, area);
     let body = Rect::new(area.x, area.y + 2, area.width, area.height - 3);
     match app.tab {
@@ -411,6 +422,7 @@ fn footer(cv: &mut Cv, app: &App, area: Rect) {
     }
     let pane = app.pane[app.tab.index()];
     let hint = match (app.tab, pane) {
+        _ if app.scope_view => "Tab waves / spectra  0 back  Space play  p pattern / song  t tempo  1-9 a tab",
         (Tab::Mixer, _) => "←↑↓→ move  - = turn  _ + far  m s d mute solo dist  ⌫ default",
         (Tab::Song, 1) => "←→ bar  - = pattern  Enter put  x silence  c v bar  [ ] length  l loop  b start  e edit",
         (Tab::Effects, _) | (_, 0) => "↑↓ choose  ←→ turn  ⇧←→ far  Enter switch  ⌫ default  Tab pane",
@@ -422,6 +434,112 @@ fn footer(cv: &mut Cv, app: &App, area: Rect) {
     let fixed_w = fixed.chars().count() as u16 + 1;
     cv.text(area.x + 1, y, end.saturating_sub(fixed_w + 1), hint, cv.fg(INK3));
     cv.text(end - fixed_w, y, end, fixed, cv.fg(INK2));
+}
+
+// ----------------------------------------------------------------------------------------------
+// The scopes
+// ----------------------------------------------------------------------------------------------
+
+/// The scopes view: a box for each instrument and one for the master, with its number in the
+/// corner and its sound drawn in dots, after the scopes of the trackers of the nineties. A box
+/// shows the wave, as an oscilloscope does, or the spectrum.
+fn scopes(cv: &mut Cv, app: &App, r: Rect) {
+    const NAMES: [&str; CHANNELS] = ["Bass 1", "Bass 2", "Drum A", "Drum B", "Chords", "Master"];
+    const KEYS: [&str; CHANNELS] = ["1", "2", "3", "4", "5", "M"];
+    const BLACK: u32 = 0x000000;
+    const COLS: usize = 3;
+    const ROWS: usize = CHANNELS / COLS;
+    if r.width < 4 * COLS as u16 || r.height < 3 * ROWS as u16 {
+        return;
+    }
+    // One grid of lines, shared by the boxes: xs and ys are where its lines are.
+    let xs: Vec<u16> = (0..=COLS).map(|i| r.x + ((r.width - 1) as usize * i / COLS) as u16).collect();
+    let ys: Vec<u16> = (0..=ROWS).map(|j| r.y + ((r.height - 1) as usize * j / ROWS) as u16).collect();
+    let line = cv.fg(LINE);
+    for y in r.y..r.y + r.height {
+        for x in r.x..r.x + r.width {
+            let (col, row) = (xs.iter().position(|v| *v == x), ys.iter().position(|v| *v == y));
+            let glyph = match (col, row) {
+                (Some(i), Some(j)) => [["┌", "┬", "┐"], ["├", "┼", "┤"], ["└", "┴", "┘"]][if j == 0 {
+                    0
+                } else if j == ROWS {
+                    2
+                } else {
+                    1
+                }][if i == 0 {
+                    0
+                } else if i == COLS {
+                    2
+                } else {
+                    1
+                }],
+                (Some(_), None) => "│",
+                (None, Some(_)) => "─",
+                (None, None) => continue,
+            };
+            cv.text(x, y, x + 1, glyph, line);
+        }
+    }
+    for c in 0..CHANNELS {
+        let (col, row) = (c % COLS, c / COLS);
+        let inner = Rect::new(xs[col] + 1, ys[row] + 1, xs[col + 1] - xs[col] - 1, ys[row + 1] - ys[row] - 1);
+        // The instruments in their own colours; the master in the pale blue of the old scopes.
+        let hue = if c < 5 { HUES[c] } else { COOL };
+        cv.fill(inner, cv.on(hue, BLACK));
+        let (w, h) = (inner.width as usize, inner.height as usize);
+        let end = inner.x + inner.width;
+        if app.scope_spectrum {
+            // A bar for a column, or wider ones with a gap between them when there is room.
+            let wide = w.div_ceil(BANDS);
+            let bars = w / wide;
+            let (mut levels, mut peaks) = (vec![0f32; bars], vec![0f32; bars]);
+            app.scopes.bars(c, false, &mut levels);
+            app.scopes.bars(c, true, &mut peaks);
+            const EIGHTHS: [&str; 9] = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+            for k in 0..bars {
+                let filled = (levels[k] * h as f32 * 8.0).round() as usize;
+                let mark = ((peaks[k] * h as f32 * 8.0).round() as usize).min(h * 8 - 1);
+                for line in 0..h {
+                    // Lines are counted from the bottom; a bar is darker at its foot.
+                    let glyph = EIGHTHS[filled.saturating_sub(line * 8).min(8)];
+                    let shade = mix(hue, BLACK, 0.5 * (1.0 - line as f64 / (h.max(2) - 1) as f64));
+                    // The mark a peak leaves, where the bar has fallen away from it.
+                    let (glyph, ink) = if glyph == " " && mark / 8 == line && mark > filled {
+                        (if mark % 8 < 4 { "▁" } else { "▔" }, mix(hue, INK, 0.45))
+                    } else {
+                        (glyph, shade)
+                    };
+                    let y = inner.y + (h - 1 - line) as u16;
+                    for dx in 0..if wide >= 3 { wide - 1 } else { wide } {
+                        cv.text(inner.x + (k * wide + dx) as u16, y, end, glyph, cv.on(ink, BLACK));
+                    }
+                }
+            }
+        } else {
+            // Dots, two across a cell and four down it, and two samples to a column of dots: a
+            // steady wave is a line of them, noise a cloud.
+            const DOTS: [[u8; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
+            /// How much a wave is magnified before it is bent to fit (see below).
+            const GAIN: f32 = 1.8;
+            let mut trace = vec![0f32; w * 4];
+            app.scopes.trace(c, app.sample_rate, &mut trace);
+            let mut cells = vec![0u8; w * h];
+            // Silence is one row of dots, the middle one, not a wave caught between two rows.
+            let (middle, last) = ((h * 2) as f32, (h * 4 - 1) as f32);
+            for (k, v) in trace.iter().enumerate() {
+                // Bent, not cut off: a quiet wave is drawn large and a loud one still fits.
+                let y = (middle - (v * GAIN).tanh() * middle).round().clamp(0.0, last) as usize;
+                cells[y / 4 * w + k / 4] |= DOTS[k / 2 % 2][y % 4];
+            }
+            for (i, dots) in cells.iter().enumerate().filter(|(_, dots)| **dots != 0) {
+                let glyph = char::from_u32(0x2800 + *dots as u32).unwrap_or(' ').to_string();
+                cv.text(inner.x + (i % w) as u16, inner.y + (i / w) as u16, end, &glyph, cv.on(hue, BLACK));
+            }
+        }
+        // The number in the corner, over whatever is drawn there.
+        let x = cv.text(inner.x, inner.y, end, KEYS[c], cv.on(INK, BLACK).add_modifier(Modifier::BOLD));
+        cv.text(x + 1, inner.y, end, NAMES[c], cv.on(mix(hue, BLACK, 0.25), BLACK));
+    }
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -951,6 +1069,8 @@ pub const HELP: &[&str] = &[
     "  1 … 9            the tabs: two basses, two drum machines, chords, the",
     "                   pattern filter, effects, mixer, song",
     "  Tab              the other pane (controls, grid)",
+    "  0                the scopes: every instrument's sound drawn as it plays;",
+    "                   Tab there for the spectra, 0 or Esc to come back",
     "  p                pattern mode / song mode",
     "  t                type a tempo (Tempo and Shuffle are controls of the Song",
     "                   tab, 9, and are turned there)",

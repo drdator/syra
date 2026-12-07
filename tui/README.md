@@ -48,6 +48,10 @@ A window of 80 x 24 characters is enough; a bigger one gives the steps more room
 synth, the pattern filter, the effects, the mixer, the song. **Tab** goes between a tab's two
 panes, the controls and the pattern. **?** lists every key, **f** is the File menu, **q** quits.
 
+**0** opens the scopes: a box for each instrument and one for the master, with its sound drawn in
+dots as it plays, the way the trackers of the nineties showed their channels. **Tab** there goes
+between the waves and the spectra; **0** or Esc comes back.
+
 | | |
 |---|---|
 | Controls | ↑ ↓ choose, ← → turn (Shift: ten times as far), Enter flips a switch, Backspace is the default |
@@ -83,6 +87,7 @@ mode); a control with automation is marked `~`, and `u` takes its automation awa
 | `src/app.rs` | the state and every action; each edit is sent on to the engine |
 | `src/ui.rs`, `src/input.rs` | drawing ([ratatui](https://ratatui.rs)), keys and mouse |
 | `src/audio.rs` | the engine (`../rust`) on the audio output ([cpal](https://github.com/RustAudio/cpal)) |
+| `src/scope.rs` | the scopes: the wave and the spectrum of every channel, from the engine's last samples |
 | `src/export.rs` | a song rendered to a WAV file |
 | `data/` | what it takes from the web app's model: the controls, the presets, the demo songs |
 

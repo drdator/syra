@@ -36,7 +36,14 @@ pub fn key(app: &mut App, view: &View, k: KeyEvent) {
         KeyCode::Char('y' | 'r') if ctrl => app.redo(),
         _ if ctrl => {}
         KeyCode::Char(' ') => app.toggle_play(),
-        KeyCode::Char(c @ '1'..='9') => app.tab = TABS[c as usize - '1' as usize],
+        KeyCode::Char('0') => app.toggle_scopes(),
+        KeyCode::Char(c @ '1'..='9') => {
+            app.tab = TABS[c as usize - '1' as usize];
+            app.scope_view = false;
+        }
+        // In the scopes view: Tab goes between waves and spectra, Esc leaves.
+        KeyCode::Esc if app.scope_view => app.scope_view = false,
+        KeyCode::Tab | KeyCode::BackTab if app.scope_view => app.scope_spectrum = !app.scope_spectrum,
         KeyCode::Tab | KeyCode::BackTab => app.pane[ti] = (app.pane[ti] + 1) % app.tab.panes(),
         KeyCode::Char('?') | KeyCode::F(1) => app.overlay = Some(Overlay::Help { scroll: 0 }),
         KeyCode::Char('f') => app.overlay = Some(Overlay::Menu { sel: 0 }),
@@ -45,6 +52,8 @@ pub fn key(app: &mut App, view: &View, k: KeyEvent) {
         KeyCode::Char('Z' | 'y') => app.redo(),
         KeyCode::Char('p') => app.set_song_mode(!app.transport.song_mode),
         KeyCode::Char('t') => app.press_item(Item::Tempo),
+        // The tabs are not on the screen: their keys do nothing.
+        _ if app.scope_view => {}
         _ => tab_key(app, view, k),
     }
 }

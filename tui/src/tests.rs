@@ -715,3 +715,81 @@ fn the_tempo_is_typed() {
     assert_eq!(rig.app.song.tempo, 250.0);
     assert!(rig.app.status.as_ref().unwrap().1);
 }
+
+#[test]
+fn the_scopes_draw_what_plays() {
+    let mut rig = Rig::new("voltage");
+    let d = data();
+    let braille = |lines: &[String]| -> Vec<char> {
+        lines.iter().flat_map(|l| l.chars()).filter(|c| ('\u{2800}'..='\u{28ff}').contains(c)).collect()
+    };
+    // 0 opens the view in place of the tabs. Nothing plays: six boxes, a flat line in each.
+    rig.keys("0");
+    assert!(rig.app.scope_view && !rig.app.scope_spectrum);
+    let lines = rig.screen(80, 24);
+    for name in ["1 Bass 1", "2 Bass 2", "3 Drum A", "4 Drum B", "5 Chords", "M Master"] {
+        assert!(lines.iter().any(|l| l.contains(name)), "{name}");
+    }
+    assert!(lines[0].contains("SYRA") && !lines.join("\n").contains("9 Song"));
+    let dots = braille(&lines);
+    // Two rows of boxes, each as wide as the screen less the four lines of the grid.
+    assert_eq!(dots.len(), 2 * 76);
+    // A flat line is one row of dots: which of a cell's four depends on the height of the box.
+    let flat = |c: &char| "⠉⠒⠤⣀".contains(*c);
+    assert!(dots.iter().all(flat), "{}", lines.join("\n"));
+
+    // Playing, with Bass 2 muted: Bass 1 is a wave, the master too, Bass 2 stays flat.
+    rig.app.toggle(d.param("bass2.mute"), true);
+    rig.keys(" ");
+    rig.play(1.0);
+    let trace = |rig: &Rig, c: usize| {
+        let mut trace = [0f32; 64];
+        rig.app.scopes.trace(c, 48_000.0, &mut trace);
+        trace.iter().fold(0f32, |m, v| m.max(v.abs()))
+    };
+    assert!(trace(&rig, 0) > 0.05, "{}", trace(&rig, 0));
+    assert!(trace(&rig, 5) > 0.05, "{}", trace(&rig, 5));
+    assert_eq!(trace(&rig, 1), 0.0);
+    let lines = rig.screen(80, 24);
+    assert!(!braille(&lines).iter().all(flat), "{}", lines.join("\n"));
+    assert!(!lines.join("\n").contains('█'));
+
+    // Tab: the spectra. A bass line is low notes: its low bands are the high bars.
+    rig.key(KeyCode::Tab);
+    rig.play(0.5);
+    assert!(rig.app.scope_spectrum);
+    let bands = &rig.app.scopes.bands;
+    let top = |from: usize, to: usize| bands[0][from..to].iter().fold(0f32, |m, v| m.max(*v));
+    assert!(top(0, 40) > 0.3 && top(0, 40) > top(80, 96) + 0.2, "{} {}", top(0, 40), top(80, 96));
+    assert!(bands[1].iter().all(|v| *v == 0.0), "Bass 2 is muted");
+    let lines = rig.screen(80, 24);
+    assert!(braille(&lines).is_empty() && lines.join("\n").contains('█'), "{}", lines.join("\n"));
+    // The view draws at every size, both ways.
+    for (w, h) in [(60, 12), (64, 16), (79, 20), (80, 24), (100, 30), (132, 43), (220, 70), (400, 30)] {
+        for _ in 0..2 {
+            rig.key(KeyCode::Tab);
+            let lines = rig.screen(w, h);
+            assert_eq!(lines.len(), h as usize);
+            assert!(lines.iter().all(|l| l.chars().count() == w as usize));
+        }
+    }
+
+    // The tabs are not on the screen, and their keys do nothing: Enter would put a note.
+    let song = rig.app.song.clone();
+    rig.key(KeyCode::Enter);
+    rig.keys("x-=rX,.");
+    assert!(rig.app.song == song);
+    // What works everywhere still does.
+    rig.keys(" ");
+    rig.play(0.1);
+    assert!(!rig.app.transport.playing);
+    // Esc leaves, 0 comes back; the key of a tab goes to it.
+    rig.key(KeyCode::Esc);
+    assert!(!rig.app.scope_view && rig.screen(80, 24).join("\n").contains("9 Song"));
+    rig.keys("0");
+    assert!(rig.app.scope_view && rig.app.scope_spectrum, "as it was left");
+    rig.keys("0");
+    assert!(!rig.app.scope_view);
+    rig.keys("03");
+    assert!(!rig.app.scope_view && rig.app.tab == Tab::DrumA);
+}

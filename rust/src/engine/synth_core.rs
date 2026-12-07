@@ -37,6 +37,7 @@ use super::insert_slot::InsertSlot;
 use super::params::{ParamKind, Params};
 use super::position_queue::PositionQueue;
 use super::routes::*;
+use super::scope::Scope;
 use super::song_state::{
     at, clamp_int, clamp_int_f64, field, num, SongState, BASS_ACCENT, BASS_GATE, BASS_SLIDE, CHORD_ACCENT, CHORD_GATE,
     CHORD_TIE, KIT_VOICE_COUNT, TRACK_COUNT, T_CHORD, T_PCF,
@@ -348,6 +349,8 @@ pub struct SynthCore {
     pub positions: PositionQueue,
     /// Meter levels in DEVICE_IDS order then master L, R. Valid after take_meters() returned it.
     pub meter_levels: [f32; DEVICE_COUNT + 2],
+    /// The last samples of every channel, for a host that draws them; `None` unless asked for.
+    scope: Option<Box<Scope>>,
 
     /// Absolute frame of the next sample to render (frames rendered since construction).
     pub now: f64,
@@ -510,6 +513,7 @@ impl SynthCore {
             song: SongState::new(),
             positions: PositionQueue::new(64),
             meter_levels: [0.0; DEVICE_COUNT + 2],
+            scope: None,
             now: 0.0,
             tempo,
             base_tempo: tempo,
@@ -1005,6 +1009,18 @@ impl SynthCore {
         self.lim_report.take()
     }
 
+    /// Keep the last samples of every channel from now on (see `scope`). Allocates: call it
+    /// before the core is rendered in real time.
+    pub fn enable_scope(&mut self) {
+        if self.scope.is_none() {
+            self.scope = Some(Box::new(Scope::new()));
+        }
+    }
+
+    pub fn scope(&self) -> Option<&Scope> {
+        self.scope.as_deref()
+    }
+
     /// Meter levels since the last call, or `None` if no report is due yet.
     pub fn take_meters(&mut self) -> Option<[f32; DEVICE_COUNT + 2]> {
         if !self.meter_ready {
@@ -1242,6 +1258,10 @@ impl SynthCore {
                 m.duck(d, buf, a, b, ducked);
             }
             m.mix_channel(d, buf, a, b);
+            if let Some(scope) = &mut self.scope {
+                // After the fader, as it went into the mix (with the gain this range ended on).
+                scope.write(d, &buf[a..b], m.g_cur[d] as f32);
+            }
         }
         self.delay.process(&m.send_buf, &mut m.mix_l, &mut m.mix_r, a, b);
         self.reverb.process(&m.rev_buf, &mut m.mix_l, &mut m.mix_r, a, b);
@@ -1342,6 +1362,10 @@ impl SynthCore {
         }
         m.master_peak_l = pl;
         m.master_peak_r = pr;
+        if let Some(scope) = &mut self.scope {
+            scope.write_master(&m.mix_l[a..b], &m.mix_r[a..b]);
+            scope.advance(b - a);
+        }
     }
 
     // =======================================================================================

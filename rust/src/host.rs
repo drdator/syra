@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::engine::events::EventSink;
 use crate::engine::message;
+use crate::engine::scope::Scope;
 use crate::engine::SynthCore;
 
 /// Applied messages kept for the posting thread to free.
@@ -25,6 +26,8 @@ struct Shared {
     inbox: VecDeque<Value>,
     sink: EventSink,
     trash: Vec<Value>,
+    /// The core's scope as it was after the last buffer, if the host has one.
+    scope: Option<Box<Scope>>,
 }
 
 /// What only the audio thread touches.
@@ -42,12 +45,26 @@ pub struct Host {
 impl Host {
     /// `None` if the sample rate is not a positive finite number.
     pub fn new(sample_rate: f64) -> Option<Self> {
-        let core = SynthCore::new(sample_rate)?;
+        Self::make(sample_rate, false)
+    }
+
+    /// As `new`, for a host that draws the sound: the engine keeps the last samples of every
+    /// channel, and `read_scope` hands them out.
+    pub fn with_scope(sample_rate: f64) -> Option<Self> {
+        Self::make(sample_rate, true)
+    }
+
+    fn make(sample_rate: f64, scope: bool) -> Option<Self> {
+        let mut core = SynthCore::new(sample_rate)?;
+        if scope {
+            core.enable_scope();
+        }
         Some(Self {
             shared: Mutex::new(Shared {
                 inbox: VecDeque::with_capacity(TRASH),
                 sink: EventSink::new(),
                 trash: Vec::with_capacity(TRASH),
+                scope: scope.then(|| Box::new(Scope::new())),
             }),
             audio: Mutex::new(Audio { core, inbox: VecDeque::with_capacity(TRASH), trash: Vec::with_capacity(TRASH) }),
         })
@@ -87,6 +104,9 @@ impl Host {
         a.core.process(left, right, frames);
         if let Some(mut s) = try_lock(&self.shared) {
             s.sink.drain_from(&mut a.core);
+            if let (Some(to), Some(from)) = (s.scope.as_deref_mut(), a.core.scope()) {
+                to.copy_from(from);
+            }
         }
     }
 
@@ -119,6 +139,19 @@ impl Host {
             if a.trash.len() < a.trash.capacity() {
                 a.trash.push(m);
             }
+        }
+    }
+
+    /// Copy the last samples of every channel, as they were after the latest buffer, into
+    /// `into`. False (and nothing copied) for a host made without a scope. Any thread but the
+    /// audio thread.
+    pub fn read_scope(&self, into: &mut Scope) -> bool {
+        match lock(&self.shared).scope.as_deref() {
+            Some(scope) => {
+                into.copy_from(scope);
+                true
+            }
+            None => false,
         }
     }
 

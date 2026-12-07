@@ -43,6 +43,11 @@ does not need to understand any of it: the web UI writes the messages and reads 
 the host carries the bytes (`syra_message` / `syra_events` inside the AudioWorklet,
 `syra_host_post` / `syra_host_poll` around an audio callback).
 
+A host that draws the sound makes the engine with a scope (`Host::with_scope`, as the terminal
+app does): the engine then keeps the last 4096 samples of every instrument after its fader, and
+of the master output, and `Host::read_scope` hands them out (`src/engine/scope.rs`). Without it
+nothing is kept; with it the output is the same. It is not in the C API.
+
 Numbers in messages must arrive as exactly the doubles JavaScript had: `serde_json` is built with
 `float_roundtrip` for that (without it about one double in ten parses a last place off).
 

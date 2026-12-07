@@ -1,5 +1,6 @@
 //! The engine on the computer's audio output. The engine itself (`syra_engine::host::Host`) is
 //! made for this: messages are posted from this thread, the audio thread renders and never waits.
+//! It is made with a scope, the last samples of every channel, for the scopes view to draw.
 
 use std::sync::{Arc, Mutex};
 
@@ -39,7 +40,7 @@ pub fn output_names() -> Vec<String> {
 impl Audio {
     /// An engine nothing plays: for tests, for `--no-audio` and for when there is no output.
     pub fn silent(reason: &str) -> Audio {
-        let host = Arc::new(Host::new(48_000.0).expect("a sample rate"));
+        let host = Arc::new(Host::with_scope(48_000.0).expect("a sample rate"));
         Audio {
             host,
             sample_rate: 48_000.0,
@@ -75,7 +76,7 @@ impl Audio {
         let format = supported.sample_format();
         let config: cpal::StreamConfig = supported.into();
         let sample_rate = config.sample_rate as f64;
-        let host = Arc::new(Host::new(sample_rate).ok_or("bad sample rate")?);
+        let host = Arc::new(Host::with_scope(sample_rate).ok_or("bad sample rate")?);
         let error: Arc<Mutex<Option<String>>> = Arc::default();
         let stream = match format {
             SampleFormat::F32 => build::<f32>(&device, config, &host, &error),

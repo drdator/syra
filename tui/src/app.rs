@@ -20,6 +20,7 @@ use crate::model::{
     pattern_name, random_pattern, safe_file_name, track_device, track_kind, Pattern, Rng, Song, Step, TrackKind,
     MAX_BARS, PATTERNS, SLOTS, STEPS, TRACK_COUNT, T_BASS1, T_BASS2, T_CHORD, T_DRUMA, T_DRUMB, T_PCF,
 };
+use crate::scope::Scopes;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -250,6 +251,14 @@ pub struct App {
     /// What the mouse holds, from the press on it until the button is let go.
     pub grab: Option<Grab>,
 
+    /// The scopes view (0): the sound of every instrument drawn as it plays, in place of the tabs.
+    pub scope_view: bool,
+    /// The view shows spectra, not waves.
+    pub scope_spectrum: bool,
+    pub scopes: Scopes,
+    /// Of the audio output, for the scopes: what a sample is in time.
+    pub sample_rate: f64,
+
     pub transport: Transport,
     /// Peaks of the five channels and of the master's two sides, falling.
     pub meters: [f32; 7],
@@ -305,6 +314,10 @@ impl App {
             cur: [(0, 0); 9],
             song_cur: (0, 0),
             grab: None,
+            scope_view: false,
+            scope_spectrum: false,
+            scopes: Scopes::new(),
+            sample_rate: 48_000.0,
             transport: Transport {
                 playing: false,
                 song_mode: false,
@@ -394,6 +407,9 @@ impl App {
         }
         for m in self.meters.iter_mut() {
             *m *= 0.86;
+        }
+        if self.scope_view {
+            self.scopes.update(&self.host, self.sample_rate, self.scope_spectrum);
         }
         self.events.clear();
         self.events.push('[');
@@ -533,6 +549,14 @@ impl App {
 
     pub fn say(&mut self, text: &str) {
         self.status = Some((text.into(), false, Instant::now()));
+    }
+
+    /// Open the scopes view, or close it.
+    pub fn toggle_scopes(&mut self) {
+        self.scope_view = !self.scope_view;
+        if self.scope_view {
+            self.scopes.clear();
+        }
     }
 
     pub fn complain(&mut self, text: &str) {
