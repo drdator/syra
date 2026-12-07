@@ -139,6 +139,7 @@ pub enum PromptKind {
     Export,
     Name,
     Tempo,
+    Shuffle,
 }
 
 /// What was asked for while the song had unsaved changes.
@@ -192,6 +193,16 @@ pub struct Transport {
     pub jump: Option<usize>,
 }
 
+/// Something the mouse took hold of with a press: a drag turns it, wherever the pointer goes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Grab {
+    /// A value bar: its control, and where the bar is (x, width).
+    Bar(Item, (u16, u16)),
+    /// The tempo or the shuffle in the top bar: where the press was, the number as it was then,
+    /// and whether the pointer has moved since (a press let go where it was is a click).
+    Number { item: Item, at: (u16, u16), from: f64, moved: bool },
+}
+
 /// What an edit is, for undo: turns of the same control in a row are one step back.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tag {
@@ -236,9 +247,8 @@ pub struct App {
     pub cur: [(usize, usize); 9],
     /// Row (see SONG_ROWS) and bar of the cursor in the arrangement.
     pub song_cur: (usize, usize),
-    /// The value bar the mouse holds, from the press on it until the button is let go: the
-    /// control, and where its bar is (x, width).
-    pub grab: Option<(Item, (u16, u16))>,
+    /// What the mouse holds, from the press on it until the button is let go.
+    pub grab: Option<Grab>,
 
     pub transport: Transport,
     /// Peaks of the five channels and of the master's two sides, falling.
@@ -986,6 +996,10 @@ impl App {
             Item::Tempo => {
                 self.overlay = Some(Overlay::Prompt { kind: PromptKind::Tempo, text: format!("{}", self.song.tempo) })
             }
+            Item::Shuffle => {
+                let text = format!("{}", (self.song.shuffle * 100.0).round());
+                self.overlay = Some(Overlay::Prompt { kind: PromptKind::Shuffle, text })
+            }
             Item::Mode => self.set_song_mode(!self.transport.song_mode),
             Item::LoopOn => self.set_loop(Some(!self.song.arr.loop_on), None, None),
             _ => {}
@@ -1376,6 +1390,12 @@ impl App {
                     self.edit(Tag::Once, |s| s.set_tempo(bpm));
                 }
                 _ => self.complain("A tempo is a number, 40 to 250"),
+            },
+            PromptKind::Shuffle => match text.trim().trim_end_matches('%').trim().replace(',', ".").parse::<f64>() {
+                Ok(percent) if percent.is_finite() => {
+                    self.edit(Tag::Once, |s| s.shuffle = percent.round().clamp(0.0, 100.0) / 100.0);
+                }
+                _ => self.complain("A shuffle is a number, 0 to 100"),
             },
         }
     }

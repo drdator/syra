@@ -5,7 +5,7 @@ use ratatui::crossterm::event::{
 };
 
 use crate::app::{
-    grid_rows, menu_items, App, Item, Overlay, Pending, PromptKind, Row, Tab, Tag, MIX_COLS, SONG_ROWS, TABS,
+    grid_rows, menu_items, App, Grab, Item, Overlay, Pending, PromptKind, Row, Tab, Tag, MIX_COLS, SONG_ROWS, TABS,
 };
 use crate::data::{data, DEVICES};
 use crate::model::{Pattern, SLOTS, STEPS};
@@ -303,12 +303,25 @@ fn set_bar(app: &mut App, item: Item, v: f64) {
     }
 }
 
+/// With a tempo track the top bar shows the tempo at the playhead while the song plays. Turning
+/// the tempo there would turn the tempo the song starts at, a number not on the screen: it is
+/// left alone, and the footer says why.
+fn tempo_follows_its_track(app: &mut App) -> bool {
+    let follows = app.transport.playing && app.transport.song_mode && !app.song.tempo_map.is_empty();
+    if follows {
+        app.say("The tempo track sets the tempo while the song plays");
+    }
+    follows
+}
+
 pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
     if app.export.is_some() {
         return;
     }
     let press = m.kind == MouseEventKind::Down(MouseButton::Left);
     let drag = m.kind == MouseEventKind::Drag(MouseButton::Left);
+    let release = m.kind == MouseEventKind::Up(MouseButton::Left);
+    let grab = app.grab;
     if !drag || app.overlay.is_some() {
         app.grab = None;
     }
@@ -333,13 +346,36 @@ pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
         return;
     }
     if drag {
-        // A drag turns the bar that was pressed and nothing else: the pointer can leave its
-        // line, and past either end of the bar the value stays at that end.
-        if let Some((item, (bx, bw))) = app.grab {
-            let x = m.column.clamp(bx, bx + bw.saturating_sub(1));
-            if let Some(v) = bar_value(x, Some((bx, bw))) {
-                set_bar(app, item, v);
+        match grab {
+            // A drag turns the bar that was pressed and nothing else: the pointer can leave its
+            // line, and past either end of the bar the value stays at that end.
+            Some(Grab::Bar(item, (bx, bw))) => {
+                let x = m.column.clamp(bx, bx + bw.saturating_sub(1));
+                if let Some(v) = bar_value(x, Some((bx, bw))) {
+                    set_bar(app, item, v);
+                }
             }
+            // A number of the top bar goes by how far the pointer is from the press: right and
+            // up are more, left and down less, 1 bpm or 1% a cell.
+            Some(Grab::Number { item, at, from, .. }) => {
+                app.grab = Some(Grab::Number { item, at, from, moved: true });
+                let by = (m.column as f64 - at.0 as f64) + (at.1 as f64 - m.row as f64);
+                match item {
+                    Item::Tempo if !tempo_follows_its_track(app) => {
+                        app.edit(Tag::Tempo, |s| s.set_tempo(from + by));
+                    }
+                    Item::Shuffle => set_bar(app, item, (from * 100.0 + by).round().clamp(0.0, 100.0) / 100.0),
+                    _ => {}
+                }
+            }
+            None => {}
+        }
+        return;
+    }
+    if release {
+        // Let go where it was pressed, it was a click: it asks for the number.
+        if let Some(Grab::Number { item, moved: false, .. }) = grab {
+            app.press_item(item);
         }
         return;
     }
@@ -352,13 +388,13 @@ pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
         Hit::Tab(i) if press => app.tab = TABS[i],
         Hit::Play if press => app.toggle_play(),
         Hit::Mode(song) if press => app.set_song_mode(song),
-        Hit::Tempo if press => app.press_item(Item::Tempo),
+        Hit::Tempo | Hit::Shuffle if press => {
+            let (item, from) =
+                if hit == Hit::Tempo { (Item::Tempo, app.song.tempo) } else { (Item::Shuffle, app.song.shuffle) };
+            app.grab = Some(Grab::Number { item, at: (m.column, m.row), from, moved: false });
+        }
         Hit::Tempo if wheel != 0 => {
-            // With a tempo track the bar shows the tempo at the playhead while the song plays,
-            // and the wheel would turn the tempo the song starts at: a number not on the screen.
-            if app.transport.playing && app.transport.song_mode && !app.song.tempo_map.is_empty() {
-                app.say("The tempo track sets the tempo while the song plays");
-            } else {
+            if !tempo_follows_its_track(app) {
                 app.adjust_item(Item::Tempo, wheel, false);
             }
         }
@@ -378,7 +414,7 @@ pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
             // hold of it. The other lines are pressed like Enter.
             match bar_value(m.column, bar) {
                 Some(v) => {
-                    app.grab = bar.map(|b| (item, b));
+                    app.grab = bar.map(|b| Grab::Bar(item, b));
                     set_bar(app, item, v);
                 }
                 None if bar.is_none() => app.press_item(item),
@@ -413,7 +449,7 @@ pub fn mouse(app: &mut App, view: &View, m: MouseEvent) {
             }
             match bar_value(m.column, bar) {
                 Some(v) => {
-                    app.grab = bar.map(|b| (Item::Param(p), b));
+                    app.grab = bar.map(|b| Grab::Bar(Item::Param(p), b));
                     app.set_param(p, v);
                 }
                 None if bar.is_none() => app.toggle(p, false),

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use syra_engine::host::Host;
 
-use crate::app::{App, Item, Overlay, Tab, Tag, TABS};
+use crate::app::{App, Item, Overlay, PromptKind, Tab, Tag, TABS};
 use crate::audio::Audio;
 use crate::data::{data, demo_json};
 use crate::input;
@@ -67,6 +67,10 @@ impl Rig {
 
     fn drag(&mut self, x: u16, y: u16) {
         self.mouse(MouseEventKind::Drag(MouseButton::Left), x, y);
+    }
+
+    fn release(&mut self, x: u16, y: u16) {
+        self.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
     }
 
     /// Where a piece of text is on the screen.
@@ -517,7 +521,7 @@ fn a_drag_turns_the_bar_that_was_pressed_and_no_other() {
     let line = rig.app.items(Tab::Bass1, 0).iter().position(|i| *i == Item::Param(reso));
     assert_eq!(Some(rig.app.sel[0][0]), line, "and its line is the chosen one");
     // Let go, and a drag turns nothing.
-    rig.mouse(MouseEventKind::Up(MouseButton::Left), 60, y);
+    rig.release(60, y);
     rig.drag(bar + 4, y);
     rig.drag(bar + 4, y + 1);
     assert_eq!(rig.app.song.params[reso], 1.0);
@@ -579,15 +583,77 @@ fn the_top_bar_turns_the_tempo_and_the_shuffle() {
     rig.mouse(up, tx - 2, y);
     rig.mouse(up, tx + 8, y);
     assert_eq!((rig.app.song.tempo, rig.app.song.shuffle), (141.0, 0.0));
+    // A drag goes by how far the pointer is from the press: right and up are more, left and
+    // down less, a cell for 1% or 1 bpm. The pointer can be anywhere on the way.
+    rig.click(sx + 2, y);
+    rig.drag(sx + 12, y);
+    assert_eq!(rig.app.song.shuffle, 0.1);
+    rig.drag(sx + 12, y + 4);
+    assert_eq!(rig.app.song.shuffle, 0.06);
+    rig.drag(sx - 40, y + 9);
+    assert_eq!(rig.app.song.shuffle, 0.0, "not under 0");
+    rig.drag(sx + 9, y);
+    rig.release(sx + 9, y);
+    assert_eq!(rig.app.song.shuffle, 0.07);
+    assert!(rig.app.overlay.is_none() && rig.app.grab.is_none());
+    // The next drag starts from where the last one left it.
+    let (sx, _) = rig.find(80, 24, "shuffle 7%");
+    rig.click(sx, y);
+    rig.drag(sx + 5, y);
+    rig.release(sx + 5, y);
+    assert_eq!(rig.app.song.shuffle, 0.12);
+    rig.click(tx, y);
+    rig.drag(tx - 20, y + 1);
+    assert_eq!(rig.app.song.tempo, 120.0);
+    rig.drag(tx + 3, y);
+    assert_eq!(rig.app.song.tempo, 144.0);
+    // Back where it was pressed and let go there: it was a drag all the same, not a click.
+    rig.drag(tx, y);
+    rig.release(tx, y);
+    assert_eq!(rig.app.song.tempo, 141.0);
+    assert!(rig.app.overlay.is_none());
+    // A drag from the top bar turns no control it passes over.
+    let params = rig.app.song.params.clone();
+    let (rx, ry) = rig.find(80, 24, "Reso");
+    rig.click(sx, y);
+    rig.drag(rx + 12, ry);
+    rig.release(rx + 12, ry);
+    assert_eq!(rig.app.song.params, params);
+    rig.keys("z");
     // A click on the tempo asks for one, like t.
     rig.click(tx + 4, y);
-    assert!(matches!(rig.app.overlay, Some(Overlay::Prompt { .. })));
+    assert!(rig.app.overlay.is_none(), "not before the button is let go: it may be a drag");
+    rig.release(tx + 4, y);
+    assert!(matches!(rig.app.overlay, Some(Overlay::Prompt { kind: PromptKind::Tempo, .. })));
     for _ in 0..3 {
         rig.key(KeyCode::Backspace);
     }
     rig.keys("128");
     rig.key(KeyCode::Enter);
     assert_eq!(rig.app.song.tempo, 128.0);
+    // And a click on the shuffle for the shuffle: a number of percent.
+    rig.click(sx + 1, y);
+    rig.release(sx + 1, y);
+    assert!(matches!(rig.app.overlay, Some(Overlay::Prompt { kind: PromptKind::Shuffle, .. })));
+    assert!(rig.screen(80, 24).join("\n").contains("Shuffle (0 to 100 %)"));
+    for _ in 0..3 {
+        rig.key(KeyCode::Backspace);
+    }
+    rig.keys("42%");
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.song.shuffle, 0.42);
+    assert!(rig.screen(80, 24)[0].contains("128 bpm  shuffle 42%"));
+    for (typed, shuffle, complaint) in [("250", 1.0, false), ("lots", 1.0, true), ("0", 0.0, false)] {
+        rig.click(sx + 1, y);
+        rig.release(sx + 1, y);
+        for _ in 0..3 {
+            rig.key(KeyCode::Backspace);
+        }
+        rig.keys(typed);
+        rig.key(KeyCode::Enter);
+        assert_eq!(rig.app.song.shuffle, shuffle, "{typed}");
+        assert_eq!(rig.app.status.as_ref().is_some_and(|s| s.1), complaint, "{typed}");
+    }
     // A song with a tempo track, playing: the bar shows the tempo at the playhead, and the
     // wheel leaves the tempo the song starts at alone.
     rig.app.edit(Tag::Once, |s| s.tempo_map = vec![(0.0, 128.0), (64.0, 150.0)]);
@@ -598,6 +664,10 @@ fn the_top_bar_turns_the_tempo_and_the_shuffle() {
     rig.mouse(up, tx + 1, 0);
     assert_eq!(rig.app.song.tempo, 128.0);
     assert!(!rig.app.status.as_ref().unwrap().1);
+    rig.click(tx + 1, 0);
+    rig.drag(tx + 9, 0);
+    rig.release(tx + 9, 0);
+    assert_eq!(rig.app.song.tempo, 128.0);
     rig.keys(" ");
     rig.play(0.1);
     let (tx, _) = rig.find(80, 24, "128 bpm");

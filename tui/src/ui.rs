@@ -346,7 +346,7 @@ fn top_bar(cv: &mut Cv, app: &App, view: &mut View, area: Rect) {
     x = cv.text(x, y, end, " Step ", dim);
     x = cv.text(x, y, end, &format!("{step:02}"), lcd);
     let bpm = if t.playing && t.song_mode { t.bpm } else { app.song.tempo };
-    // The tempo and the shuffle are turned here with the wheel, so the shuffle shows at 0 too,
+    // The tempo and the shuffle are turned here with the mouse, so the shuffle shows at 0 too,
     // where there is room for all of it.
     let x0 = x + 2;
     x = cv.text(x0, y, end, &format!("{}", (bpm * 10.0).round() / 10.0), lcd);
@@ -999,8 +999,8 @@ pub const HELP: &[&str] = &[
     "                   line (B: at once)",
     "",
     "The mouse works too: click a tab, a step, a control's bar, and drag along",
-    "the bar; the wheel turns the control under it. In the top bar the wheel",
-    "turns the tempo and the shuffle, and a click on the tempo is t.",
+    "the bar; the wheel turns the control under it. The tempo and the shuffle in",
+    "the top bar: drag (right or up is more), turn the wheel, or click to type.",
     "",
     "Songs are the web app's files (.syra.json): they open in both.",
 ];
@@ -1057,6 +1057,7 @@ fn overlay(cv: &mut Cv, app: &App, view: &mut View, area: Rect) {
                 PromptKind::Export => "Export a WAV file as",
                 PromptKind::Name => "The song's name",
                 PromptKind::Tempo => "Tempo (40 to 250 bpm)",
+                PromptKind::Shuffle => "Shuffle (0 to 100 %)",
             };
             let inner = boxed(cv, 70, 5, title);
             let room = inner.width as usize - 3;

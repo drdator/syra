@@ -59,8 +59,8 @@ panes, the controls and the pattern. **?** lists every key, **f** is the File me
 
 Tempo and Shuffle are controls of the Song tab. With the mouse: click a tab, a step or a
 control's bar, and drag along the bar (the drag stays with the bar that was pressed); the wheel
-turns the control under it. In the top bar the wheel turns the tempo and the shuffle, and a click
-on the tempo asks for one, like `t`.
+turns the control under it. The tempo and the shuffle in the top bar are dragged (right or up is
+more), turned with the wheel, or clicked to type a number.
 
 While the music plays, Mute, Solo and Dist wait for the end of the bar, a pattern chosen starts
 when the one playing ends, and `b` in the song goes to the bar at the next bar line. The capital
