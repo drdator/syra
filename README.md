@@ -16,7 +16,12 @@ one opens in the others and sounds the same there.
 - [En God Technoupplevelse](https://dator.dev/syra/audio/en-god-technoupplevelse.mp3) by
   [snurra](https://github.com/snurra) (1 min 29 s)
 
-![SYRA in a browser: the arrangement and the two bass synths of the demo song Voltage, playing](docs/screenshots/web.png)
+![SYRA in a browser: the arrangement of the demo song En God Technoupplevelse with the automation of a cutoff, and the two bass synths](docs/screenshots/web-arrangement.png)
+
+<p>
+  <img src="docs/screenshots/web-mixer.png" width="49%" alt="SYRA in a browser: the mixer, and the two bass synths with their patterns" />
+  <img src="docs/screenshots/web-drums.png" width="49%" alt="SYRA in a browser: the two drum machines, the chord synth, the pattern filter and the effects" />
+</p>
 
 ## What is in it
 
@@ -63,7 +68,9 @@ The web app is at [dator.dev/syra](https://dator.dev/syra/) and needs nothing in
 to the Home Screen of a phone or a tablet it opens full screen, like an app. On a computer, MIDI
 learn maps a controller's knobs, keys and pads to the controls on screen.
 
-The screenshot at the top is the web app in song mode.
+The screenshots at the top are the web app with the demo song En God Technoupplevelse: the
+arrangement over the two basses, then the mixer, and the drum machines, the chords, the filter
+and the effects further down the page.
 
 ### On iPhone and iPad
 
