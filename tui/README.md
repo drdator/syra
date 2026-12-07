@@ -4,7 +4,7 @@ The groovebox as a terminal program: the same engine, the same sounds and the sa
 the web app, played from the keyboard (and the mouse, where the terminal passes it on).
 
 ```
- SYRA   ▶ Play    Pattern  Song   Bar 2   Step 09  140 bpm              Voltage (demo)
+ SYRA   ■ Stop    Pattern  Song   Bar 2   Step 09  140 bpm              Voltage (demo)
 1 Bass 1 2 Bass 2 3 Drum A 4 Drum B 5 Chords 6 Filter 7 Effects 8 Mixer 9 Song
 ┌─ Bass 1 ─────────────────────────────┐┌─ Pattern A1 ─────────────────────────┐
 │ Preset   ‹ Scream ›                  ││A B C D  1 2 3 4 5 6 7 8      16 steps│

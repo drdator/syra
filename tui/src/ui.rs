@@ -321,7 +321,7 @@ fn top_bar(cv: &mut Cv, app: &App, view: &mut View, area: Rect) {
     let mut x = cv.text(area.x + 1, y, end, "SYRA", cv.fg(INK).add_modifier(Modifier::BOLD)) + 2;
     let play = if t.playing { cv.on(DESK, OK) } else { cv.on(INK, CELL_LIT) };
     let x0 = x;
-    x = cv.text(x, y, end, if t.playing { " ▶ Play " } else { " ■ Stop " }, play.add_modifier(Modifier::BOLD));
+    x = cv.text(x, y, end, if t.playing { " ■ Stop " } else { " ▶ Play " }, play.add_modifier(Modifier::BOLD));
     view.hits.push((Rect::new(x0, y, x - x0, 1), Hit::Play));
     x += 2;
     for (name, song_mode) in [(" Pattern ", false), (" Song ", true)] {
