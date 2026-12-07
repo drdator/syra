@@ -101,7 +101,7 @@ fn every_tab_draws_at_every_size() {
     let lines = rig.screen(80, 24).join("\n");
     for text in [
         "SYRA",
-        "■ Stop",
+        "▶ Play",
         "1 Bass 1",
         "9 Song",
         "Preset   ‹ Scream ›",
@@ -153,7 +153,7 @@ fn playing_makes_sound_and_moves_the_playhead() {
     assert_eq!(rig.app.transport.step, 9);
     assert_eq!(rig.app.playhead(T_BASS1), Some(9));
     assert!(rig.app.meters[5] > 0.01);
-    assert!(rig.screen(80, 24).join("\n").contains("▶ Play"));
+    assert!(rig.screen(80, 24).join("\n").contains("■ Stop"));
     rig.key(KeyCode::Char(' '));
     rig.play(0.1);
     assert!(!rig.app.transport.playing);
@@ -473,7 +473,7 @@ fn clicks_land_on_what_is_drawn() {
     let (x, y) = rig.find(80, 24, "Mute     ○ Off");
     rig.click(x + 10, y);
     assert_eq!(rig.app.song.params[data().param("bass1.mute")], 1.0);
-    let (x, y) = rig.find(80, 24, "■ Stop");
+    let (x, y) = rig.find(80, 24, "▶ Play");
     rig.click(x, y);
     rig.play(0.2);
     assert!(rig.app.transport.playing);
