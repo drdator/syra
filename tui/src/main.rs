@@ -8,6 +8,7 @@ mod export;
 mod format;
 mod input;
 mod model;
+mod scope;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -133,6 +134,7 @@ fn main() -> ExitCode {
         audio.device.clone()
     };
     let mut app = App::new(audio.host.clone(), !audio.running, label, song, args.song.clone());
+    app.sample_rate = audio.sample_rate;
     if !audio.running && !args.no_audio {
         app.complain(&audio.device);
     }

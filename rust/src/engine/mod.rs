@@ -13,6 +13,7 @@ pub mod params;
 pub mod position_queue;
 pub mod render;
 pub mod routes;
+pub mod scope;
 pub mod song_state;
 pub mod step_clock;
 pub mod synth_core;
