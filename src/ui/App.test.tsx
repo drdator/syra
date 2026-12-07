@@ -420,9 +420,14 @@ describe('integration hooks', () => {
       if (t.startsWith('bass') || t === 'chord') expected.push('transposeDown', 'transposeUp');
       expect(ops, t).toEqual(expected.sort());
     }
-    for (const a of ['toggle-play', 'record', 'mode-pattern', 'mode-song', 'undo', 'redo', 'new', 'save', 'load', 'share', 'export-wav', 'start-audio']) {
+    for (const a of ['toggle-play', 'mode-pattern', 'mode-song', 'undo', 'redo', 'new', 'save', 'load', 'share', 'export-wav', 'start-audio']) {
       expect($$(`[data-action="${a}"]`), a).toHaveLength(1);
     }
+    // Song mode has two more.
+    for (const a of ['record', 'live']) expect($$(`[data-action="${a}"]`), a).toHaveLength(0);
+    store.actions.setMode('song');
+    for (const a of ['record', 'live']) expect($$(`[data-action="${a}"]`), a).toHaveLength(1);
+    store.actions.setMode('pattern');
     // One menu item per demo song.
     expect($$('[data-action="demo"]').map((e) => e.dataset.demo)).toEqual(DEMO_SONGS.map((d) => d.id));
     expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(6 * store.state.song.arrangement.length);
@@ -1011,15 +1016,23 @@ describe('actions', () => {
   it('transport buttons', () => {
     $('[data-action="start-audio"]').click();
     expect(spies.startAudio).toHaveBeenCalledTimes(1);
+    // Rec and Live work on the song: pattern mode does not show them.
+    expect(root.querySelector('[data-action="record"]') ?? root.querySelector('[data-action="live"]')).toBeNull();
     $('[data-action="mode-song"]').click();
     expect(spies.setMode).toHaveBeenLastCalledWith('song');
     $('[data-action="record"]').click();
     expect(spies.setRecording).toHaveBeenLastCalledWith(true);
+    $('[data-action="live"]').click();
+    expect(spies.setLive).toHaveBeenLastCalledWith(true);
     $('[data-action="toggle-play"]').click();
     expect(spies.togglePlay).toHaveBeenCalledTimes(1);
     expect(store.state.transport.playing).toBe(true);
     $('[data-action="mode-pattern"]').click();
     expect(spies.setMode).toHaveBeenLastCalledWith('pattern');
+    // Back in song mode they are as they were left.
+    expect(root.querySelector('[data-action="live"]')).toBeNull();
+    $('[data-action="mode-song"]').click();
+    expect($('[data-action="live"]').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('the File menu lists the demo songs by name and style; picking one loads it and closes the menu', () => {
@@ -1159,6 +1172,65 @@ describe('actions', () => {
     expect(spies.setLoop).toHaveBeenLastCalledWith({ enabled: false });
     key($('[data-loop="start"]'), 'ArrowUp');
     expect(spies.setLoop).toHaveBeenLastCalledWith({ start: 5 });
+  });
+
+  it('Live: its controls are in the arrangement toolbar, and only those that do something', () => {
+    const has = (sel: string) => root.querySelector(sel) !== null;
+    store.actions.setMode('song');
+    expect(has('.live-strip')).toBe(false);
+    // The arrangement closed by hand: turning Live on opens it, since that is where Live's controls are.
+    $('.arr-toggle').click();
+    expect($('.arr-controls').classList.contains('closed')).toBe(true);
+    store.actions.setLive(true);
+    expect($('.arr-controls').classList.contains('closed')).toBe(false);
+
+    // A song without sections: the tempo and the agent. Nothing about sections.
+    expect(has('[data-action="tempo-up"]') && has('[data-action="agent"]')).toBe(true);
+    expect(has('[data-live-current]') || has('[data-action="hold"]') || has('[data-action="skip-section"]')).toBe(false);
+    const tempo = store.state.transport.tempo;
+    $('[data-action="tempo-up"]').click();
+    expect(spies.setTempo).toHaveBeenLastCalledWith(tempo + 1);
+
+    // Sections arrive (from an agent): what plays and what is next, Hold and Skip.
+    store.actions.appendSections([
+      { name: 'Build', mode: 'once', bars: 2, tracks: {}, automation: [] },
+      { name: 'Drop', mode: 'loop', bars: 2, tracks: {}, automation: [] },
+    ]);
+    expect($('[data-live-current]').textContent).toBe('Start');
+    expect($('.live-next').textContent).toContain('Build');
+    $('[data-action="hold"]').click();
+    expect(spies.setHold).toHaveBeenLastCalledWith(true);
+    $('[data-action="next-section"]').click();
+    expect(spies.nextSection).toHaveBeenCalled();
+    $('[data-action="skip-section"]').click();
+    expect(spies.skipSection).toHaveBeenCalled();
+
+    // What only a set played with an agent needs is with the agent, not in the strip.
+    expect(has('[data-action="rolling"]') || has('[data-action="drop-queued"]')).toBe(false);
+    $('[data-action="agent"]').click();
+    expect($('[data-action="rolling"]').getAttribute('aria-pressed')).toBe('false');
+    $('[data-action="rolling"]').click();
+    expect(spies.setRolling).toHaveBeenLastCalledWith(true);
+    expect($('[data-action="rolling"]').getAttribute('aria-pressed')).toBe('true');
+    expect(has('[data-live-played]')).toBe(false);
+    store.setState('transport', 'played', 3);
+    expect($('[data-live-played]').textContent).toBe('3 played');
+    expect($('[data-action="drop-queued"]').textContent).toBe('Drop the 2 queued sections');
+    $('[data-action="drop-queued"]').click();
+    expect(spies.dropPendingSections).toHaveBeenCalled();
+
+    // Live off: the strip goes; the arrangement stays as it is.
+    store.actions.setLive(false);
+    expect(has('.live-strip')).toBe(false);
+    expect($('.arr-controls').classList.contains('closed')).toBe(false);
+  });
+
+  it('the ruler of a song with sections has a line for their names above the bar numbers', () => {
+    store.actions.setMode('song');
+    expect($('.arr-ruler').classList.contains('sectioned')).toBe(false);
+    store.actions.appendSections([{ name: 'Drop', mode: 'loop', bars: 2, tracks: {}, automation: [] }]);
+    expect($('.arr-ruler').classList.contains('sectioned')).toBe(true);
+    expect($$('.section-band').map((b) => b.textContent)).toEqual(['↻ Drop']);
   });
 });
 
