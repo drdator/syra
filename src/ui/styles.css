@@ -405,14 +405,6 @@ button.audio-chip:hover:not(:disabled) {
   animation: none;
 }
 
-.rec.inert {
-  color: var(--ink-3);
-}
-
-.rec.inert .rec-dot {
-  border-color: var(--ink-4);
-}
-
 @keyframes syra-blink {
   from {
     opacity: 1;
@@ -2876,12 +2868,21 @@ span.audio-chip {
 
 /* --- Live sections ---------------------------------------------------------------------------- */
 
-/* A section of the song: a band over its bars in the ruler, its name at the start. */
+/* A song with sections has a line for them above the bar numbers. */
+.arr-ruler.sectioned {
+  align-items: flex-end;
+}
+
+.arr-ruler.sectioned .arr-ruler-bars {
+  padding-top: 16px;
+}
+
+/* A section of the song: a band over its bars in that line, its name at the start. */
 .section-band {
   position: absolute;
   top: 0;
   left: 0;
-  height: 18px;
+  height: 14px;
   border-left: 2px solid var(--key-2);
   background: linear-gradient(rgba(255, 152, 56, 0.16), rgba(255, 152, 56, 0.04));
   pointer-events: none;
@@ -2903,11 +2904,11 @@ span.audio-chip {
 
 .section-band span {
   display: block;
-  padding: 0 4px 0 22px;
+  padding: 0 4px;
   color: var(--ink);
   font-size: 9.5px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 14px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3078,6 +3079,22 @@ span.audio-chip {
 
 .agent-last.error {
   color: var(--key-1);
+}
+
+/* What only a set played with an agent needs. */
+.agent-set {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.agent-hint {
+  margin: 0;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  line-height: 1.4;
 }
 
 @media (max-width: 1240px) {

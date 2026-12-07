@@ -39,6 +39,8 @@ export function Arrangement() {
   // Collapsed by default in pattern mode; follows mode switches, user may override.
   const [open, setOpen] = createSignal(songMode());
   createEffect(on(songMode, (m) => setOpen(m), { defer: true }));
+  // Live puts its controls in the toolbar here: turning it on shows them.
+  createEffect(on(() => songMode() && state.transport.live, (live) => live && setOpen(true), { defer: true }));
   // Asked to show a control's automation (from a knob's menu): open, and bring the lane into view
   // (on a phone, the page it is on).
   let laneEl: HTMLDivElement | undefined;
@@ -361,7 +363,7 @@ export function Arrangement() {
               onKeyDown={gridKeyNav}
               onPointerOver={onGridOver}
             >
-              <div class="arr-ruler" role="row">
+              <div class="arr-ruler" classList={{ sectioned: arr().sections.length > 0 }} role="row">
                 <span class="arr-corner">Bar</span>
                 <div class="arr-ruler-bars">
                   <Index each={arr().tracks.bass1}>

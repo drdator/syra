@@ -97,42 +97,37 @@ function Transport() {
           <MidiTag target="@song-mode" />
         </button>
       </div>
-      <button
-        type="button"
-        class="rec"
-        classList={{ armed: t().recording, inert: !songMode() }}
-        data-action="record"
-        data-midi="@record"
-        aria-pressed={t().recording}
-        title={
-          songMode()
-            ? 'Record arm: while the song plays, knob moves become automation and pattern picks are written into the arrangement'
-            : 'Record arm works in song mode only: switch to Song to record automation and pattern changes'
-        }
-        onClick={() => actions.setRecording(!t().recording)}
-      >
-        <span class="rec-dot" aria-hidden="true" />
-        Rec
-        <MidiTag target="@record" />
-      </button>
-      <button
-        type="button"
-        class="rec live"
-        classList={{ armed: t().live, inert: !songMode() }}
-        data-action="live"
-        data-midi="@live"
-        aria-pressed={t().live}
-        title={
-          songMode()
-            ? 'Live: while the song plays, a knob you move stays where you put it, over its automation, until you stop or turn Live off. Rec takes precedence.'
-            : 'Live works in song mode only: switch to Song to play over the automation'
-        }
-        onClick={() => actions.setLive(!t().live)}
-      >
-        <span class="rec-dot" aria-hidden="true" />
-        Live
-        <MidiTag target="@live" />
-      </button>
+      {/* Rec and Live work on the song: they are there in song mode, beside its switch. */}
+      <Show when={songMode()}>
+        <button
+          type="button"
+          class="rec"
+          classList={{ armed: t().recording }}
+          data-action="record"
+          data-midi="@record"
+          aria-pressed={t().recording}
+          title="Record arm: while the song plays, knob moves become automation and pattern picks are written into the arrangement"
+          onClick={() => actions.setRecording(!t().recording)}
+        >
+          <span class="rec-dot" aria-hidden="true" />
+          Rec
+          <MidiTag target="@record" />
+        </button>
+        <button
+          type="button"
+          class="rec live"
+          classList={{ armed: t().live }}
+          data-action="live"
+          data-midi="@live"
+          aria-pressed={t().live}
+          title="Live: while the song plays, a knob you move stays where you put it, over its automation, until you stop or turn Live off. Rec takes precedence."
+          onClick={() => actions.setLive(!t().live)}
+        >
+          <span class="rec-dot" aria-hidden="true" />
+          Live
+          <MidiTag target="@live" />
+        </button>
+      </Show>
     </div>
   );
 }
