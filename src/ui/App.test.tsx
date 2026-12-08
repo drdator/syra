@@ -1234,6 +1234,42 @@ describe('actions', () => {
     expect(spies.togglePlay).toHaveBeenCalledTimes(1);
   });
 
+  it('space plays and stops with a menu or a button in focus too, and does not open or press it', () => {
+    const press = (el: Element, type: 'keydown' | 'keyup') => {
+      const e = new KeyboardEvent(type, { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    // Every menu of the page: after one was used it has the focus, and Space would open it again.
+    const menus = $$('select');
+    expect(menus.length).toBeGreaterThan(5);
+    let plays = 0;
+    for (const menu of menus) {
+      menu.focus();
+      expect(press(menu, 'keydown'), menu.getAttribute('aria-label') ?? '').toBe(true);
+      expect(press(menu, 'keyup')).toBe(true);
+      expect(spies.togglePlay).toHaveBeenCalledTimes(++plays);
+    }
+    const button = $('[data-action="undo"]');
+    expect(press(button, 'keydown')).toBe(true);
+    expect(press(button, 'keyup')).toBe(true);
+    expect(spies.togglePlay).toHaveBeenCalledTimes(++plays);
+    // Held down, it is one press.
+    menus[0].dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true, repeat: true }));
+    expect(spies.togglePlay).toHaveBeenCalledTimes(plays);
+    // The other keys of a menu are its own.
+    for (const k of ['ArrowDown', 'ArrowUp', 'Enter']) {
+      const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
+      menus[0].dispatchEvent(e);
+      expect(e.defaultPrevented, k).toBe(false);
+    }
+    // A text field keeps its spaces.
+    const input = $<HTMLInputElement>('.song-name input');
+    expect(press(input, 'keydown')).toBe(false);
+    expect(press(input, 'keyup')).toBe(false);
+    expect(spies.togglePlay).toHaveBeenCalledTimes(plays);
+  });
+
   it('arrangement: select a cell, pick a pattern, keys and locate', () => {
     const cell = $('[data-arr-track="bass2"][data-arr-bar="3"]');
     pointer('pointerdown', cell);
