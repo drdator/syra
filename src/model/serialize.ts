@@ -26,6 +26,7 @@ import { stepsToRamps } from './automation';
 import { PARAM_IDS, clampParam, isParamId, paramIndex, type ParamId } from './params';
 import {
   SONG_VERSION,
+  type AnyPattern,
   type Arrangement,
   type AutomationEvent,
   type BassPattern,
@@ -139,6 +140,16 @@ function normPcfPattern(x: unknown): PcfPattern {
   const o = isObj(x) ? x : {};
   const steps = arr(o.steps);
   return { length: normLength(o.length), steps: Array.from({ length: MAX_STEPS }, (_, i) => bool(steps[i])) };
+}
+
+/**
+ * A valid pattern of `track` from anything (a pattern that came from outside the app: another
+ * window, another version): what is missing or out of range becomes what an empty pattern has.
+ */
+export function normalizePattern(track: TrackId, x: unknown): AnyPattern {
+  if (track === 'bass1' || track === 'bass2') return normBassPattern(x);
+  if (track === 'drumA' || track === 'drumB') return normDrumPattern(track, x);
+  return track === 'pcf' ? normPcfPattern(x) : normChordPattern(x);
 }
 
 function normPatternList<T>(x: unknown, make: (p: unknown) => T): T[] {

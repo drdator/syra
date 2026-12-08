@@ -98,7 +98,11 @@ export interface AppState {
   queued: Partial<Record<ParamId, number>>;
   canUndo: boolean;
   canRedo: boolean;
-  /** Which kind of pattern is on the clipboard, if any. Bass patterns paste into either bass, drum patterns into either kit. */
+  /**
+   * Which kind of pattern is on the clipboard, if any. Bass patterns paste into either bass, drum
+   * patterns into either kit. The windows of the app share the clipboard: copying in one sets it
+   * in all of them.
+   */
   clipboard: 'bass' | 'drum' | 'pcf' | 'chord' | null;
   /** WAV export progress 0..1, or null when not exporting. */
   exportProgress: number | null;

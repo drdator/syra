@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, createRoot } from 'solid-js';
 import { unwrap } from 'solid-js/store';
-import { createAppStore, AUTOSAVE_KEY, type StoreOptions } from './index';
+import { createAppStore, AUTOSAVE_KEY, CLIPBOARD_KEY, type StoreOptions } from './index';
 import { FakeEngine, MemoryStorage } from './fakeEngine';
 import { CHORD_COUNT } from '../model/chords';
 import { DEMO_SONGS, createDemoSong } from '../model/demo';
@@ -313,6 +313,50 @@ describe('document edits are forwarded with the narrowest call', () => {
     expect(s.song.arrangement.loop).toEqual({ enabled: false, start: 0, end: 4 });
     a.locate(-5);
     expect(s.transport.startBar).toBe(0);
+  });
+
+  it('keeps the copied pattern in storage, and starts with the one it finds there', () => {
+    const { a, s, storage } = setup({ song: testSong() });
+    expect(s.clipboard).toBe(null);
+    a.copyPattern('bass1');
+    expect(JSON.parse(storage.data.get(CLIPBOARD_KEY)!)).toEqual({ track: 'bass1', pattern: unwrap(s.song.patterns.bass1[0]) });
+
+    // A new window, or this one after a reload: the pattern is there to paste.
+    const engine = new FakeEngine();
+    const next = createAppStore(engine, { storage, hash: '' });
+    expect(next.state.clipboard).toBe('bass');
+    next.actions.selectPattern('bass2', 3);
+    next.actions.pastePattern('bass2');
+    expect(unwrap(next.state.song.patterns.bass2[3])).toEqual(unwrap(s.song.patterns.bass1[0]));
+    // Pasting is an ordinary edit there.
+    expect(next.state.canUndo).toBe(true);
+
+    // What is in storage is not trusted: a pattern is made valid, anything else is no pattern.
+    storage.data.set(CLIPBOARD_KEY, JSON.stringify({ track: 'drumA', pattern: { length: 99, rows: [[2, 7, 'x']] } }));
+    const mended = createAppStore(new FakeEngine(), { storage, hash: '' });
+    expect(mended.state.clipboard).toBe('drum');
+    mended.actions.pastePattern('drumB');
+    const pasted = unwrap(mended.state.song.patterns.drumB[0]);
+    expect(pasted.length).toBe(16);
+    expect(pasted.rows.every((r) => r.length === 16)).toBe(true);
+    expect(pasted.rows[0].slice(0, 3)).toEqual([2, 2, 0]);
+    expect(songProblems(JSON.parse(songToJson(unwrap(mended.state.song))))).toEqual([]);
+    for (const bad of ['', '{', 'null', '7', '[]', '{"track":"nope","pattern":{}}', '{"pattern":{}}']) {
+      storage.data.set(CLIPBOARD_KEY, bad);
+      expect(createAppStore(new FakeEngine(), { storage, hash: '' }).state.clipboard).toBe(null);
+    }
+
+    // Storage that cannot be written or read: copy and paste still work within the window.
+    const failing = setup({ song: testSong() });
+    failing.storage.failWrites = true;
+    failing.storage.failReads = true;
+    failing.a.copyPattern('bass1');
+    expect(failing.s.clipboard).toBe('bass');
+    failing.a.pastePattern('bass2');
+    expect(unwrap(failing.s.song.patterns.bass2[0])).toEqual(unwrap(failing.s.song.patterns.bass1[0]));
+    const none = createAppStore(new FakeEngine(), { storage: null, hash: '' });
+    none.actions.copyPattern('pcf');
+    expect(none.state.clipboard).toBe('pcf');
   });
 
   it('patternOp and clipboard', () => {

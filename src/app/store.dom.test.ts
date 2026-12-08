@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { createAppStore, AUTOSAVE_KEY } from './index';
+import { unwrap } from 'solid-js/store';
+import { createAppStore, AUTOSAVE_KEY, CLIPBOARD_KEY } from './index';
 import { FakeEngine } from './fakeEngine';
 import { createDemoSong } from '../model/demo';
 import { encodeShare } from '../model/share';
+import { parseBass, parseDrums } from '../model/notation';
 
 describe('browser defaults', () => {
   it('reads the share link from window.location.hash, clears the fragment, uses localStorage', async () => {
@@ -50,6 +52,63 @@ describe('browser defaults', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(store.state.song.name).toBe(before);
     history.replaceState(null, '', '/');
+  });
+
+  it('pastes in one window a pattern copied in another', () => {
+    history.replaceState(null, '', '/');
+    localStorage.clear();
+    // Two windows of the app are two stores on the same localStorage. A window is not told of its
+    // own writes, only of the others', so the event is sent by hand here, as the browser would
+    // send it to the other window.
+    const told = (key: string | null) => window.dispatchEvent(new StorageEvent('storage', { key }));
+    const one = createAppStore(new FakeEngine());
+    const two = createAppStore(new FakeEngine());
+    expect(two.state.clipboard).toBe(null);
+
+    const line = parseBass('C2^ - D#2~ G2 - - A#1 -');
+    one.actions.selectPattern('bass1', 2);
+    one.actions.setBassStep('bass1', 0, line.steps[0]);
+    one.actions.setBassStep('bass1', 2, line.steps[2]);
+    one.actions.setPatternLength('bass1', 8);
+    one.actions.copyPattern('bass1');
+    told(CLIPBOARD_KEY);
+    expect(two.state.clipboard).toBe('bass');
+    // Into the other bass, in a song of its own.
+    two.actions.selectPattern('bass2', 5);
+    two.actions.pastePattern('bass2');
+    expect(unwrap(two.state.song.patterns.bass2[5])).toEqual(unwrap(one.state.song.patterns.bass1[2]));
+    expect(two.state.song.patterns.bass2[5].length).toBe(8);
+
+    // The clipboard is one for all of them: what the second copies replaces it in the first, too.
+    const beat = parseDrums('drumB', { bd: 'x...X...' });
+    two.actions.selectPattern('drumB', 9);
+    two.actions.setDrumHit('drumB', 0, 0, 1);
+    two.actions.setDrumHit('drumB', 0, 4, 2);
+    expect(two.state.song.patterns.drumB[9].rows[0]).toEqual(beat.rows[0]);
+    two.actions.copyPattern('drumB');
+    told(CLIPBOARD_KEY);
+    expect(one.state.clipboard).toBe('drum');
+    one.actions.pastePattern('bass1'); // a drum pattern does not go into a bass
+    expect(one.state.song.patterns.bass1[2].length).toBe(8);
+    one.actions.selectPattern('drumA', 12);
+    one.actions.pastePattern('drumA');
+    expect(one.state.song.patterns.drumA[12].rows[0]).toEqual(beat.rows[0]);
+
+    // Other keys are not its business (the autosaved song); cleared storage is an empty clipboard.
+    told(AUTOSAVE_KEY);
+    expect(one.state.clipboard).toBe('drum');
+    localStorage.clear();
+    told(null);
+    expect(one.state.clipboard).toBe(null);
+    expect(two.state.clipboard).toBe(null);
+
+    // A window that is closed no longer listens.
+    one.dispose();
+    two.actions.copyPattern('drumB');
+    told(CLIPBOARD_KEY);
+    expect(one.state.clipboard).toBe(null);
+    two.dispose();
+    localStorage.clear();
   });
 
   it('clears a broken fragment too and reports it', async () => {
