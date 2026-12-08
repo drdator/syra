@@ -78,7 +78,7 @@ import {
   transposeBass,
   transposeChord,
 } from '../model/ops';
-import { songFromJson, songToJson } from '../model/serialize';
+import { normalizePattern, songFromJson, songToJson } from '../model/serialize';
 import { decodeShare, encodeShare } from '../model/share';
 import { createDemoSong } from '../model/demo';
 import { appendSections, blankLiveSong, dropSections, sectionAt, trimSections, type Appended, type NewSection } from '../model/live';
@@ -97,6 +97,12 @@ export interface StoreOptions {
 
 /** localStorage key of the autosaved song. */
 export const AUTOSAVE_KEY = 'syra.song.v1';
+/**
+ * localStorage key of the copied pattern, as { track, pattern }: the track it was copied from and
+ * the pattern. Every window of the app reads it, so a pattern copied in one can be pasted in
+ * another, and after a reload.
+ */
+export const CLIPBOARD_KEY = 'syra.clipboard.v1';
 export const AUTOSAVE_DELAY_MS = 500;
 /** Where the web app lives: what a share link made inside the iOS app points to. */
 export const PUBLIC_URL = 'https://dator.dev/syra/';
@@ -1285,19 +1291,53 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     | { kind: 'drum'; pattern: DrumPattern }
     | { kind: 'pcf'; pattern: PcfPattern }
     | { kind: 'chord'; pattern: ChordPattern };
-  let clip: Clip | null = null;
 
-  function copyPattern(track: TrackId) {
-    if (!validTrack(track)) return;
-    const p = clone(state.song.patterns[track][state.song.selected[track]]) as AnyPattern;
-    clip = isBassTrack(track)
+  const clipOf = (track: TrackId, p: AnyPattern): Clip =>
+    isBassTrack(track)
       ? { kind: 'bass', pattern: p as BassPattern }
       : isDrumTrack(track)
         ? { kind: 'drum', pattern: p as DrumPattern }
         : isChordTrack(track)
           ? { kind: 'chord', pattern: p as ChordPattern }
           : { kind: 'pcf', pattern: p as PcfPattern };
+
+  /** The pattern the windows of the app share (CLIPBOARD_KEY), if there is a readable one. */
+  function sharedClip(): Clip | null {
+    if (!storage) return null;
+    try {
+      const o: unknown = JSON.parse(storage.getItem(CLIPBOARD_KEY) ?? 'null');
+      if (typeof o !== 'object' || o === null) return null;
+      const { track, pattern } = o as { track?: unknown; pattern?: unknown };
+      if (typeof track !== 'string' || !validTrack(track as TrackId)) return null;
+      return clipOf(track as TrackId, normalizePattern(track as TrackId, pattern));
+    } catch {
+      return null; // not JSON, or storage that cannot be read
+    }
+  }
+
+  let clip: Clip | null = sharedClip();
+  if (clip) setState('clipboard', clip.kind);
+
+  // Another window copied a pattern (or the browser's storage was cleared): this one follows.
+  const onStorage = (e: StorageEvent) => {
+    if (disposed || (e.key !== CLIPBOARD_KEY && e.key !== null)) return;
+    clip = sharedClip();
+    setState('clipboard', clip ? clip.kind : null);
+  };
+  const listensToStorage = !!storage && typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+  if (listensToStorage) window.addEventListener('storage', onStorage);
+
+  function copyPattern(track: TrackId) {
+    if (!validTrack(track)) return;
+    const p = clone(state.song.patterns[track][state.song.selected[track]]) as AnyPattern;
+    clip = clipOf(track, p);
     setState('clipboard', clip.kind);
+    if (!storage) return;
+    try {
+      storage.setItem(CLIPBOARD_KEY, JSON.stringify({ track, pattern: p }));
+    } catch {
+      // Quota exceeded or storage disabled: the pattern can still be pasted in this window.
+    }
   }
 
   function pastePattern(track: TrackId) {
@@ -1660,6 +1700,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     unsubMeter();
     unsubQueued();
     if (listensToHash) window.removeEventListener('hashchange', onHashChange);
+    if (listensToStorage) window.removeEventListener('storage', onStorage);
     if (hadSave) saveNow();
     for (const id of timers) clearTimeout(id);
     timers.clear();
