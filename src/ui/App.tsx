@@ -21,12 +21,14 @@ import { MobileTabs } from './MobileTabs';
 import { ZoomHint } from './ZoomHint';
 import { watchSettingsKeys } from './settingsClip';
 
-/** Space pressed where it means play/stop: not in a text field, not on a native select. */
+/**
+ * Space pressed where it means play/stop: everywhere but in a text field. That includes a menu
+ * (a native select) that has the focus, as one does after something was picked in it: Space
+ * would open it again. The arrow keys still open or turn it.
+ */
 function isTransportSpace(e: KeyboardEvent): boolean {
   if (!(e.key === ' ' || e.code === 'Space') || e.metaKey || e.ctrlKey || e.altKey) return false;
-  if (isTyping(e)) return false;
-  const t = e.target as HTMLElement | null;
-  return !(t && t.tagName === 'SELECT');
+  return !isTyping(e);
 }
 
 /** Shared paint for every knob cap (referenced from the stylesheet), defined once. */
@@ -78,9 +80,9 @@ export function App(props: { store: AppStore; midi?: Midi }) {
       }
     };
     // Space is the transport key everywhere outside text fields. A focused button would also
-    // "click" on Space; browsers disagree on whether cancelling keydown stops that (Firefox
-    // clicks on keyup regardless), so the keyup is cancelled too. Otherwise Space on a focused
-    // Play button would toggle twice.
+    // "click" on Space, and a focused menu would open; browsers disagree on whether cancelling
+    // keydown stops that (Firefox clicks on keyup regardless), so the keyup is cancelled too.
+    // Otherwise Space on a focused Play button would toggle twice.
     const onKeyUp = (e: KeyboardEvent) => {
       if (isTransportSpace(e)) e.preventDefault();
     };
