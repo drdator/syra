@@ -19,6 +19,7 @@ import { MixerPanel } from './modules/Mixer';
 import { MidiDock, MidiProvider, desktopMidiPort } from './midi';
 import { MobileTabs } from './MobileTabs';
 import { ZoomHint } from './ZoomHint';
+import { watchSettingsKeys } from './settingsClip';
 
 /** Space pressed where it means play/stop: not in a text field, not on a native select. */
 function isTransportSpace(e: KeyboardEvent): boolean {
@@ -88,12 +89,14 @@ export function App(props: { store: AppStore; midi?: Midi }) {
     const stopWatchingLayout = closeEditorsFullOutsidePhoneLayout();
     const stopWatchingPhone = watchPhoneLayout();
     const stopWatchingCamera = watchCameraSide();
+    const stopWatchingSettingsKeys = watchSettingsKeys(store);
     onCleanup(() => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
       stopWatchingLayout();
       stopWatchingPhone();
       stopWatchingCamera();
+      stopWatchingSettingsKeys();
     });
   });
 

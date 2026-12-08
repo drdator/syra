@@ -13,6 +13,9 @@ import { page } from '../page';
  * controls, then the editing window (tools + grid). (On a phone the name and the presets are
  * over the controls, and the pattern choice is the first line of the editing window.) `tools`
  * are a module's own, among the tools of the pattern: how its steps are played.
+ *
+ * The head and the controls are the module's settings for copy and paste (see settingsClip.ts);
+ * the editing window is not, it is the pattern's.
  */
 export function ModuleFrame(props: {
   track: TrackId;
@@ -33,7 +36,7 @@ export function ModuleFrame(props: {
       aria-label={props.label ?? props.title}
       data-page={props.track}
     >
-      <header class="mod-head">
+      <header class="mod-head" data-settings={track}>
         <h2 class="mod-title">
           <span class="mod-key" aria-hidden="true" />
           {props.title}
@@ -42,7 +45,9 @@ export function ModuleFrame(props: {
         {isDevice(track) && <PresetSelect device={track} />}
         <PatternStatus track={props.track} />
       </header>
-      <div class="mod-controls">{props.controls}</div>
+      <div class="mod-controls" data-settings={track}>
+        {props.controls}
+      </div>
       {/* The thin scrollbar lies over the box's bottom padding, so it sits outside the scroll box. */}
       <div class="mod-window-wrap">
         <div ref={win} class="mod-window">

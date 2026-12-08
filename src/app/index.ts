@@ -79,6 +79,7 @@ import {
   transposeChord,
 } from '../model/ops';
 import { normalizePattern, songFromJson, songToJson } from '../model/serialize';
+import { copySettings as settingsOf, isSettingsGroup, normalizeSettingsClip, pasteSettings as settingsInto, type SettingsClip, type SettingsGroup } from '../model/settings';
 import { decodeShare, encodeShare } from '../model/share';
 import { createDemoSong } from '../model/demo';
 import { appendSections, blankLiveSong, dropSections, sectionAt, trimSections, type Appended, type NewSection } from '../model/live';
@@ -103,6 +104,8 @@ export const AUTOSAVE_KEY = 'syra.song.v1';
  * another, and after a reload.
  */
 export const CLIPBOARD_KEY = 'syra.clipboard.v1';
+/** localStorage key of the copied settings (a SettingsClip), shared by the windows like the copied pattern. */
+export const SETTINGS_KEY = 'syra.settings.v1';
 export const AUTOSAVE_DELAY_MS = 500;
 /** Where the web app lives: what a share link made inside the iOS app points to. */
 export const PUBLIC_URL = 'https://dator.dev/syra/';
@@ -172,6 +175,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     canUndo: false,
     canRedo: false,
     clipboard: null,
+    settingsClip: null,
     exportProgress: null,
     notice: null,
   });
@@ -1318,14 +1322,51 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   let clip: Clip | null = sharedClip();
   if (clip) setState('clipboard', clip.kind);
 
-  // Another window copied a pattern (or the browser's storage was cleared): this one follows.
+  /** The settings the windows of the app share (SETTINGS_KEY), if there are readable ones. */
+  function sharedSettings(): SettingsClip | null {
+    if (!storage) return null;
+    try {
+      return normalizeSettingsClip(JSON.parse(storage.getItem(SETTINGS_KEY) ?? 'null'));
+    } catch {
+      return null;
+    }
+  }
+
+  let settingsClip: SettingsClip | null = sharedSettings();
+  if (settingsClip) setState('settingsClip', settingsClip.kind);
+
+  // Another window copied something (or the browser's storage was cleared): this one follows.
   const onStorage = (e: StorageEvent) => {
-    if (disposed || (e.key !== CLIPBOARD_KEY && e.key !== null)) return;
-    clip = sharedClip();
-    setState('clipboard', clip ? clip.kind : null);
+    if (disposed) return;
+    if (e.key === CLIPBOARD_KEY || e.key === null) {
+      clip = sharedClip();
+      setState('clipboard', clip ? clip.kind : null);
+    }
+    if (e.key === SETTINGS_KEY || e.key === null) {
+      settingsClip = sharedSettings();
+      setState('settingsClip', settingsClip ? settingsClip.kind : null);
+    }
   };
   const listensToStorage = !!storage && typeof window !== 'undefined' && typeof window.addEventListener === 'function';
   if (listensToStorage) window.addEventListener('storage', onStorage);
+
+  function copySettings(group: SettingsGroup) {
+    if (!isSettingsGroup(group)) return;
+    settingsClip = settingsOf(group, unwrap(state.live));
+    setState('settingsClip', settingsClip.kind);
+    if (!storage) return;
+    try {
+      storage.setItem(SETTINGS_KEY, JSON.stringify(settingsClip));
+    } catch {
+      // Quota exceeded or storage disabled: the settings can still be pasted in this window.
+    }
+  }
+
+  function pasteSettings(group: SettingsGroup) {
+    if (!settingsClip || !isSettingsGroup(group)) return;
+    const values = settingsInto(group, settingsClip);
+    if (values) setParams(values);
+  }
 
   function copyPattern(track: TrackId) {
     if (!validTrack(track)) return;
@@ -1670,6 +1711,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     patternOp,
     copyPattern,
     pastePattern,
+    copySettings,
+    pasteSettings,
     auditionDrum,
     auditionBass,
     auditionChord,

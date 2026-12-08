@@ -12,6 +12,7 @@
  */
 import type { MeterLevels } from '../engine/types';
 import type { BassId, DrumId, TrackId } from '../model/ids';
+import type { SettingsGroup, SettingsKind } from '../model/settings';
 import type { Appended, NewSection } from '../model/live';
 import type { ParamId } from '../model/params';
 import type { AnyPattern, BassStep, ChordStep, DrumHit, LoopRegion, PlayMode, SectionMode, Song } from '../model/types';
@@ -104,6 +105,12 @@ export interface AppState {
    * in all of them.
    */
   clipboard: 'bass' | 'drum' | 'pcf' | 'chord' | null;
+  /**
+   * Which kind of settings were copied last, if any (see model/settings.ts): the sound of an
+   * instrument, a mixer channel, the filter or an effect. Shared by the windows of the app, like
+   * the pattern clipboard, and apart from it: copying one leaves the other.
+   */
+  settingsClip: SettingsKind | null;
   /** WAV export progress 0..1, or null when not exporting. */
   exportProgress: number | null;
   /** Transient message for the user (the store clears it after a few seconds). */
@@ -232,6 +239,10 @@ export interface Actions {
   copyPattern(track: TrackId): void;
   /** Paste over the selected pattern if the clipboard kind fits the track; otherwise a no-op. */
   pastePattern(track: TrackId): void;
+  /** Copy the settings of a group: the sound of an instrument, a mixer channel, the filter or an effect. */
+  copySettings(group: SettingsGroup): void;
+  /** Set a group to the copied settings, as one undo step, if they are of its kind; otherwise a no-op. */
+  pasteSettings(group: SettingsGroup): void;
   /** Hear a sound without the transport (starts audio if needed). */
   auditionDrum(device: DrumId, voiceIndex: number): void;
   auditionBass(device: BassId, step: number): void;

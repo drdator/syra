@@ -21,6 +21,7 @@ import {
 import { appendSections, blankLiveSong, dropSections, sectionAt } from '../../model/live';
 import { randomChordPattern } from '../../model/ops';
 import { PARAMS, clampParam, paramSpec, type ParamId } from '../../model/params';
+import { copySettings, pasteSettings, type SettingsClip } from '../../model/settings';
 import type { BassPattern, ChordPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
 import { demoSong } from './demoSong';
 
@@ -62,6 +63,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     canUndo: false,
     canRedo: false,
     clipboard: null,
+    settingsClip: null,
     exportProgress: null,
     notice: null,
   });
@@ -302,6 +304,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
   };
 
   let clipboardData: unknown = null;
+  let settingsData: SettingsClip | null = null;
   const kindOf = (t: TrackId) => (t === 'pcf' || t === 'chord' ? t : t.startsWith('bass') ? 'bass' : 'drum') as 'bass' | 'drum' | 'pcf' | 'chord';
 
   // ---------------------------------------------------------------- actions
@@ -482,6 +485,14 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       if (state.clipboard !== kindOf(t) || !clipboardData) return;
       snapshot();
       setState('song', 'patterns', t, selIdx(t), reconcile(clone(clipboardData) as any));
+    },
+    copySettings: (group) => {
+      settingsData = copySettings(group, unwrap(state.live));
+      setState('settingsClip', settingsData.kind);
+    },
+    pasteSettings: (group) => {
+      const values = settingsData && pasteSettings(group, settingsData);
+      if (values) actions.setParams(values);
     },
     auditionDrum: () => {
       if (state.audio !== 'on') void startAudio();

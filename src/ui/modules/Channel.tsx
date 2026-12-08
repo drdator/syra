@@ -55,7 +55,7 @@ export function MixGroup(props: { device: DeviceId }) {
   const { state } = useStore();
   const d = props.device;
   return (
-    <div class="ctl-group mix" role="group" aria-label={`${TRACK_LABELS[d]} mixer channel`}>
+    <div class="ctl-group mix" role="group" aria-label={`${TRACK_LABELS[d]} mixer channel`} data-settings={`${d}.channel`}>
       <Meter level={() => state.meters.devices[d]} label={`${TRACK_LABELS[d]} output level`} />
       <Knob id={`${d}.level`} />
       <Knob id={`${d}.pan`} size="sm" />
