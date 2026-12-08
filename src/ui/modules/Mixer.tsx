@@ -31,7 +31,7 @@ export function MixerPanel() {
   const [open, setOpen] = createSignal(false);
 
   const channel = (d: DeviceId) => (
-    <div class="mixer-row" role="group" aria-label={`${TRACK_LABELS[d]} mixer channel`} style={{ '--hue': TRACK_HUES[d] }}>
+    <div class="mixer-row" role="group" aria-label={`${TRACK_LABELS[d]} mixer channel`} data-settings={`${d}.channel`} style={{ '--hue': TRACK_HUES[d] }}>
       <span class="mixer-name">
         <span class="mod-key" aria-hidden="true" />
         {TRACK_LABELS[d]}

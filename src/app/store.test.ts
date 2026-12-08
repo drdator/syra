@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, createRoot } from 'solid-js';
 import { unwrap } from 'solid-js/store';
-import { createAppStore, AUTOSAVE_KEY, CLIPBOARD_KEY, type StoreOptions } from './index';
+import { createAppStore, AUTOSAVE_KEY, CLIPBOARD_KEY, SETTINGS_KEY, type StoreOptions } from './index';
 import { FakeEngine, MemoryStorage } from './fakeEngine';
 import { CHORD_COUNT } from '../model/chords';
 import { DEMO_SONGS, createDemoSong } from '../model/demo';
@@ -357,6 +357,101 @@ describe('document edits are forwarded with the narrowest call', () => {
     const none = createAppStore(new FakeEngine(), { storage: null, hash: '' });
     none.actions.copyPattern('pcf');
     expect(none.state.clipboard).toBe('pcf');
+  });
+
+  it('copies and pastes settings: a sound, a channel, an effect', () => {
+    const { a, s, storage, engine } = setup({ song: testSong() });
+    expect(s.settingsClip).toBe(null);
+    a.pasteSettings('bass2'); // nothing copied: no-op
+    expect(s.canUndo).toBe(false);
+
+    a.setParams({ 'bass1.cutoff': 0.21, 'bass1.reso': 0.66, 'bass1.wave': 1, 'bass1.tune': 0.9, 'bass1.level': 0.3 });
+    a.copySettings('bass1');
+    expect(s.settingsClip).toBe('bass');
+    expect(JSON.parse(storage.data.get(SETTINGS_KEY)!)).toEqual({
+      kind: 'bass',
+      values: { wave: 1, cutoff: 0.21, reso: 0.66, envmod: s.live['bass1.envmod'], decay: s.live['bass1.decay'], accent: s.live['bass1.accent'], slide: s.live['bass1.slide'] },
+    });
+    // Copying is no edit, and leaves the copied pattern alone.
+    a.copyPattern('drumA');
+    expect(s.clipboard).toBe('drum');
+    expect(s.settingsClip).toBe('bass');
+
+    const before = { ...unwrap(s.live) };
+    a.pasteSettings('chord'); // wrong kind: no-op
+    a.pasteSettings('bass2.channel');
+    a.pasteSettings('nope' as never);
+    expect(unwrap(s.live)).toEqual(before);
+    a.pasteSettings('bass2');
+    expect(s.live['bass2.cutoff']).toBe(0.21);
+    expect(s.live['bass2.reso']).toBe(0.66);
+    expect(s.live['bass2.wave']).toBe(1);
+    expect(s.song.params['bass2.cutoff']).toBe(0.21);
+    // The sound only: not where the bass is tuned or how loud it is.
+    expect(s.live['bass2.tune']).toBe(before['bass2.tune']);
+    expect(s.live['bass2.level']).toBe(before['bass2.level']);
+    expect(engine.callsOf('setParam').some((c) => c[0] === 'bass2.cutoff' && c[1] === 0.21)).toBe(true);
+    // The whole paste is one step back.
+    a.undo();
+    expect(s.live['bass2.cutoff']).toBe(before['bass2.cutoff']);
+    expect(s.live['bass2.reso']).toBe(before['bass2.reso']);
+    expect(s.live['bass2.wave']).toBe(before['bass2.wave']);
+
+    // A channel into another, without its Mute and Solo; an effect into itself.
+    a.setParams({ 'drumA.level': 0.4, 'drumA.pan': 0.25, 'drumA.reverbSend': 0.6, 'drumA.dist': 1, 'drumA.mute': 1 });
+    a.copySettings('drumA.channel');
+    expect(s.settingsClip).toBe('channel');
+    a.pasteSettings('bass1'); // a channel is not a sound
+    expect(s.live['bass1.cutoff']).toBe(0.21);
+    a.pasteSettings('chord.channel');
+    expect([s.live['chord.level'], s.live['chord.pan'], s.live['chord.reverbSend'], s.live['chord.dist'], s.live['chord.mute']]).toEqual([0.4, 0.25, 0.6, 1, 0]);
+    a.setParams({ 'delay.feedback': 0.7, 'delay.steps': 5 });
+    a.copySettings('delay');
+    a.setParams({ 'delay.feedback': 0.2, 'delay.steps': 1 });
+    a.pasteSettings('reverb');
+    a.pasteSettings('delay');
+    expect([s.live['delay.feedback'], s.live['delay.steps']]).toEqual([0.7, 5]);
+  });
+
+  it('keeps the copied settings in storage, and starts with the ones it finds there', () => {
+    const { a, s, storage } = setup({ song: testSong() });
+    a.setParams({ 'chord.fm': 0.81, 'chord.mode': 1, 'chord.arp': 2 });
+    a.copySettings('chord');
+
+    // A new window, or this one after a reload.
+    const next = createAppStore(new FakeEngine(), { storage, hash: '' });
+    expect(next.state.settingsClip).toBe('chord');
+    expect(next.state.clipboard).toBe(null);
+    next.actions.pasteSettings('chord');
+    expect(next.state.live['chord.fm']).toBe(0.81);
+    expect(next.state.live['chord.mode']).toBe(1);
+    expect(next.state.live['chord.arp']).toBe(0); // how the chords are played is not their sound
+    expect(s.live['chord.arp']).toBe(2);
+
+    // What is in storage is not trusted: values are put in range, unknown ones dropped.
+    storage.data.set(SETTINGS_KEY, JSON.stringify({ kind: 'reverb', values: { size: 9, decay: 'long', damp: 0.3, nope: 1 } }));
+    const mended = createAppStore(new FakeEngine(), { storage, hash: '' });
+    expect(mended.state.settingsClip).toBe('reverb');
+    const decay = mended.state.live['reverb.decay'];
+    mended.actions.pasteSettings('reverb');
+    expect([mended.state.live['reverb.size'], mended.state.live['reverb.damp'], mended.state.live['reverb.decay']]).toEqual([1, 0.3, decay]);
+    expect(songProblems(JSON.parse(songToJson(unwrap(mended.state.song))))).toEqual([]);
+    for (const bad of ['', '{', 'null', '7', '{"kind":"bass"}', '{"kind":"master","values":{"level":1}}', '{"kind":"bass","values":{"nope":1}}']) {
+      storage.data.set(SETTINGS_KEY, bad);
+      expect(createAppStore(new FakeEngine(), { storage, hash: '' }).state.settingsClip, bad).toBe(null);
+    }
+
+    // Storage that cannot be written or read, or none: copy and paste still work within the window.
+    const failing = setup({ song: testSong() });
+    failing.storage.failWrites = true;
+    failing.storage.failReads = true;
+    failing.a.setParams({ 'bass1.cutoff': 0.9 });
+    failing.a.copySettings('bass1');
+    failing.a.pasteSettings('bass2');
+    expect(failing.s.live['bass2.cutoff']).toBe(0.9);
+    const none = createAppStore(new FakeEngine(), { storage: null, hash: '' });
+    none.actions.copySettings('duck');
+    expect(none.state.settingsClip).toBe('duck');
   });
 
   it('patternOp and clipboard', () => {

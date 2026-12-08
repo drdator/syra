@@ -5,7 +5,7 @@ import { unwrap } from 'solid-js/store';
 import type { Actions } from '../app/types';
 import { CHORD_TYPES } from '../model/chords';
 import { DEMO_SONGS } from '../model/demo';
-import { PARAMS, PARAM_IDS } from '../model/params';
+import { PARAMS, PARAM_IDS, type ParamId } from '../model/params';
 import { App } from './App';
 import { createFakeStore, type FakeStore } from './dev/fakeStore';
 import { closeEditorsFull, editorsFull } from './editorFull';
@@ -294,7 +294,7 @@ describe('presets', () => {
   it('a bass preset sets the knobs of that bass, all but Tune, in one go', () => {
     store.actions.setParams({ 'bass1.tune': 0.3, 'bass1.level': 0.5, 'bass1.dist': 1 });
     const before = { ...store.state.live };
-    expect(Array.from(menu('bass1').querySelectorAll('option')).map((o) => o.textContent!.trim())).toEqual([
+    expect(Array.from(menu('bass1').querySelectorAll('option:not([data-op])')).map((o) => o.textContent!.trim())).toEqual([
       'Custom', 'Classic', 'Acid', 'Squelch', 'Scream', 'Hollow', 'Electro', 'Round', 'Roll', 'Warm', 'Pluck', 'Sub',
     ]);
     expect(menu('bass1').querySelector('optgroup')).toBeNull();
@@ -314,9 +314,177 @@ describe('presets', () => {
     expect(store.state.live['bass1.wave']).toBe(before['bass1.wave']);
   });
 
+  it('the menu ends with copy and paste of the sound, which are not presets', () => {
+    const ops = (device: string) => Array.from(menu(device).querySelectorAll<HTMLOptionElement>('option[data-op]'));
+    for (const device of ['bass1', 'bass2', 'drumA', 'drumB', 'chord']) {
+      const word = device.startsWith('drum') ? 'kit' : 'sound';
+      expect(ops(device).map((o) => o.textContent!.trim()), device).toEqual([`Copy ${word}`, `Paste ${word}`]);
+      // The last things in the menu, after a rule, and nothing to paste yet.
+      expect(Array.from(menu(device).children).slice(-3).map((c) => c.tagName)).toEqual(['HR', 'OPTION', 'OPTION']);
+      expect(ops(device).map((o) => o.disabled)).toEqual([false, true]);
+    }
+
+    change(menu('bass1'), option('bass1', 'Round').value);
+    store.actions.setParams({ 'bass1.cutoff': 0.21, 'bass1.tune': 0.3, 'bass1.level': 0.4 });
+    expect(shown('bass1')).toBe('Custom');
+    change(menu('bass1'), 'copy');
+    expect(spies.copySettings).toHaveBeenLastCalledWith('bass1');
+    // Copying is not a choice: the menu still reads what the controls are, and it says what it did.
+    expect(shown('bass1')).toBe('Custom');
+    expect(store.state.notice).toEqual({ kind: 'info', text: 'Copied the sound of Bass 1.' });
+    // It can go into either bass, and nowhere else.
+    expect(['bass1', 'bass2', 'drumA', 'drumB', 'chord'].filter((d) => !ops(d)[1].disabled)).toEqual(['bass1', 'bass2']);
+
+    const before = { ...store.state.live };
+    change(menu('bass2'), 'paste');
+    expect(spies.pasteSettings).toHaveBeenLastCalledWith('bass2');
+    expect(store.state.notice).toEqual({ kind: 'info', text: 'Pasted into the sound of Bass 2.' });
+    for (const name of ['wave', 'cutoff', 'reso', 'envmod', 'decay', 'accent', 'slide']) {
+      expect(store.state.live[`bass2.${name}` as ParamId], name).toBe(store.state.live[`bass1.${name}` as ParamId]);
+    }
+    expect(store.state.live['bass2.cutoff']).toBe(0.21);
+    // The sound, not the tuning or the place in the mix.
+    expect(store.state.live['bass2.tune']).toBe(before['bass2.tune']);
+    expect(store.state.live['bass2.level']).toBe(before['bass2.level']);
+    expect(shown('bass2')).toBe('Custom');
+    // One step back is the whole paste.
+    store.actions.undo();
+    expect(store.state.live['bass2.cutoff']).toBe(before['bass2.cutoff']);
+    expect(store.state.live['bass2.wave']).toBe(before['bass2.wave']);
+
+    // A kit is copied as a kit.
+    change(menu('drumB'), option('drumB', 'Techno').value);
+    change(menu('drumB'), 'copy');
+    expect(store.state.notice!.text).toBe('Copied the Drum B kit.');
+    expect(shown('drumB')).toBe('Techno');
+    expect(['bass1', 'bass2', 'drumA', 'drumB', 'chord'].filter((d) => !ops(d)[1].disabled)).toEqual(['drumB']);
+    change(menu('drumB'), option('drumB', 'Classic').value);
+    change(menu('drumB'), 'paste');
+    expect(shown('drumB')).toBe('Techno');
+  });
+
+  it('Ctrl or Cmd + C and V copy and paste the settings under the pointer', () => {
+    const copy = (el: Element, init: KeyboardEventInit = { metaKey: true }) => {
+      const e = new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true, ...init });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const paste = (el: Element, init: KeyboardEventInit = { ctrlKey: true }) => {
+      const e = new KeyboardEvent('keydown', { key: 'v', bubbles: true, cancelable: true, ...init });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const text = () => store.state.notice?.text;
+
+    // Every part of the page that has settings says which.
+    expect([...new Set($$('[data-settings]').map((el) => el.dataset.settings))].sort()).toEqual(
+      [
+        'bass1', 'bass2', 'drumA', 'drumB', 'chord', 'pcf',
+        'bass1.channel', 'bass2.channel', 'drumA.channel', 'drumB.channel', 'chord.channel',
+        'delay', 'reverb', 'dist', 'comp', 'duck',
+      ].sort(),
+    );
+    // The steps of a pattern are not settings, and neither is the master.
+    expect($('[data-page="bass1"] .mod-window').closest('[data-settings]')).toBeNull();
+    expect($('.unit-master').closest('[data-settings]')).toBeNull();
+
+    // With the pointer over nothing that has settings, the keys are the browser's.
+    pointer('pointerover', $('.unit-master'));
+    expect(copy(document.body)).toBe(false);
+    expect(spies.copySettings).not.toHaveBeenCalled();
+
+    // Over the knobs of an instrument: its sound.
+    store.actions.setParams({ 'bass1.cutoff': 0.21, 'bass1.reso': 0.66 });
+    pointer('pointerover', $('[data-param="bass1.cutoff"]'));
+    expect(copy(document.body)).toBe(true);
+    expect(spies.copySettings).toHaveBeenLastCalledWith('bass1');
+    expect(text()).toBe('Copied the sound of Bass 1.');
+    // Over the name of the other bass: into it.
+    pointer('pointerover', $('[data-page="bass2"] .mod-title'));
+    expect(paste(document.body)).toBe(true);
+    expect(spies.pasteSettings).toHaveBeenLastCalledWith('bass2');
+    expect(text()).toBe('Pasted into the sound of Bass 2.');
+    expect(store.state.live['bass2.cutoff']).toBe(0.21);
+    expect(store.state.live['bass2.reso']).toBe(0.66);
+
+    // Where it does not fit, nothing is pasted, and it says what would.
+    const pan = store.state.live['chord.pan'];
+    pointer('pointerover', $('[data-page="chord"] [data-param="chord.pan"]'));
+    expect(paste(document.body)).toBe(true);
+    expect(spies.pasteSettings).toHaveBeenCalledTimes(1);
+    expect(text()).toBe('Nothing to paste here: copy a mixer channel first.');
+    pointer('pointerover', $('.unit-reverb'));
+    paste(document.body);
+    expect(text()).toBe('Nothing to paste here: copy the Reverb settings first.');
+    pointer('pointerover', $('[data-page="drumA"] .mod-title'));
+    paste(document.body);
+    expect(text()).toBe('Nothing to paste here: copy the Drum A kit first.');
+
+    // The strip of an instrument is its mixer channel, there and in the mixer; one goes into any other.
+    store.actions.setParams({ 'bass1.level': 0.33, 'bass1.pan': 0.8, 'bass1.delaySend': 0.4, 'bass1.mute': 1 });
+    pointer('pointerover', $('[data-page="bass1"] [data-param="bass1.pan"]'));
+    copy(document.body);
+    expect(spies.copySettings).toHaveBeenLastCalledWith('bass1.channel');
+    expect(text()).toBe('Copied the Bass 1 mixer channel.');
+    pointer('pointerover', $('.mixer [data-param="chord.level"]'));
+    paste(document.body);
+    expect(spies.pasteSettings).toHaveBeenLastCalledWith('chord.channel');
+    expect(text()).toBe('Pasted into the Chords mixer channel.');
+    expect(store.state.live['chord.level']).toBe(0.33);
+    expect(store.state.live['chord.pan']).toBe(0.8);
+    expect(store.state.live['chord.pan']).not.toBe(pan);
+    expect(store.state.live['chord.delaySend']).toBe(0.4);
+    expect(store.state.live['chord.mute']).toBe(0);
+    // The sound that was copied before is replaced: there is one thing copied at a time.
+    pointer('pointerover', $('[data-page="bass2"] .mod-title'));
+    paste(document.body);
+    expect(text()).toBe('Nothing to paste here: copy the sound of a bass first.');
+
+    // An effect, and the filter.
+    store.actions.setParams({ 'delay.feedback': 0.77 });
+    pointer('pointerover', $('[data-param="delay.feedback"]'));
+    copy(document.body);
+    expect(spies.copySettings).toHaveBeenLastCalledWith('delay');
+    expect(text()).toBe('Copied the Delay settings.');
+    store.actions.setParams({ 'delay.feedback': 0.1 });
+    paste(document.body);
+    expect(store.state.live['delay.feedback']).toBe(0.77);
+    pointer('pointerover', $('[data-param="pcf.freq"]'));
+    copy(document.body);
+    expect(spies.copySettings).toHaveBeenLastCalledWith('pcf');
+    expect(text()).toBe('Copied the Filter settings.');
+
+    // Without a pointer over anything, the group the keyboard focus is in.
+    pointer('pointerover', document.body);
+    const knob = $('[data-param="reverb.size"]');
+    knob.focus();
+    copy(knob);
+    expect(spies.copySettings).toHaveBeenLastCalledWith('reverb');
+
+    // Not while typing, not with other modifiers, and not when text is selected to be copied.
+    const copies = spies.copySettings.mock.calls.length;
+    pointer('pointerover', $('[data-param="bass1.cutoff"]'));
+    $('.help-button').click();
+    const field = $<HTMLInputElement>('.song-name input');
+    expect(copy(field)).toBe(false);
+    expect(paste(field)).toBe(false);
+    expect(copy(document.body, { metaKey: true, shiftKey: true })).toBe(false);
+    expect(copy(document.body, { metaKey: true, altKey: true })).toBe(false);
+    expect(copy(document.body, {})).toBe(false);
+    const range = document.createRange();
+    range.selectNodeContents($('.help-sheet'));
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    expect(window.getSelection()!.toString().length).toBeGreaterThan(0);
+    expect(copy(document.body)).toBe(false);
+    window.getSelection()!.removeAllRanges();
+    expect(spies.copySettings.mock.calls.length).toBe(copies);
+    expect(copy(document.body)).toBe(true);
+  });
+
   it('a kit preset sets every voice of that kit', () => {
-    expect(Array.from(menu('drumA').querySelectorAll('option:not([disabled])')).map((o) => o.textContent!.trim())).toEqual(['Classic', 'House', 'Electro', 'Boom', 'Tight']);
-    expect(Array.from(menu('drumB').querySelectorAll('option:not([disabled])')).map((o) => o.textContent!.trim())).toEqual(['Classic', 'Techno', 'Deep', 'Crisp', 'Hard']);
+    expect(Array.from(menu('drumA').querySelectorAll('option:not([disabled]):not([data-op])')).map((o) => o.textContent!.trim())).toEqual(['Classic', 'House', 'Electro', 'Boom', 'Tight']);
+    expect(Array.from(menu('drumB').querySelectorAll('option:not([disabled]):not([data-op])')).map((o) => o.textContent!.trim())).toEqual(['Classic', 'Techno', 'Deep', 'Crisp', 'Hard']);
     change(menu('drumA'), option('drumA', 'Classic').value);
     change(menu('drumB'), option('drumB', 'Classic').value);
     const level = store.state.live['drumB.level'];

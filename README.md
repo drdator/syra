@@ -49,6 +49,8 @@ one opens in the others and sounds the same there.
   side-chain sound.
 - Distortion, delay, reverb and a compressor, with a limiter on the master.
 - Presets for every instrument.
+- Copy and paste for patterns, sounds, mixer channels and effect settings, also between songs open
+  in two windows.
 
 **The song**
 

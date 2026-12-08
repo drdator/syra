@@ -1,6 +1,7 @@
 import { For, Index, type JSX } from 'solid-js';
 import { MAX_STEPS } from '../../model/ids';
 import { COMP_TARGETS, DUCK_SOURCES, PCF_TARGETS } from '../../model/params';
+import type { SettingsGroup } from '../../model/settings';
 import { Knob } from '../controls/Knob';
 import { ParamSelect, ParamToggle } from '../controls/Switches';
 import { TRACK_HUES, usePlayStep, useStore } from '../ctx';
@@ -26,9 +27,16 @@ const METER_MARKS = [-36, -24, -12, -6, 0];
 const PCF_LABELS = PCF_TARGETS.map((k) => TARGET_NAMES[k]);
 const DUCK_LABELS = DUCK_SOURCES.map((k) => (k === 'beat' ? 'Every beat' : `${TARGET_NAMES[k]} kick`));
 
-function Unit(props: { title: string; class?: string; hue?: string; note?: string; children: JSX.Element }) {
+/** A box of the effects panel. `settings`: the group its controls are, for copy and paste (see settingsClip.ts). */
+function Unit(props: { title: string; class?: string; hue?: string; note?: string; settings?: SettingsGroup; children: JSX.Element }) {
   return (
-    <section class={`unit ${props.class ?? ''}`} style={{ '--hue': props.hue ?? TRACK_HUES.fx }} aria-label={props.title} title={props.note}>
+    <section
+      class={`unit ${props.class ?? ''}`}
+      style={{ '--hue': props.hue ?? TRACK_HUES.fx }}
+      aria-label={props.title}
+      title={props.note}
+      data-settings={props.settings}
+    >
       <h3 class="unit-title">{props.title}</h3>
       <div class="unit-body">{props.children}</div>
     </section>
@@ -53,24 +61,24 @@ export function EffectsPanel() {
         </h2>
       </header>
       <div class="units">
-        <Unit title="Delay" class="unit-delay" note="Echo. Each channel feeds it with its Delay knob.">
+        <Unit title="Delay" class="unit-delay" settings="delay" note="Echo. Each channel feeds it with its Delay knob.">
           <Knob id="delay.steps" label="Time" />
           <Knob id="delay.feedback" />
           <Knob id="delay.pan" />
           <Knob id="delay.level" />
           <ParamToggle id="delay.triplet" title="Count the delay time in 8th-note triplets instead of 16th steps" />
         </Unit>
-        <Unit title="Reverb" class="unit-reverb" note="Room. Each channel feeds it with its Reverb knob.">
+        <Unit title="Reverb" class="unit-reverb" settings="reverb" note="Room. Each channel feeds it with its Reverb knob.">
           <Knob id="reverb.size" />
           <Knob id="reverb.decay" />
           <Knob id="reverb.damp" />
           <Knob id="reverb.level" />
         </Unit>
-        <Unit title="Distortion" class="unit-dist" note="Shared by every channel whose Dist switch is on.">
+        <Unit title="Distortion" class="unit-dist" settings="dist" note="Shared by every channel whose Dist switch is on.">
           <Knob id="dist.amount" />
           <Knob id="dist.shape" />
         </Unit>
-        <Unit title="Compressor" class="unit-comp" note="Squeezes one channel or the whole mix.">
+        <Unit title="Compressor" class="unit-comp" settings="comp" note="Squeezes one channel or the whole mix.">
           <ParamSelect id="comp.target" label="Input" optionLabels={COMP_LABELS} title="Which signal the compressor works on" />
           <Knob id="comp.ratio" />
           <Knob id="comp.threshold" />
@@ -78,6 +86,7 @@ export function EffectsPanel() {
         <Unit
           title="Ducker"
           class="unit-duck"
+          settings="duck"
           note="Dips every channel as far as its Duck knob says, each time it is set off. Amount turns all the Duck knobs down together. Release: how long it takes to come back up. Shape: soft, it eases back at once; hard, it stays down and then snaps back."
         >
           <ParamSelect

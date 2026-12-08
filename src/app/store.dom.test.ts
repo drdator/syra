@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { unwrap } from 'solid-js/store';
-import { createAppStore, AUTOSAVE_KEY, CLIPBOARD_KEY } from './index';
+import { createAppStore, AUTOSAVE_KEY, CLIPBOARD_KEY, SETTINGS_KEY } from './index';
 import { FakeEngine } from './fakeEngine';
 import { createDemoSong } from '../model/demo';
 import { encodeShare } from '../model/share';
@@ -107,6 +107,43 @@ describe('browser defaults', () => {
     two.actions.copyPattern('drumB');
     told(CLIPBOARD_KEY);
     expect(one.state.clipboard).toBe(null);
+    two.dispose();
+    localStorage.clear();
+  });
+
+  it('pastes in one window settings copied in another', () => {
+    history.replaceState(null, '', '/');
+    localStorage.clear();
+    const told = (key: string | null) => window.dispatchEvent(new StorageEvent('storage', { key }));
+    const one = createAppStore(new FakeEngine());
+    const two = createAppStore(new FakeEngine());
+
+    one.actions.setParams({ 'bass1.cutoff': 0.17, 'bass1.reso': 0.9 });
+    one.actions.copySettings('bass1');
+    told(SETTINGS_KEY);
+    expect(two.state.settingsClip).toBe('bass');
+    expect(two.state.clipboard).toBe(null); // the copied pattern is another matter
+    two.actions.pasteSettings('bass2');
+    expect([two.state.live['bass2.cutoff'], two.state.live['bass2.reso']]).toEqual([0.17, 0.9]);
+
+    // One clipboard for all of them: the second window's copy replaces it in the first.
+    two.actions.setParams({ 'reverb.size': 0.91 });
+    two.actions.copySettings('reverb');
+    told(SETTINGS_KEY);
+    expect(one.state.settingsClip).toBe('reverb');
+    one.actions.pasteSettings('bass2'); // no longer a bass sound
+    expect(one.state.live['bass2.cutoff']).not.toBe(0.17);
+    one.actions.pasteSettings('reverb');
+    expect(one.state.live['reverb.size']).toBe(0.91);
+
+    // A copied pattern does not touch it, and cleared storage empties both.
+    one.actions.copyPattern('bass1');
+    told(CLIPBOARD_KEY);
+    expect([two.state.clipboard, two.state.settingsClip]).toEqual(['bass', 'reverb']);
+    localStorage.clear();
+    told(null);
+    expect([one.state.clipboard, one.state.settingsClip, two.state.clipboard, two.state.settingsClip]).toEqual([null, null, null, null]);
+    one.dispose();
     two.dispose();
     localStorage.clear();
   });
