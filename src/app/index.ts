@@ -174,6 +174,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     queued: {},
     canUndo: false,
     canRedo: false,
+    doc: 0,
     clipboard: null,
     settingsClip: null,
     exportProgress: null,
@@ -234,6 +235,15 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   // --- history -----------------------------------------------------------------------------------
   const past: Song[] = [];
   const future: Song[] = [];
+  /** The document each undo step was a part of (see AppState.doc), and the last number given out. */
+  const docOf = new WeakMap<Song, number>();
+  let lastDoc = 0;
+  /** The song as it is, for the history: it remembers which document it is. */
+  function step(): Song {
+    const song = snapshot();
+    docOf.set(song, state.doc);
+    return song;
+  }
   /** The open undo group: further changes with the same key do not push a new step. */
   let group: { key: string; time: number; sticky: boolean } | null = null;
   let editCounter = 0;
@@ -252,7 +262,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     if (group && group.key === key && (group.sticky || now - group.time <= COALESCE_MS)) {
       group.time = now;
     } else {
-      past.push(snapshot());
+      past.push(step());
       if (past.length > HISTORY_LIMIT) past.shift();
       future.length = 0;
       group = { key, time: now, sticky };
@@ -1553,6 +1563,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     checkpoint();
     closeGroup();
     installSong(song);
+    // Another song altogether: a new document (undo goes back to the one it replaced).
+    setState('doc', ++lastDoc);
     played = [];
     named = new Map();
     setState('transport', { rolling: false, played: 0 });
@@ -1609,18 +1621,20 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   function undo() {
     const prev = past.pop();
     if (!prev) return;
-    future.push(snapshot());
+    future.push(step());
     group = null;
     installSong(prev);
+    setState('doc', docOf.get(prev) ?? state.doc);
     updateHistoryFlags();
   }
 
   function redo() {
     const next = future.pop();
     if (!next) return;
-    past.push(snapshot());
+    past.push(step());
     group = null;
     installSong(next);
+    setState('doc', docOf.get(next) ?? state.doc);
     updateHistoryFlags();
   }
 

@@ -5,6 +5,7 @@ import { MAX_SONG_BARS, MAX_TEMPO, MIN_TEMPO, STEPS_PER_BAR } from '../model/ids
 import { NumberScrub } from './controls/Stepper';
 import { useStore } from './ctx';
 import { copyText, safeFileName, saveFile } from './format';
+import { canPickFiles, openSong, saveSong, songFileName } from './songFile';
 import { FolderIcon, PlayIcon, QuestionIcon, RedoIcon, Speaker, StopIcon, UndoIcon } from './icons';
 import { MidiButton, MidiTag, useMidi } from './midi';
 
@@ -227,7 +228,8 @@ function keepOnScreen(popup: () => HTMLElement, open: () => boolean) {
 }
 
 function DocMenu() {
-  const { state, actions } = useStore();
+  const store = useStore();
+  const { state, actions } = store;
   const [open, setOpen] = createSignal(false);
   let root!: HTMLDivElement;
   let items!: HTMLDivElement;
@@ -256,10 +258,9 @@ function DocMenu() {
     void fn();
   };
 
-  const save = () => {
-    const text = actions.exportSongText();
-    void saveFile(new Blob([text], { type: 'application/json' }), `${safeFileName(state.song.name)}.syra.json`);
-  };
+  /** Whether Save can write to a file that was picked (see songFile.ts); else it is a download every time. */
+  const picks = canPickFiles();
+  const fileName = () => songFileName(state.doc);
   const share = async () => {
     try {
       const url = await actions.shareUrl();
@@ -333,10 +334,29 @@ function DocMenu() {
           </For>
         </div>
         <hr />
-        <button type="button" role="menuitem" data-action="save" onClick={run(save)}>
-          Save to file
-        </button>
-        <button type="button" role="menuitem" data-action="load" onClick={run(() => fileInput.click())}>
+        <Show
+          when={picks}
+          fallback={
+            <button type="button" role="menuitem" data-action="save" title="Save the song as a file (Ctrl/Cmd+S)" onClick={run(() => saveSong(store))}>
+              Save to file
+            </button>
+          }
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-action="save"
+            title={fileName() ? `Write the song to ${fileName()} (Ctrl/Cmd+S)` : 'Choose a file for the song; Save then writes to it (Ctrl/Cmd+S)'}
+            onClick={run(() => saveSong(store))}
+          >
+            Save
+            <small>{fileName() ? `to ${fileName()}` : 'choose a file'}</small>
+          </button>
+          <button type="button" role="menuitem" data-action="save-as" title="Save the song to another file, and go on with that one (Shift+Ctrl/Cmd+S)" onClick={run(() => saveSong(store, true))}>
+            Save as…
+          </button>
+        </Show>
+        <button type="button" role="menuitem" data-action="load" onClick={run(() => openSong(store, () => fileInput.click()))}>
           Open file…
         </button>
         <button type="button" role="menuitem" data-action="share" onClick={run(share)}>
@@ -441,7 +461,8 @@ const HELP: { head: string; body: string }[] = [
   { head: 'Automation lane', body: 'Under the arrangement: it shows the knob, switch or menu you last touched (or pick one in its menu). Knobs glide from point to point; switches and menus jump. Click on the line to add a point and drag it; drag from empty space to select points, then drag them together or press Delete. Option-drag draws freehand. Shift places points between steps. Double-click a point to delete it. The first point is where the song starts.' },
   { head: 'MIDI', body: 'On a computer, in a browser with Web MIDI (Chrome, Edge, Firefox): click MIDI, click a knob, fader, switch, menu, pattern button or transport button, then turn a knob or press a key or pad on your controller. That control is now mapped to it, and shows what it is mapped to. Map as many as you like, then click Done. A controller button flips a switch each time it is pressed; if yours latches (it sends on and off by itself), open Mappings and set that one to Follows. Select a control and press Delete to remove its mapping. The mappings are kept in this browser, for every song; under File you can save them to a file and load them again, for another browser or a second controller.' },
   { head: 'Copy and paste', body: 'Copy and Paste among the tools of a pattern work on that pattern: a bass pattern goes into either bass, a drum pattern into either drum machine. The preset menu of an instrument ends with Copy sound and Paste sound (Copy kit and Paste kit on a drum machine): they copy what a preset sets, as it is now, and paste it into that instrument, or the other bass. With a keyboard, Ctrl or Cmd + C copies the settings the pointer is over, and Ctrl or Cmd + V pastes there: an instrument\'s sound over its name or its knobs, a mixer channel over its strip, the filter, or one effect. A channel goes into any channel; everything else goes back where it came from. Pasting is one step to undo. What you copy can be pasted in another window of the app, into another song.' },
-  { head: 'Keys', body: 'Space plays and stops. Ctrl or Cmd + Z undoes, with Shift it redoes. Ctrl or Cmd + C and V copy and paste the settings under the pointer.' },
+  { head: 'Files', body: 'Under File, Save writes the song to a file. In Chrome or Edge on a computer it asks once where, and from then on Save writes to that same file, as it does to a file you opened; Save as picks another one. The browser may ask once whether the app may change the file. A new song, a demo or a shared link has no file until you save it; after the page is reloaded the first Save asks where again. Other browsers do not let a page write to a file, so there every Save is a new download.' },
+  { head: 'Keys', body: 'Space plays and stops. Ctrl or Cmd + Z undoes, with Shift it redoes. Ctrl or Cmd + S saves, with Shift it saves as another file. Ctrl or Cmd + C and V copy and paste the settings under the pointer.' },
 ];
 
 /** The notices of the open-source software inside, fetched when asked for (public/licenses.txt). */

@@ -62,6 +62,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     queued: {},
     canUndo: false,
     canRedo: false,
+    doc: 0,
     clipboard: null,
     settingsClip: null,
     exportProgress: null,
@@ -78,9 +79,23 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     if (stroke !== 'taken') snapshot();
     if (stroke === 'open') stroke = 'taken';
   };
+  /** As in the real store: which document each undo step was a part of. */
+  const docOf = new WeakMap<Song, number>();
+  let lastDoc = 0;
+  const step = () => {
+    const song = clone(unwrap(state.song));
+    docOf.set(song, state.doc);
+    return song;
+  };
+  /** Another song altogether takes the place of this one. */
+  const replace = (s: Song) => {
+    snapshot();
+    restore(s);
+    setState('doc', ++lastDoc);
+  };
   const snapshot = () => {
     if (gestureDepth > 1) return;
-    undoStack.push(clone(unwrap(state.song)));
+    undoStack.push(step());
     if (undoStack.length > 100) undoStack.shift();
     redoStack.length = 0;
     setState({ canUndo: true, canRedo: false });
@@ -549,21 +564,16 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       setState('song', 'name', name);
     },
     newSong: () => {
-      snapshot();
-      restore(createEmptySong());
+      replace(createEmptySong());
       setState('automated', reconcile({}));
     },
-    loadDemo: (_id?: string) => {
-      snapshot();
-      restore(demoSong());
-    },
+    loadDemo: (_id?: string) => replace(demoSong()),
     exportSongText: () => JSON.stringify(unwrap(state.song), null, 2),
     importSongText: (text) => {
       try {
         const s = JSON.parse(text) as Song;
         if (!s || typeof s !== 'object' || !s.patterns || !s.arrangement) throw new Error('not a song');
-        snapshot();
-        restore(s);
+        replace(s);
         return true;
       } catch {
         notify('error', 'That file is not a SYRA song.');
@@ -582,14 +592,16 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     undo: () => {
       const prev = undoStack.pop();
       if (!prev) return;
-      redoStack.push(clone(unwrap(state.song)));
+      redoStack.push(step());
       restore(prev);
+      setState('doc', docOf.get(prev) ?? state.doc);
     },
     redo: () => {
       const next = redoStack.pop();
       if (!next) return;
-      undoStack.push(clone(unwrap(state.song)));
+      undoStack.push(step());
       restore(next);
+      setState('doc', docOf.get(next) ?? state.doc);
     },
     notify,
   };

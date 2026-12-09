@@ -20,6 +20,7 @@ import { MidiDock, MidiProvider, desktopMidiPort } from './midi';
 import { MobileTabs } from './MobileTabs';
 import { ZoomHint } from './ZoomHint';
 import { watchSettingsKeys } from './settingsClip';
+import { saveSong } from './songFile';
 
 /**
  * Space pressed where it means play/stop: everywhere but in a text field. That includes a menu
@@ -60,6 +61,12 @@ export function App(props: { store: AppStore; midi?: Midi }) {
         e.preventDefault();
         if (e.shiftKey) store.actions.redo();
         else store.actions.undo();
+        return;
+      }
+      if (mod && !e.altKey && e.key.toLowerCase() === 's') {
+        // In a text field too: it is the song that is saved, and the browser would save the page.
+        e.preventDefault();
+        if (!e.repeat) void saveSong(store, e.shiftKey);
         return;
       }
       if (mod && !e.altKey && e.key.toLowerCase() === 'y') {
