@@ -217,10 +217,11 @@ describe('the arpeggiator', () => {
 
 describe('the chord track among the others', () => {
   it('comes last, so what songs and links store about the older tracks still means the same', () => {
-    expect(DEVICE_IDS).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord']);
-    expect(TRACK_IDS).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord']);
-    expect(COMP_TARGETS).toEqual(['off', 'master', 'bass1', 'bass2', 'drumA', 'drumB', 'chord']);
-    expect(PCF_TARGETS).toEqual(['off', 'bass1', 'bass2', 'drumA', 'drumB', 'chord']);
+    // (Last of what there was then: the sampler came after it, and comes after it.)
+    expect(DEVICE_IDS).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler']);
+    expect(TRACK_IDS).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord', 'sampler']);
+    expect(COMP_TARGETS).toEqual(['off', 'master', 'bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler']);
+    expect(PCF_TARGETS).toEqual(['off', 'bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler']);
   });
 
   it('has the channel strip of a device, seven controls of its own, its mode and its arpeggiator', () => {

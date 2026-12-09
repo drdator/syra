@@ -91,11 +91,13 @@ pub struct Preset {
 }
 
 /// Mixer channels, in the order saved in songs.
-pub const DEVICES: [&str; 5] = ["bass1", "bass2", "drumA", "drumB", "chord"];
-pub const DEVICE_NAMES: [&str; 5] = ["Bass 1", "Bass 2", "Drum A", "Drum B", "Chords"];
+pub const DEVICES: [&str; 6] = ["bass1", "bass2", "drumA", "drumB", "chord", "sampler"];
+pub const DEVICE_NAMES: [&str; 6] = ["Bass 1", "Bass 2", "Drum A", "Drum B", "Chords", "Sampler"];
 /// Everything that owns patterns, in the order saved in songs.
-pub const TRACKS: [&str; 6] = ["bass1", "bass2", "drumA", "drumB", "pcf", "chord"];
-pub const TRACK_NAMES: [&str; 6] = ["Bass 1", "Bass 2", "Drum A", "Drum B", "Filter", "Chords"];
+pub const TRACKS: [&str; 7] = ["bass1", "bass2", "drumA", "drumB", "pcf", "chord", "sampler"];
+pub const TRACK_NAMES: [&str; 7] = ["Bass 1", "Bass 2", "Drum A", "Drum B", "Filter", "Chords", "Sampler"];
+/// The kits: the two drum machines, and the sampler, whose voices are its pads.
+pub const KITS: [&str; 3] = ["drumA", "drumB", "sampler"];
 
 pub struct Data {
     pub params: Vec<ParamInfo>,
@@ -103,9 +105,9 @@ pub struct Data {
     pub chord_types: Vec<ChordType>,
     pub chord_modes: Vec<ChordMode>,
     /// Kit A, kit B.
-    pub kits: [Vec<Voice>; 2],
+    pub kits: [Vec<Voice>; 3],
     /// By device, in DEVICES order.
-    pub presets: [Vec<Preset>; 5],
+    pub presets: [Vec<Preset>; 6],
     pub demos: Vec<DemoInfo>,
 }
 
@@ -163,7 +165,7 @@ pub fn data() -> &'static Data {
                 })
                 .collect()
         });
-        let kits = ["drumA", "drumB"].map(|k| m.kits.remove(k).expect("a kit"));
+        let kits = KITS.map(|k| m.kits.remove(k).expect("a kit"));
         Data {
             params: m.params,
             index,

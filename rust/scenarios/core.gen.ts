@@ -10,6 +10,8 @@
  *  - drum rolls: songs with rolled hits, each beside the same song at as many times the tempo
  *    with every hit of a roll written out as a hit of its own, which must render the very same
  *    samples; and songs with hits that have a chance, beside the same songs without it;
+ *  - the sampler: songs with recordings on its pads (their audio in the song, as the engine is
+ *    given it), played with accents, rolls and chances, the pads' knobs set and swept;
  *  - "live" sessions: lists of protocol messages and process() calls, as an AudioWorklet gets
  *    them. Some of them play the arrangement's sections live: latched knobs and tempo, hold,
  *    advance and skip, a tempo track, and several messages in one batch.
@@ -21,9 +23,10 @@ import { CHORD_ARPS, CHORD_ARP_RATES, CHORD_COUNT, CHORD_TYPES, chordRoot } from
 import { decaySecondsFor, duckDepthFor, duckReleaseBeatsFor, filterHzFor, filterPositionFor, rt60For, slideTauFor } from '../../src/model/curves';
 import { DEMO_SONGS } from '../../src/model/demo';
 import { createEmptySong, emptyChordStep } from '../../src/model/factory';
-import { CHORD_BASE_NOTE, KIT_VOICES, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from '../../src/model/ids';
+import { CHORD_BASE_NOTE, KIT_VOICES, MAX_STEPS, PAD_COUNT, PAD_IDS, PATTERN_COUNT, TRACK_IDS } from '../../src/model/ids';
 import { PARAMS, PARAM_COUNT, paramMax } from '../../src/model/params';
 import { drumPattern, rollAt } from '../../src/model/rolls';
+import { pcmToBase64 } from '../../src/model/samples';
 import type { AnyPattern, Arrangement, AutomationEvent, ChordPattern, ChordStep, DrumHit, DrumPattern, Section, Song, TempoPoint } from '../../src/model/types';
 import { scenarioRng, writeJson } from './write';
 
@@ -591,6 +594,82 @@ describe('core scenarios: drum rolls and chances', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// The sampler
+// ---------------------------------------------------------------------------------------------
+
+/** A recording for a pad, as the engine is given one: 16-bit frames at `rate`, in base64. */
+function recording(rnd: Rnd, kind: 'thump' | 'noise' | 'tone', rate: number, seconds: number): { id: string; rate: number; data: string } {
+  const frames = Math.round(seconds * rate);
+  const pcm = new Int16Array(frames);
+  for (let i = 0; i < frames; i++) {
+    const t = i / rate;
+    const v =
+      kind === 'thump'
+        ? Math.sin(2 * Math.PI * (45 * t + 30 * (1 - Math.exp(-t * 40)))) * Math.exp(-t * 9)
+        : kind === 'noise'
+          ? (2 * rnd() - 1) * Math.exp(-t * 30)
+          : (0.6 * Math.sin(2 * Math.PI * 220 * t) + 0.3 * Math.sin(2 * Math.PI * 331 * t)) * Math.min(1, t * 200);
+    // Twelve bits, as the app keeps them.
+    pcm[i] = Math.max(-2048, Math.min(2047, Math.round(v * 0.9 * 2047))) << 4;
+  }
+  return { id: `${kind}-${rate}`, rate, data: pcmToBase64(pcm) };
+}
+
+describe('core scenarios: the sampler', () => {
+  it('songs with recordings on the pads', () => {
+    const index: Render[] = [];
+    [0, 1, 2].forEach((k) => {
+      const rnd = scenarioRng(0x5a3 + 17 * k);
+      const bars = 3;
+      const song = drumSong(118 + 9 * k, bars) as Song & { samples?: unknown[] };
+      song.params['sampler.delaySend'] = k === 1 ? 0.4 : 0;
+      song.params['sampler.reverbSend'] = 0.25;
+      song.params['sampler.duck'] = 0;
+      // Three pads with a recording each, at the app's rate and at two others; one pad that is
+      // named and has no audio, which is silent; the rest empty.
+      const samples: unknown[] = new Array(PAD_COUNT).fill(null);
+      samples[0] = recording(rnd, 'thump', 26040, 0.4);
+      samples[2] = recording(rnd, 'noise', 11025, 0.25);
+      samples[5] = recording(rnd, 'tone', 44100, 0.6);
+      samples[6] = { id: 'nowhere', rate: 26040 };
+      song.samples = samples;
+      for (let i = 0; i < 2; i++) {
+        const rows = PAD_IDS.map((_, v) => Array.from({ length: MAX_STEPS }, (_, s) => (rnd() < (v === 0 ? 0.3 : 0.18) || (v === 0 && s % 8 === 0) ? (rnd() < 0.3 ? 2 : 1) : 0) as DrumHit));
+        song.patterns.sampler[i] = drumPattern(
+          k === 2 ? 11 : MAX_STEPS,
+          rows,
+          rows.map((row) => row.map((h) => (h && rnd() < 0.25 ? 2 + int(rnd, 3) : 1))),
+          rows.map((row) => row.map((h) => (h && k > 0 && rnd() < 0.3 ? 50 : 100))),
+        );
+      }
+      song.arrangement.tracks.sampler = Array.from({ length: bars }, (_, b) => b % 2);
+      song.params['sampler.accent'] = 0.3 + 0.3 * k;
+      song.params['sampler.p1.tune'] = [0.5, 0.35, 0.8][k];
+      song.params['sampler.p1.decay'] = [1, 0.6, 0.3][k];
+      song.params['sampler.p3.level'] = 0.6;
+      song.params['sampler.p3.start'] = [0, 0.2, 0.9][k];
+      song.params['sampler.p6.tune'] = [0.5, 1, 0][k];
+      song.params['sampler.p6.decay'] = [0.5, 1, 0.8][k];
+      song.params['sampler.p6.start'] = k === 1 ? 1 : 0;
+      if (k > 0) {
+        // The knobs of a pad swept while it plays: from the next hit on, but the level, which is heard at once.
+        song.automation = [
+          { t: 0, p: 'sampler.p6.tune', v: 0.2 },
+          { t: 30, p: 'sampler.p6.tune', v: 0.9 },
+          { t: 4, p: 'sampler.p1.level', v: 1 },
+          { t: 20, p: 'sampler.p1.level', v: 0.2 },
+          { t: 20.5, p: 'sampler.p3.decay', v: 0.1 },
+        ].sort((a, b) => a.t - b.t) as AutomationEvent[];
+      }
+      const name = `core_song_sampler_${k}`;
+      writeJson(name, song);
+      index.push({ name: `core_render_sampler_${k}`, song: name, patternMode: k === 2, bars: k === 2 ? 4 : null, tail: 1, sampleRate: k % 2 === 0 ? 44100 : 48000 });
+    });
+    writeJson('core_samplers', index);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // Live sessions
 // ---------------------------------------------------------------------------------------------
 
@@ -626,6 +705,15 @@ function randomPattern(rnd: Rnd, track: number): AnyPattern {
       length,
       rows: KIT_VOICES[id].map(() => Array.from({ length: MAX_STEPS }, () => (rnd() < 0.2 ? pick(rnd, [1, 2] as const) : 0))),
     };
+  }
+  if (id === 'sampler') {
+    const rows = PAD_IDS.map(() => Array.from({ length: MAX_STEPS }, () => (rnd() < 0.2 ? pick(rnd, [1, 2] as const) : 0) as DrumHit));
+    return drumPattern(
+      length,
+      rows,
+      rnd() < 0.5 ? rows.map((row) => row.map((h) => (h && rnd() < 0.3 ? 2 + int(rnd, 3) : 1))) : undefined,
+      rnd() < 0.3 ? rows.map((row) => row.map((h) => (h && rnd() < 0.4 ? pick(rnd, [25, 50, 75]) : 100))) : undefined,
+    );
   }
   if (id === 'chord') {
     return {
@@ -721,6 +809,16 @@ function garbage(rnd: Rnd): unknown {
     { t: 'pat', track: 5, index: 0, pattern: { length: 0, steps: [{ note: 40, oct: 5, chord: 99, gate: true }, null, 3] } },
     { t: 'pat', track: 1, index: 0, pattern: { steps: [{ note: 'c', gate: 1, accent: true, slide: true }, { gate: true, note: 3.6 }] } },
     { t: 'pat', track: 4, index: 0, pattern: { length: 3.4, steps: [true, 1, 'yes', false, true] } },
+    { t: 'sample' },
+    { t: 'sample', pad: 8, sample: { id: 'a', rate: 26040, data: 'AAAA' } },
+    { t: 'sample', pad: 1.5, sample: { id: 'a', rate: 26040, data: 'AAAA' } },
+    { t: 'sample', pad: 0, sample: { id: 'a', rate: 12, data: 'AAAA' } },
+    { t: 'sample', pad: 0, sample: { id: 'a', rate: 26040, data: '!!! not base64 !!!' } },
+    { t: 'sample', pad: 0, sample: { id: 'a', rate: 26040, data: 'AA' } },
+    { t: 'sample', pad: 0, sample: { id: 7, rate: 'fast', data: 12 } },
+    { t: 'sample', pad: 2, sample: 'kick' },
+    { t: 'drum', device: 2, voice: 8, accent: true },
+    { t: 'drum', device: 3, voice: 0, accent: false },
     { t: 'sel', track: 1, index: 'x' },
     { t: 'sel', track: 7, index: 1 },
     { t: 'sel', track: 0, index: 99 },
@@ -784,8 +882,17 @@ function session(seed: number, sampleRate: number, seconds: number, opts: { garb
   };
   // A few blocks before anything is loaded, as the app does while it starts.
   for (let k = int(rnd, 4); k > 0; k--) run(128);
-  const song = DEMO_SONGS[seed % DEMO_SONGS.length].create();
+  const song: Song & { samples?: unknown[] } = DEMO_SONGS[seed % DEMO_SONGS.length].create();
   if (rnd() < 0.5) song.arrangement.loop = { enabled: true, start: 1, end: 3 };
+  // Recordings for the sampler's pads, short ones. Most sessions start with a few of them on
+  // their pads and with the pads played; all of them put some on and take some off as they go.
+  const recordings = [recording(rnd, 'thump', 26040, 0.12), recording(rnd, 'noise', 8000, 0.1), recording(rnd, 'tone', 22050, 0.15)];
+  if (rnd() < 0.7) {
+    song.samples = PAD_IDS.map(() => (rnd() < 0.5 ? pick(rnd, recordings) : null));
+    const sampler = TRACK_IDS.indexOf('sampler');
+    for (let i = 0; i < 2; i++) song.patterns.sampler[i] = randomPattern(rnd, sampler) as DrumPattern;
+    song.arrangement.tracks.sampler = song.arrangement.tracks.sampler.map(() => int(rnd, 3) - 1);
+  }
   if (opts.live) {
     // A short song cut into sections, so playback comes to their ends often.
     song.arrangement.length = 2 + int(rnd, 7);
@@ -853,9 +960,16 @@ function session(seed: number, sampleRate: number, seconds: number, opts: { garb
     else if (r < 0.87) msg({ t: 'auto', events: randomAutomation(rnd, rnd() < 0.5 ? 32 : songSteps) });
     else if (r < 0.9) msg({ t: 'play', bar: int(rnd, 6) });
     else if (r < 0.915) msg({ t: 'stop' });
-    else if (r < 0.95) msg({ t: 'drum', device: int(rnd, 2), voice: int(rnd, 11), accent: rnd() < 0.4 });
-    else if (r < 0.97) msg({ t: 'bass', device: int(rnd, 2), note: 24 + int(rnd, 40), accent: rnd() < 0.4 });
-    else if (r < 0.985) msg({ t: 'chord', note: 36 + int(rnd, 40), type: int(rnd, CHORD_COUNT), accent: rnd() < 0.4 });
+    else if (r < 0.94) msg({ t: 'drum', device: int(rnd, 2), voice: int(rnd, 11), accent: rnd() < 0.4 });
+    else if (r < 0.95) msg({ t: 'drum', device: 2, voice: int(rnd, PAD_COUNT), accent: rnd() < 0.4 });
+    else if (r < 0.965) msg({ t: 'bass', device: int(rnd, 2), note: 24 + int(rnd, 40), accent: rnd() < 0.4 });
+    else if (r < 0.975) msg({ t: 'chord', note: 36 + int(rnd, 40), type: int(rnd, CHORD_COUNT), accent: rnd() < 0.4 });
+    else if (r < 0.985) {
+      // A recording on a pad, or off it; or the pad told again what it has, by its name alone.
+      const rec = pick(rnd, recordings);
+      const how = rnd();
+      msg({ t: 'sample', pad: int(rnd, PAD_COUNT), sample: how < 0.6 ? rec : how < 0.8 ? { id: rec.id, rate: rec.rate } : null });
+    }
     else if (opts.garbage) msg(garbage(rnd));
     else msg({ t: 'load', song: DEMO_SONGS[int(rnd, DEMO_SONGS.length)].create() });
   }

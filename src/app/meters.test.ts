@@ -41,8 +41,8 @@ describe('meters: up at once, down at a steady rate', () => {
   });
 
   it('every channel and both sides of the output, each on its own', () => {
-    const shown: MeterLevels = { devices: { bass1: 1, bass2: 0.2, drumA: 0, drumB: 0.5, chord: 0.001 }, master: [0.9, 0.1] };
-    const peaks: MeterLevels = { devices: { bass1: 0, bass2: 0.6, drumA: 0.3, drumB: 0.5, chord: 0 }, master: [0, 0.4] };
+    const shown: MeterLevels = { devices: { bass1: 1, bass2: 0.2, drumA: 0, drumB: 0.5, chord: 0.001, sampler: 0 }, master: [0.9, 0.1] };
+    const peaks: MeterLevels = { devices: { bass1: 0, bass2: 0.6, drumA: 0.3, drumB: 0.5, chord: 0, sampler: 0 }, master: [0, 0.4] };
     const next = fallenMeters(shown, peaks, 0.1);
     expect(db(next.devices.bass1)).toBeCloseTo(-2, 10);
     expect(next.devices.bass2).toBe(0.6);

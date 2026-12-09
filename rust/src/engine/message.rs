@@ -28,6 +28,8 @@
 //!   drum    {device, voice, accent} audition a drum voice
 //!   bass    {device, note, accent}  audition a bass note
 //!   chord   {note, type, accent}    audition a chord (MIDI root, chord type)
+//!   sample  {pad, sample}           give a pad of the sampler its recording: {id, rate, data}
+//!                                   (data: base64 of 16-bit little-endian frames), or none
 //! ```
 //!
 //! A bad message is ignored (unknown tags, wrong types): nothing here can fail.
@@ -58,8 +60,7 @@ fn resolve_param(core: &SynthCore, id: Option<&Value>) -> Option<usize> {
 fn device_index(v: Option<&Value>, ids: &[&str]) -> i32 {
     match v {
         Some(Value::Number(n)) => match n.as_f64() {
-            Some(x) if x == 0.0 => 0,
-            Some(x) if x == 1.0 => 1,
+            Some(x) if x == x.trunc() && x >= 0.0 && x < ids.len() as f64 => x as i32,
             _ => -1,
         },
         Some(Value::String(s)) => ids.iter().position(|d| d == s).map_or(-1, |i| i as i32),
@@ -155,6 +156,11 @@ pub fn handle(core: &mut SynthCore, m: &Value) {
         "drum" => {
             if let Some(voice) = num(m.get("voice")) {
                 core.trigger_drum(device_index(m.get("device"), &DRUM_IDS), voice, is_true(m.get("accent")));
+            }
+        }
+        "sample" => {
+            if let Some(pad) = num(m.get("pad")) {
+                core.set_sample(pad, m.get("sample"));
             }
         }
         "bass" => {

@@ -5,6 +5,7 @@ import { editorsFull } from '../editorFull';
 import { TRACK_HUES, isDevice } from '../ctx';
 import { PatternSelect, PatternStatus, PatternTools } from './PatternBar';
 import { PresetSelect } from './PresetSelect';
+import { PRESETS } from '../../model/presets';
 import { page } from '../page';
 
 /**
@@ -42,7 +43,7 @@ export function ModuleFrame(props: {
           {props.title}
         </h2>
         <PatternSelect track={props.track} />
-        {isDevice(track) && <PresetSelect device={track} />}
+        {isDevice(track) && PRESETS[track].length > 0 && <PresetSelect device={track} />}
         <PatternStatus track={props.track} />
       </header>
       <div class="mod-controls" data-settings={track}>

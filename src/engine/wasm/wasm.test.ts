@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CHORD_ARPS, CHORD_ARP_RATES, CHORD_TYPES } from '../../model/chords';
 import { DEMO_SONGS } from '../../model/demo';
 import { createEmptySong, emptyChordStep } from '../../model/factory';
-import { MAX_STEPS, TRACK_IDS } from '../../model/ids';
+import { DEVICE_IDS, MAX_STEPS, TRACK_IDS } from '../../model/ids';
 import { trimSections } from '../../model/live';
 import { PARAM_IDS, paramIndex } from '../../model/params';
 import type { ChordPattern, ChordStep, Song } from '../../model/types';
@@ -237,7 +237,7 @@ describe('the WebAssembly engine', () => {
 
     const pos = reports.filter((m) => m.t === 'pos');
     expect(pos[0]).toMatchObject({ playing: true, mode: 'song', step: 16, bpm: song.tempo });
-    expect(pos[0].a.length).toBe(6);
+    expect(pos[0].a.length).toBe(TRACK_IDS.length);
     // A report per step while it plays, in order; the last one says it stopped.
     const playing = pos.filter((m) => m.playing).map((m) => m.step);
     expect(playing.length).toBeGreaterThan(20);
@@ -252,7 +252,7 @@ describe('the WebAssembly engine', () => {
     const meters = reports.filter((m) => m.t === 'meter');
     expect(meters.length).toBeGreaterThan(90);
     expect(meters.length).toBeLessThan(110);
-    expect(meters[10].d.length).toBe(5);
+    expect(meters[10].d.length).toBe(DEVICE_IDS.length);
     expect(meters[10].m.length).toBe(2);
     expect(Math.max(...meters.map((m) => Math.max(...m.m)))).toBeCloseTo(loudest, 5);
     expect(reports.some((m) => m.t === 'error')).toBe(false);

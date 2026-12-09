@@ -6,6 +6,7 @@
  */
 import type { TrackId } from './ids';
 import type { ParamId } from './params';
+import type { SampleRef } from './samples';
 
 /**
  * Version history (normalizeSong reads all of them and returns the current one):
@@ -13,6 +14,9 @@ import type { ParamId } from './params';
  *   2  the bass Decay knobs span 0.02 .. 2 s instead of 0.2 .. 2 s; a version 1 value v is 0.5 + 0.5 v.
  *      Also has the chord track (its params, patterns and arrangement row); a song without
  *      them, of either version, opens with the defaults and empty chord patterns.
+ *   3  knobs glide between their automation values. Later, with the version unchanged, came the
+ *      sampler (its params, patterns, arrangement row and `samples`): a song without them opens
+ *      with the defaults, empty sampler patterns and no samples.
  */
 export const SONG_VERSION = 3;
 
@@ -67,7 +71,7 @@ export type DrumHit = 0 | 1 | 2;
 
 export interface DrumPattern {
   length: number;
-  /** rows[voiceIndex][step]; one row per kit voice (KIT_A_VOICES / KIT_B_VOICES order), each MAX_STEPS long. */
+  /** rows[voiceIndex][step]; one row per kit voice (KIT_A_VOICES / KIT_B_VOICES / PAD_IDS order), each MAX_STEPS long. */
   rows: DrumHit[][];
   /**
    * rolls[voiceIndex][step]: how many times the hit plays inside its step, 1 (once) to 4. Shaped
@@ -95,6 +99,8 @@ export interface Patterns {
   drumB: DrumPattern[];
   pcf: PcfPattern[];
   chord: ChordPattern[];
+  /** The sampler: a drum pattern whose rows are its pads (PAD_IDS order). */
+  sampler: DrumPattern[];
 }
 
 export type PatternOf<T extends TrackId> = Patterns[T][number];
@@ -171,6 +177,12 @@ export interface Song {
    * last one.
    */
   tempoMap: TempoPoint[];
+  /**
+   * The recording on each pad of the sampler (PAD_IDS order), or null for a pad without one. Left
+   * out when no pad has one. It names the audio; the audio itself is not in the document (see
+   * samples.ts), and a song file carries it beside the document (file.ts).
+   */
+  samples?: (SampleRef | null)[];
 }
 
 export interface TempoPoint {

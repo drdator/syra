@@ -1,6 +1,7 @@
-import { For, Index, createSignal } from 'solid-js';
+import { For, Index, Show, createSignal } from 'solid-js';
 import { KIT_VOICE_PARAMS, KIT_VOICES, MAX_STEPS, VOICE_LABELS, type DrumId } from '../../model/ids';
 import type { ParamId } from '../../model/params';
+import { sampleBank } from '../../model/samples';
 import { CHANCES, ROLLS, chanceAt, rollAt } from '../../model/rolls';
 import type { DrumHit } from '../../model/types';
 import { Knob } from '../controls/Knob';
@@ -9,6 +10,8 @@ import { MixGroup } from './Channel';
 import { ModuleFrame } from './Module';
 import { gridKeyNav } from './gridNav';
 import { createPainter } from './paint';
+import { SampleSlot, loadSampleFile } from './SampleSlot';
+import { audioFile } from '../sampleFile';
 
 const STEPS = Array.from({ length: MAX_STEPS }, (_, i) => i);
 const HIT_NAMES = ['off', 'hit', 'accented hit'];
@@ -26,10 +29,30 @@ const LANES: { lane: Lane; label: string; values: readonly number[]; title: stri
 /** What a hit has beside being a hit, in words (nothing when it is a plain hit). */
 const extrasInWords = (roll: number, chance: number) => (roll > 1 ? `, played ${roll} times` : '') + (chance < 100 ? `, ${chance}% chance` : '');
 
+/**
+ * What a voice is called. A pad of the sampler goes by its number and, when it has a sample, the
+ * name of that: "3 snare".
+ */
+function useVoiceNames(d: DrumId): (v: number) => string {
+  const { state } = useStore();
+  const voices = KIT_VOICES[d];
+  if (d !== 'sampler') return (v) => VOICE_LABELS[voices[v]];
+  return (v) => {
+    const name = state.song.samples?.[v]?.name;
+    return name ? `${v + 1} ${name}` : VOICE_LABELS[voices[v]];
+  };
+}
+
+/**
+ * A drum machine, or the sampler, which is played like one: its voices are its pads, and beside
+ * the knobs of the pad that is picked is the sample on it.
+ */
 export function DrumModule(props: { device: DrumId }) {
   const { state } = useStore();
   const d = props.device;
   const voices = KIT_VOICES[d];
+  const name = useVoiceNames(d);
+  const sampler = d === 'sampler';
   const voiceParams = KIT_VOICE_PARAMS[d] as Record<string, readonly string[]>;
   /**
    * The voice whose knobs are on the panel. A kit has up to four knobs for each of its eleven
@@ -49,17 +72,20 @@ export function DrumModule(props: { device: DrumId }) {
       controls={
         <>
           <div class="ctl-group sound" role="group" aria-label={`${TRACK_LABELS[d]} sound`}>
-            <label class="ctl pselect voice-pick" title="Which voice the knobs beside it shape. Clicking a voice name in the grid picks it too.">
+            <label class="ctl pselect voice-pick" title={`Which ${sampler ? 'pad' : 'voice'} the knobs beside it shape. Clicking a ${sampler ? 'pad' : 'voice name'} in the grid picks it too.`}>
               <span class="pselect-box">
-                <select aria-label={`${TRACK_LABELS[d]} voice to edit`} onChange={(e) => setVoice(e.currentTarget.selectedIndex)}>
-                  <For each={voices}>{(v, vi) => <option selected={voice() === vi()}>{VOICE_LABELS[v]}</option>}</For>
+                <select aria-label={`${TRACK_LABELS[d]} ${sampler ? 'pad' : 'voice'} to edit`} onChange={(e) => setVoice(e.currentTarget.selectedIndex)}>
+                  <For each={voices}>{(_, vi) => <option selected={voice() === vi()}>{name(vi())}</option>}</For>
                 </select>
               </span>
-              <span class="ctl-label">Voice</span>
+              <span class="ctl-label">{sampler ? 'Pad' : 'Voice'}</span>
             </label>
+            <Show when={sampler}>
+              <SampleSlot pad={voice()} />
+            </Show>
             <For each={voices}>
               {(v, vi) => (
-                <div class="voice-knobs" style={{ '--n': maxKnobs }} hidden={voice() !== vi()} role="group" aria-label={`${VOICE_LABELS[v]} sound`}>
+                <div class="voice-knobs" style={{ '--n': maxKnobs }} hidden={voice() !== vi()} role="group" aria-label={`${VOICE_LABELS[v]} sound`} data-voice-knobs={v}>
                   <For each={voiceParams[v]}>{(p) => <Knob id={`${d}.${v}.${p}` as ParamId} />}</For>
                 </div>
               )}
@@ -77,9 +103,19 @@ export function DrumModule(props: { device: DrumId }) {
 }
 
 function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) => void; voiceAutomated: (voice: string) => boolean }) {
-  const { state, actions } = useStore();
+  const store = useStore();
+  const { state, actions } = store;
   const d = props.device;
   const voices = KIT_VOICES[d];
+  const name = useVoiceNames(d);
+  const sampler = d === 'sampler';
+  /** A pad without a sample, or one whose audio is not here, makes no sound. */
+  const silent = (v: number) => {
+    if (!sampler) return false;
+    void state.sampleRev;
+    const ref = state.song.samples?.[v];
+    return !ref || !sampleBank.has(ref.id);
+  };
   const pattern = () => state.song.patterns[d][state.song.selected[d]];
   const length = () => pattern().length;
   const { isPlaying } = usePlayStep(d, length);
@@ -151,7 +187,24 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
       </div>
       <For each={voices}>
         {(voice, vi) => (
-          <div class="drum-row" role="row" classList={{ current: props.voice === vi() }}>
+          <div
+            class="drum-row"
+            role="row"
+            classList={{ current: props.voice === vi(), silent: silent(vi()) }}
+            // An audio file dropped on a pad's row lands on the pad.
+            onDragOver={sampler ? (e) => e.preventDefault() : undefined}
+            onDrop={
+              sampler
+                ? (e) => {
+                    e.preventDefault();
+                    const file = audioFile(e.dataTransfer?.files);
+                    if (!file) return;
+                    props.onVoice(vi());
+                    void loadSampleFile(store, vi(), file);
+                  }
+                : undefined
+            }
+          >
             <button
               type="button"
               class="voice-name"
@@ -159,13 +212,13 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
               data-track={d}
               data-audition={vi()}
               aria-pressed={props.voice === vi()}
-              title={`${VOICE_LABELS[voice]}: hear it and show its knobs`}
+              title={sampler ? `${name(vi())}: hear it, and show its sample and its knobs. An audio file dropped here lands on the pad.` : `${VOICE_LABELS[voice]}: hear it and show its knobs`}
               onClick={() => {
                 props.onVoice(vi());
                 actions.auditionDrum(d, vi());
               }}
             >
-              {VOICE_LABELS[voice]}
+              {name(vi())}
             </button>
             <div class="drum-cells">
               <Index each={STEPS}>
@@ -191,7 +244,7 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
                       beyond: s >= length(),
                       beat: s % 4 === 0,
                     }}
-                    aria-label={`${VOICE_LABELS[voice]} step ${s + 1}: ${HIT_NAMES[hit(vi(), s)]}${extrasInWords(roll(vi(), s), chance(vi(), s))}`}
+                    aria-label={`${name(vi())} step ${s + 1}: ${HIT_NAMES[hit(vi(), s)]}${extrasInWords(roll(vi(), s), chance(vi(), s))}`}
                     onPointerDown={(e) => {
                       if (e.button !== 0) return;
                       e.preventDefault();
@@ -214,7 +267,7 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
       <For each={LANES}>
         {(l, li) => (
           <div class="drum-row drum-lane" role="row" data-lane-row={l.lane}>
-            <span class="lane-name" title={`${l.title}\nThe row is for the voice that is picked: ${VOICE_LABELS[voices[props.voice]]}.`}>
+            <span class="lane-name" title={`${l.title}\nThe row is for the ${sampler ? 'pad' : 'voice'} that is picked: ${name(props.voice)}.`}>
               {l.label}
             </span>
             <div class="drum-cells">
@@ -240,8 +293,8 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
                       classList={{ set: set(), none: !has(), beyond: s >= length(), beat: s % 4 === 0 }}
                       aria-label={
                         has()
-                          ? `${l.label} of ${VOICE_LABELS[voices[props.voice]]} step ${s + 1}: ${l.lane === 'roll' ? (value() > 1 ? `${value()} times` : 'once') : `${value()}%`}`
-                          : `${l.label} of ${VOICE_LABELS[voices[props.voice]]} step ${s + 1}: no hit`
+                          ? `${l.label} of ${name(props.voice)} step ${s + 1}: ${l.lane === 'roll' ? (value() > 1 ? `${value()} times` : 'once') : `${value()}%`}`
+                          : `${l.label} of ${name(props.voice)} step ${s + 1}: no hit`
                       }
                       onPointerDown={(e) => {
                         if (e.button !== 0) return;

@@ -4,7 +4,7 @@
  * OfflineAudioContext), so it works before start() and while playing, and the file is exactly
  * what the live engine plays. Deterministic: same song + options = same bytes.
  */
-import type { Song } from '../../model/types';
+import type { EngineSong as Song } from '../protocol';
 import type { RenderOptions } from '../types';
 import { encodeWavBlob, now, yieldToEventLoop, type RenderedAudio } from '../wav';
 import { WasmCore } from './api';

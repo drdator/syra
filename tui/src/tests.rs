@@ -6,11 +6,11 @@ use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use syra_engine::host::Host;
 
-use crate::app::{App, Item, Overlay, PromptKind, Tab, Tag, TABS};
+use crate::app::{App, Item, Overlay, PromptKind, Tab, Tag, CHANNELS, TABS};
 use crate::audio::Audio;
 use crate::data::{data, demo_json};
 use crate::input;
-use crate::model::{Pattern, Song, T_BASS1, T_DRUMA};
+use crate::model::{Pattern, Song, T_BASS1, T_DRUMA, T_SAMPLER};
 use crate::ui::testing::screen;
 use crate::ui::{Hit, View};
 
@@ -110,7 +110,8 @@ fn every_tab_draws_at_every_size() {
         "SYRA",
         "▶ Play",
         "1 Bass 1",
-        "9 Song",
+        "6 Sampler",
+        "0 Sg",
         "Preset   ‹ Scream ›",
         "Cutoff",
         "Pattern A1",
@@ -159,7 +160,7 @@ fn playing_makes_sound_and_moves_the_playhead() {
     // A second at 140 bpm is nine sixteenths and a bit.
     assert_eq!(rig.app.transport.step, 9);
     assert_eq!(rig.app.playhead(T_BASS1), Some(9));
-    assert!(rig.app.meters[5] > 0.01);
+    assert!(rig.app.meters[CHANNELS] > 0.01);
     assert!(rig.screen(80, 24).join("\n").contains("■ Stop"));
     rig.key(KeyCode::Char(' '));
     rig.play(0.1);
@@ -185,7 +186,7 @@ fn a_pattern_chosen_while_playing_starts_at_the_end_of_the_one_playing() {
 fn mute_waits_for_the_bar_while_the_music_plays() {
     let mut rig = Rig::new("voltage");
     let mute = data().param("bass1.mute");
-    rig.key(KeyCode::Char('8'));
+    rig.key(KeyCode::Char('9'));
     assert_eq!(rig.app.tab, Tab::Mixer);
     // Stopped, it switches at once.
     rig.keys("m");
@@ -221,7 +222,7 @@ fn mute_waits_for_the_bar_while_the_music_plays() {
 #[test]
 fn a_muted_channel_is_silent() {
     let mut rig = Rig::new("voltage");
-    rig.key(KeyCode::Char('8'));
+    rig.key(KeyCode::Char('9'));
     for _ in 0..5 {
         rig.keys("m");
         rig.key(KeyCode::Down);
@@ -401,7 +402,7 @@ fn a_rolled_hit_sounds_more_than_once() {
 #[test]
 fn the_arrangement_is_edited_bar_by_bar() {
     let mut rig = Rig::new("voltage");
-    rig.key(KeyCode::Char('9'));
+    rig.key(KeyCode::Char('0'));
     assert_eq!(rig.app.song.arr.tracks[T_BASS1][0], -1);
     rig.keys("=");
     assert_eq!(rig.app.song.arr.tracks[T_BASS1][0], 0);
@@ -441,7 +442,7 @@ fn the_arrangement_is_edited_bar_by_bar() {
 #[test]
 fn song_mode_plays_the_arrangement_and_goes_to_a_bar_at_the_bar_line() {
     let mut rig = Rig::new("voltage");
-    rig.keys("9p");
+    rig.keys("0p");
     assert!(rig.app.transport.song_mode);
     rig.key(KeyCode::Char(' '));
     rig.play(0.5);
@@ -481,13 +482,13 @@ fn a_song_is_saved_and_opened_again() {
     let mut rig = Rig::new("blue-hour");
     let dir = std::env::temp_dir().join(format!("syra-tui-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("song.syra.json");
+    let path = dir.join("song.syra");
     rig.key(KeyCode::Enter);
     assert!(rig.app.dirty);
     // Ctrl+S asks for a name the first time.
     input::key(&mut rig.app, &rig.view, KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
     let Some(Overlay::Prompt { text, .. }) = rig.app.overlay.clone() else { panic!() };
-    assert_eq!(text, "Blue-Hour-demo.syra.json");
+    assert_eq!(text, "Blue-Hour-demo.syra");
     for _ in 0..text.len() {
         rig.key(KeyCode::Backspace);
     }
@@ -495,7 +496,7 @@ fn a_song_is_saved_and_opened_again() {
     rig.key(KeyCode::Enter);
     assert!(!rig.app.dirty, "{:?}", rig.app.status);
     let saved = rig.app.song.clone();
-    assert_eq!(Song::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap(), saved);
+    assert_eq!(Song::from_file(&std::fs::read(&path).unwrap()).unwrap(), saved);
     // A new song, then the file again.
     rig.keys("f");
     rig.key(KeyCode::Enter);
@@ -630,7 +631,7 @@ fn a_drag_turns_the_bar_that_was_pressed_and_no_other() {
     assert_eq!(rig.app.song.params[reso], 1.0);
 
     // The mixer's bars are held the same way.
-    rig.keys("8");
+    rig.keys("9");
     let before = rig.app.song.params.clone();
     rig.screen(80, 24);
     let level = rig.view.hits.iter().find_map(|(r, h)| match h {
@@ -815,17 +816,18 @@ fn the_scopes_draw_what_plays() {
     let braille = |lines: &[String]| -> Vec<char> {
         lines.iter().flat_map(|l| l.chars()).filter(|c| ('\u{2800}'..='\u{28ff}').contains(c)).collect()
     };
-    // 0 opens the view in place of the tabs. Nothing plays: six boxes, a flat line in each.
-    rig.keys("0");
+    // w opens the view in place of the tabs. Nothing plays: seven boxes, a flat line in each.
+    rig.keys("w");
     assert!(rig.app.scope_view && !rig.app.scope_spectrum);
     let lines = rig.screen(80, 24);
-    for name in ["1 Bass 1", "2 Bass 2", "3 Drum A", "4 Drum B", "5 Chords", "M Master"] {
+    for name in ["1 Bass 1", "2 Bass 2", "3 Drum A", "4 Drum B", "5 Chords", "6 Sampler", "M Master"] {
         assert!(lines.iter().any(|l| l.contains(name)), "{name}");
     }
-    assert!(lines[0].contains("SYRA") && !lines.join("\n").contains("9 Song"));
+    assert!(lines[0].contains("SYRA") && !lines.join("\n").contains("0 Sg"));
     let dots = braille(&lines);
-    // Two rows of boxes, each as wide as the screen less the four lines of the grid.
-    assert_eq!(dots.len(), 2 * 76);
+    // Two rows of boxes: four in the first, as wide as the screen less the five lines of the
+    // grid; three in the second, where the master's is as wide as two and the line between them.
+    assert_eq!(dots.len(), 75 + 76);
     // A flat line is one row of dots: which of a cell's four depends on the height of the box.
     let flat = |c: &char| "⠉⠒⠤⣀".contains(*c);
     assert!(dots.iter().all(flat), "{}", lines.join("\n"));
@@ -840,7 +842,7 @@ fn the_scopes_draw_what_plays() {
         trace.iter().fold(0f32, |m, v| m.max(v.abs()))
     };
     assert!(trace(&rig, 0) > 0.05, "{}", trace(&rig, 0));
-    assert!(trace(&rig, 5) > 0.05, "{}", trace(&rig, 5));
+    assert!(trace(&rig, CHANNELS) > 0.05, "{}", trace(&rig, CHANNELS));
     assert_eq!(trace(&rig, 1), 0.0);
     let lines = rig.screen(80, 24);
     assert!(!braille(&lines).iter().all(flat), "{}", lines.join("\n"));
@@ -875,13 +877,210 @@ fn the_scopes_draw_what_plays() {
     rig.keys(" ");
     rig.play(0.1);
     assert!(!rig.app.transport.playing);
-    // Esc leaves, 0 comes back; the key of a tab goes to it.
+    // Esc leaves, w comes back; the key of a tab goes to it.
     rig.key(KeyCode::Esc);
-    assert!(!rig.app.scope_view && rig.screen(80, 24).join("\n").contains("9 Song"));
-    rig.keys("0");
+    assert!(!rig.app.scope_view && rig.screen(80, 24).join("\n").contains("0 Sg"));
+    rig.keys("w");
     assert!(rig.app.scope_view && rig.app.scope_spectrum, "as it was left");
     rig.keys("0");
     assert!(!rig.app.scope_view);
     rig.keys("03");
     assert!(!rig.app.scope_view && rig.app.tab == Tab::DrumA);
+}
+
+/// A folder of this test's own, with a WAV file of a tone in it.
+fn sample_folder(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("syra-tui-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let frames: Vec<f32> =
+        (0..11_025).map(|i| (0.8 * (i as f64 * 2.0 * std::f64::consts::PI * 220.0 / 22_050.0).cos()) as f32).collect();
+    let wav = dir.join("My Tone.wav");
+    std::fs::write(&wav, crate::samples::tests::wav(&frames, 22_050)).unwrap();
+    (dir, wav)
+}
+
+#[test]
+fn the_sampler_plays_a_recording_from_a_file() {
+    let mut rig = Rig::new("voltage");
+    let (dir, wav) = sample_folder("sampler");
+    // Tab 6, in the grid: eight pads, none with a sample.
+    rig.keys("6");
+    assert_eq!(rig.app.tab, Tab::Sampler);
+    let lines = rig.screen(100, 30).join("\n");
+    for text in ["6 Sampler", "Pad 1", "Pad 8", "Sample", "none", "Tune", "Start", "Decay", "Accent"] {
+        assert!(lines.contains(text), "{text:?} is missing:\n{lines}");
+    }
+    assert!(!lines.contains("Preset"), "the sampler has no presets");
+    // A hit on a pad without a sample is silence.
+    rig.key(KeyCode::Down);
+    rig.key(KeyCode::Down);
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.play(0.3), 0.0);
+
+    // l asks for a file for the pad under the cursor. It is heard at once.
+    rig.keys("l");
+    assert!(matches!(rig.app.overlay, Some(Overlay::Prompt { kind: PromptKind::Sample(2), .. })));
+    rig.keys(&wav.display().to_string().replace(' ', "\\ "));
+    rig.key(KeyCode::Enter);
+    assert!(rig.app.overlay.is_none());
+    assert_eq!(rig.app.status.as_ref().map(|s| (s.0.as_str(), s.1)), Some(("Pad 3: My Tone (0.50 s)", false)));
+    let sample = rig.app.song.samples[2].clone().unwrap();
+    assert_eq!((sample.name.as_str(), sample.rate, sample.frames), ("My Tone", 26_040, 13_020));
+    assert_eq!(sample.id, crate::samples::sample_id(sample.rate, sample.audio.as_ref().unwrap()));
+    assert!(rig.play(0.3) > 0.1, "the pad is heard when its sample is loaded");
+    rig.play(1.0);
+    let lines = rig.screen(100, 30).join("\n");
+    assert!(lines.contains("3 My Tone") && lines.contains("0.50 s"), "{lines}");
+    // Undo takes the sample off the pad again; redo puts it back.
+    let with = rig.app.song.clone();
+    rig.keys("z");
+    assert!(rig.app.song.samples[2].is_none());
+    rig.keys("Z");
+    assert!(rig.app.song == with);
+
+    // Its hits play it; its knobs are the pad's.
+    for kit in ["drumA", "drumB", "bass1", "bass2", "chord"] {
+        rig.app.toggle(data().param(&format!("{kit}.mute")), true);
+    }
+    rig.keys(" ");
+    let loud = rig.play(0.3);
+    assert!(loud > 0.1, "{loud}");
+    assert!(rig.app.meters[5] > 0.01, "the sampler's meter moves");
+    rig.play(0.7);
+    rig.keys(" ");
+    rig.play(1.0);
+    assert_eq!(rig.app.items(Tab::Sampler, 0)[2], Item::Param(data().param("sampler.p3.level")));
+    rig.app.set_param(data().param("sampler.p3.level"), 0.0);
+    rig.play(0.2);
+    rig.keys(" ");
+    assert!(rig.play(0.5) < loud / 50.0, "the pad's level turned down");
+    rig.keys(" ");
+    rig.app.set_param(data().param("sampler.p3.level"), 0.8);
+
+    // Backspace on the Sample line clears the pad.
+    let with = rig.app.song.clone();
+    rig.key(KeyCode::Tab);
+    rig.key(KeyCode::Down);
+    assert_eq!(rig.app.selected_item(0), Some(Item::Sample));
+    rig.key(KeyCode::Backspace);
+    assert!(rig.app.song.samples[2].is_none());
+    rig.play(2.0);
+    rig.keys(" ");
+    assert!(rig.play(0.5) < 0.001, "the engine has taken the recording off the pad too");
+    rig.keys(" ");
+    rig.play(0.2);
+    rig.keys("z");
+    assert!(rig.app.song == with);
+    rig.keys(" ");
+    assert!(rig.play(0.5) > 0.1, "and has it back");
+    rig.keys(" ");
+    rig.play(0.2);
+    // Enter there asks for a file, as l does in the grid.
+    rig.key(KeyCode::Enter);
+    assert!(matches!(rig.app.overlay, Some(Overlay::Prompt { kind: PromptKind::Sample(2), .. })));
+    rig.key(KeyCode::Esc);
+    rig.key(KeyCode::Tab);
+
+    // What is no audio file changes nothing and says why.
+    rig.app.load_sample(0, &dir.join("nothing.wav").display().to_string());
+    assert!(rig.app.status.as_ref().unwrap().1);
+    std::fs::write(dir.join("notes.wav"), "hello").unwrap();
+    rig.app.load_sample(0, &dir.join("notes.wav").display().to_string());
+    assert!(rig.app.status.as_ref().unwrap().0.contains("not a WAV file"));
+    std::fs::write(dir.join("quiet.wav"), crate::samples::tests::wav(&[0.0; 500], 22_050)).unwrap();
+    rig.app.load_sample(0, &dir.join("quiet.wav").display().to_string());
+    assert!(rig.app.status.as_ref().unwrap().0.contains("silent"));
+    assert!(rig.app.song == with);
+
+    // A drum pattern pasted on the sampler keeps the rows the sampler has, and the other way.
+    rig.keys("3rc6");
+    rig.key(KeyCode::Char('.'));
+    rig.keys("v");
+    let Pattern::Drums { rows, rolls, chance, .. } = rig.app.song.pattern(T_SAMPLER) else { panic!() };
+    assert_eq!((rows.len(), rolls.len(), chance.len()), (8, 8, 8));
+    rig.keys("rc3v");
+    let Pattern::Drums { rows, .. } = rig.app.song.pattern(T_DRUMA) else { panic!() };
+    assert_eq!(rows.len(), 11);
+    assert_eq!(Song::from_json(&rig.app.song.to_json()).unwrap().patterns, rig.app.song.patterns);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_song_file_holds_the_samples() {
+    let mut rig = Rig::new("voltage");
+    let (dir, wav) = sample_folder("file");
+    rig.app.load_sample(4, &wav.display().to_string());
+    rig.app.edit(Tag::Once, |s| {
+        if let Pattern::Drums { rows, .. } = s.pattern_mut(T_SAMPLER) {
+            rows[4][0] = 2;
+        }
+    });
+    let saved = rig.app.song.clone();
+    let path = dir.join("with samples.syra");
+    rig.app.save_as(&path.display().to_string());
+    assert!(!rig.app.dirty, "{:?}", rig.app.status);
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(&bytes[..12], b"SYRA\x01\0\0\0song");
+    // Twelve bits a frame: about a byte and a half each, after the song.
+    assert!(bytes.len() > saved.to_json().len() + 13_020 * 3 / 2);
+    assert!(bytes.len() < saved.to_json().len() + 13_020 * 3 / 2 + 100);
+
+    // A new song, then the file again: the pad has its sample, and it is heard.
+    rig.keys("f");
+    rig.key(KeyCode::Enter);
+    assert!(rig.app.song.samples.iter().all(Option::is_none));
+    rig.keys("6");
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.play(0.3), 0.0, "a new song has nothing on its pads, in the engine too");
+    rig.app.dirty = false;
+    rig.app.open(&path.display().to_string());
+    assert!(rig.app.song == saved);
+    assert!(!rig.app.status.as_ref().unwrap().1 && !rig.app.status.as_ref().unwrap().0.contains("no audio"));
+    for kit in ["drumA", "drumB", "bass1", "bass2", "chord"] {
+        rig.app.toggle(data().param(&format!("{kit}.mute")), true);
+    }
+    rig.keys(" ");
+    assert!(rig.play(0.5) > 0.1);
+    rig.keys(" ");
+    rig.play(0.3);
+    // Ctrl+S goes to the same file without asking.
+    rig.app.edit(Tag::Once, |s| s.set_tempo(111.0));
+    input::key(&mut rig.app, &rig.view, KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(rig.app.overlay.is_none() && !rig.app.dirty);
+    assert_eq!(Song::from_file(&std::fs::read(&path).unwrap()).unwrap().tempo, 111.0);
+    // The WAV export has the sampler in it.
+    rig.app.edit(Tag::Once, |s| s.set_length(1));
+    let out = dir.join("out.wav");
+    rig.app.export(&out.display().to_string());
+    rig.app.finish_export();
+    let rendered = std::fs::read(&out).unwrap();
+    let peak = rendered[44..].chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap();
+    assert!(peak > 3000, "{peak}");
+
+    // The song's text alone, as files were: it names the sample, and the pad is silent.
+    let text = dir.join("old.syra.json");
+    rig.app.save_as(&text.display().to_string());
+    assert!(rig.app.status.as_ref().unwrap().0.contains("without the audio"));
+    assert!(std::fs::read_to_string(&text).unwrap().starts_with("{\"version\":3"));
+    rig.app.open(&text.display().to_string());
+    assert!(rig.app.status.as_ref().unwrap().0.contains("no audio for 1 pad"), "{:?}", rig.app.status);
+    let named = rig.app.song.samples[4].clone().unwrap();
+    assert!(named.audio.is_none() && named.name == "My Tone" && named.frames == 13_020, "{named:?}");
+    rig.app.cur[Tab::Sampler.index()].0 = 4;
+    let lines = rig.screen(100, 30).join("\n");
+    assert!(lines.contains("5 My Tone") && lines.contains("no audio"), "{lines}");
+    rig.keys(" ");
+    assert!(rig.play(0.5) < 0.01, "the engine does not keep the audio of a song it no longer has");
+    rig.keys(" ");
+    // Save from there asks for a .syra file beside it: the old kind cannot hold a recording.
+    input::key(&mut rig.app, &rig.view, KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    let Some(Overlay::Prompt { kind: PromptKind::SaveAs, text: asked }) = rig.app.overlay.clone() else { panic!() };
+    assert_eq!(asked, dir.join("old.syra").display().to_string());
+    rig.app.overlay = None;
+    assert_eq!(rig.app.default_path("wav"), dir.join("old.wav").display().to_string());
+    // A file that is cut short says so.
+    std::fs::write(dir.join("cut.syra"), &bytes[..bytes.len() - 40]).unwrap();
+    rig.app.open(&dir.join("cut.syra").display().to_string());
+    assert_eq!(rig.app.status.as_ref().map(|s| (s.0.as_str(), s.1)), Some(("The file is cut short.", true)));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

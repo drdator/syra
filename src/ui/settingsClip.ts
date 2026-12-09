@@ -30,6 +30,7 @@ const NEEDED: Record<SettingsKind, string> = {
   drumA: 'the Drum A kit',
   drumB: 'the Drum B kit',
   chord: 'the sound of Chords',
+  sampler: 'the knobs of the Sampler',
   channel: 'a mixer channel',
   pcf: 'the Filter settings',
   delay: 'the Delay settings',

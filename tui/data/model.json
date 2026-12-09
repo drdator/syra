@@ -581,6 +581,212 @@
    ]
   },
   {
+   "id": "sampler.accent",
+   "label": "Accent",
+   "kind": "knob",
+   "def": 0.6
+  },
+  {
+   "id": "sampler.p1.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "sampler.p1.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.p1.start",
+   "label": "Start",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.p1.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 1
+  },
+  {
+   "id": "sampler.p2.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "sampler.p2.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.p2.start",
+   "label": "Start",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.p2.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 1
+  },
+  {
+   "id": "sampler.p3.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "sampler.p3.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.p3.start",
+   "label": "Start",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.p3.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 1
+  },
+  {
+   "id": "sampler.p4.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "sampler.p4.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.p4.start",
+   "label": "Start",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.p4.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 1
+  },
+  {
+   "id": "sampler.p5.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "sampler.p5.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.p5.start",
+   "label": "Start",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.p5.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 1
+  },
+  {
+   "id": "sampler.p6.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "sampler.p6.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.p6.start",
+   "label": "Start",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.p6.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 1
+  },
+  {
+   "id": "sampler.p7.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "sampler.p7.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.p7.start",
+   "label": "Start",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.p7.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 1
+  },
+  {
+   "id": "sampler.p8.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.8
+  },
+  {
+   "id": "sampler.p8.tune",
+   "label": "Tune",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.p8.start",
+   "label": "Start",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.p8.decay",
+   "label": "Decay",
+   "kind": "knob",
+   "def": 1
+  },
+  {
    "id": "bass1.level",
    "label": "Level",
    "kind": "knob",
@@ -861,6 +1067,62 @@
    "bipolar": true
   },
   {
+   "id": "sampler.level",
+   "label": "Level",
+   "kind": "knob",
+   "def": 0.75
+  },
+  {
+   "id": "sampler.pan",
+   "label": "Pan",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
+   "id": "sampler.delaySend",
+   "label": "Delay",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.reverbSend",
+   "label": "Reverb",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.dist",
+   "label": "Dist",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "sampler.mute",
+   "label": "Mute",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "sampler.solo",
+   "label": "Solo",
+   "kind": "switch",
+   "def": 0
+  },
+  {
+   "id": "sampler.duck",
+   "label": "Duck",
+   "kind": "knob",
+   "def": 0
+  },
+  {
+   "id": "sampler.filter",
+   "label": "Filter",
+   "kind": "knob",
+   "def": 0.5,
+   "bipolar": true
+  },
+  {
    "id": "delay.steps",
    "label": "Steps",
    "kind": "select",
@@ -957,7 +1219,8 @@
     "bass2",
     "drumA",
     "drumB",
-    "chord"
+    "chord",
+    "sampler"
    ]
   },
   {
@@ -983,7 +1246,8 @@
     "bass2",
     "drumA",
     "drumB",
-    "chord"
+    "chord",
+    "sampler"
    ]
   },
   {
@@ -1338,6 +1602,88 @@
     "name": "Closed Hat",
     "params": [
      "level",
+     "decay"
+    ]
+   }
+  ],
+  "sampler": [
+   {
+    "id": "p1",
+    "name": "Pad 1",
+    "params": [
+     "level",
+     "tune",
+     "start",
+     "decay"
+    ]
+   },
+   {
+    "id": "p2",
+    "name": "Pad 2",
+    "params": [
+     "level",
+     "tune",
+     "start",
+     "decay"
+    ]
+   },
+   {
+    "id": "p3",
+    "name": "Pad 3",
+    "params": [
+     "level",
+     "tune",
+     "start",
+     "decay"
+    ]
+   },
+   {
+    "id": "p4",
+    "name": "Pad 4",
+    "params": [
+     "level",
+     "tune",
+     "start",
+     "decay"
+    ]
+   },
+   {
+    "id": "p5",
+    "name": "Pad 5",
+    "params": [
+     "level",
+     "tune",
+     "start",
+     "decay"
+    ]
+   },
+   {
+    "id": "p6",
+    "name": "Pad 6",
+    "params": [
+     "level",
+     "tune",
+     "start",
+     "decay"
+    ]
+   },
+   {
+    "id": "p7",
+    "name": "Pad 7",
+    "params": [
+     "level",
+     "tune",
+     "start",
+     "decay"
+    ]
+   },
+   {
+    "id": "p8",
+    "name": "Pad 8",
+    "params": [
+     "level",
+     "tune",
+     "start",
      "decay"
     ]
    }
@@ -2267,7 +2613,8 @@
      "accent": 0.7
     }
    }
-  ]
+  ],
+  "sampler": []
  },
  "demos": [
   {

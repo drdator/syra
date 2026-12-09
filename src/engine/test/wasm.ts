@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { Song } from '../../model/types';
+import type { EngineSong as Song } from '../protocol';
 import type { FromWorklet, ToWorklet } from '../protocol';
 import type { RenderOptions } from '../types';
 import { WasmCore } from '../wasm/api';

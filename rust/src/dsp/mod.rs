@@ -18,3 +18,4 @@ pub mod chord;
 pub mod drums;
 #[cfg(any(feature = "fx_dyn", feature = "fx_time"))]
 pub mod fx;
+pub mod sampler;

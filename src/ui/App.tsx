@@ -136,6 +136,7 @@ export function App(props: { store: AppStore; midi?: Midi }) {
               <DrumModule device="drumA" />
               <DrumModule device="drumB" />
               <ChordModule />
+              <DrumModule device="sampler" />
               <div class="rack-stack">
                 <FilterModule />
                 <EffectsPanel />

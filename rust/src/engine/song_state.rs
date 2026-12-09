@@ -14,19 +14,26 @@ use super::ids::{
     MAX_TEMPO, MAX_TEMPO_POINTS, MIN_TEMPO, PATTERN_COUNT, TRACK_IDS,
 };
 use super::params::Params;
+use crate::dsp::sampler::PADS;
 use crate::math;
 
 /// Tracks by their index in TRACK_IDS.
-pub const TRACK_COUNT: usize = 6;
+pub const TRACK_COUNT: usize = 7;
 pub const T_BASS1: usize = 0;
 pub const T_BASS2: usize = 1;
 pub const T_DRUMA: usize = 2;
 pub const T_DRUMB: usize = 3;
 pub const T_PCF: usize = 4;
 pub const T_CHORD: usize = 5;
+pub const T_SAMPLER: usize = 6;
 
-/// Voices per kit.
-pub const KIT_VOICE_COUNT: [usize; 2] = [KIT_A_VOICE_PARAMS.len(), KIT_B_VOICE_PARAMS.len()];
+/// The kits, in DRUM_IDS order: the two drum machines, then the sampler.
+pub const KIT_COUNT: usize = 3;
+pub const K_SAMPLER: usize = 2;
+/// The track of each kit.
+pub const KIT_TRACK: [usize; KIT_COUNT] = [T_DRUMA, T_DRUMB, T_SAMPLER];
+/// Voices per kit (the sampler's are its pads).
+pub const KIT_VOICE_COUNT: [usize; KIT_COUNT] = [KIT_A_VOICE_PARAMS.len(), KIT_B_VOICE_PARAMS.len(), PADS];
 
 pub const BASS_GATE: u8 = 1;
 pub const BASS_ACCENT: u8 = 2;
@@ -44,7 +51,7 @@ pub fn num(v: Option<&Value>) -> Option<f64> {
     v.and_then(Value::as_f64)
 }
 
-/// Track id or index -> index 0..5, or -1 if invalid.
+/// Track id or index -> index in TRACK_IDS, or -1 if invalid.
 pub fn track_index(track: Option<&Value>) -> i32 {
     match track {
         Some(Value::Number(n)) => {
@@ -105,13 +112,13 @@ pub struct SongState {
     /// Bass: BASS_GATE | BASS_ACCENT | BASS_SLIDE per step, same indexing.
     pub bass_flags: Vec<u8>,
     /// Drums: hit 0/1/2 per kit, [((pattern * voices) + voice) * MAX_STEPS + step].
-    pub drum_hits: [Vec<u8>; 2],
+    pub drum_hits: [Vec<u8>; KIT_COUNT],
     /// Drums: how many hits a hit is rolled into, evenly over its step, 1..MAX_ROLL (1: the one
     /// hit). Same indexing. A pattern says it in `rolls`, shaped like `rows`; without it, 1.
-    pub drum_rolls: [Vec<u8>; 2],
+    pub drum_rolls: [Vec<u8>; KIT_COUNT],
     /// Drums: the chance that a hit plays, in percent, 1..100. Same indexing. A pattern says it
     /// in `chance`, shaped like `rows`; without it, 100.
-    pub drum_chance: [Vec<u8>; 2],
+    pub drum_chance: [Vec<u8>; KIT_COUNT],
     /// PCF: 0/1 per step, [pattern * MAX_STEPS + step].
     pub pcf_steps: Vec<u8>,
     /// Chords: MIDI note of the root per step, [pattern * MAX_STEPS + step].
@@ -157,18 +164,9 @@ impl SongState {
             lengths: vec![MAX_STEPS as u8; TRACK_COUNT * PATTERN_COUNT],
             bass_note: vec![BASS_BASE_NOTE as u8; 2 * PATTERN_COUNT * MAX_STEPS],
             bass_flags: vec![0; 2 * PATTERN_COUNT * MAX_STEPS],
-            drum_hits: [
-                vec![0; PATTERN_COUNT * KIT_VOICE_COUNT[0] * MAX_STEPS],
-                vec![0; PATTERN_COUNT * KIT_VOICE_COUNT[1] * MAX_STEPS],
-            ],
-            drum_rolls: [
-                vec![1; PATTERN_COUNT * KIT_VOICE_COUNT[0] * MAX_STEPS],
-                vec![1; PATTERN_COUNT * KIT_VOICE_COUNT[1] * MAX_STEPS],
-            ],
-            drum_chance: [
-                vec![100; PATTERN_COUNT * KIT_VOICE_COUNT[0] * MAX_STEPS],
-                vec![100; PATTERN_COUNT * KIT_VOICE_COUNT[1] * MAX_STEPS],
-            ],
+            drum_hits: KIT_VOICE_COUNT.map(|voices| vec![0; PATTERN_COUNT * voices * MAX_STEPS]),
+            drum_rolls: KIT_VOICE_COUNT.map(|voices| vec![1; PATTERN_COUNT * voices * MAX_STEPS]),
+            drum_chance: KIT_VOICE_COUNT.map(|voices| vec![100; PATTERN_COUNT * voices * MAX_STEPS]),
             pcf_steps: vec![0; PATTERN_COUNT * MAX_STEPS],
             chord_root: vec![CHORD_BASE_NOTE as u8; PATTERN_COUNT * MAX_STEPS],
             chord_type: vec![DEFAULT_CHORD as u8; PATTERN_COUNT * MAX_STEPS],
@@ -243,8 +241,7 @@ impl SongState {
                     | (if is_true(field(st, "accent")) { BASS_ACCENT } else { 0 })
                     | (if is_true(field(st, "slide")) { BASS_SLIDE } else { 0 });
             }
-        } else if track == T_DRUMA || track == T_DRUMB {
-            let kit = track - T_DRUMA;
+        } else if let Some(kit) = KIT_TRACK.iter().position(|&t| t == track) {
             let voices = KIT_VOICE_COUNT[kit];
             let rows = field(p, "rows");
             let rolls = field(p, "rolls");

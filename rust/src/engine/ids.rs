@@ -16,14 +16,18 @@ pub const MAX_SECTIONS: usize = 128;
 pub const MAX_TEMPO_POINTS: usize = 4096;
 
 pub const BASS_IDS: [&str; 2] = ["bass1", "bass2"];
-pub const DRUM_IDS: [&str; 2] = ["drumA", "drumB"];
+/// What is played from a grid of hits: the two drum machines, then the sampler, whose voices are
+/// its pads.
+pub const DRUM_IDS: [&str; 3] = ["drumA", "drumB", "sampler"];
+/// The sampler: eight pads, each with one recording.
+pub const SAMPLER_ID: &str = "sampler";
 /// The chord synth: one polyphonic FM instrument whose steps are chords.
 pub const CHORD_ID: &str = "chord";
 /// Sound-producing devices. Each has a mixer channel. `comp.target` / `pcf.target` values count
 /// along this order.
-pub const DEVICE_IDS: [&str; 5] = ["bass1", "bass2", "drumA", "drumB", "chord"];
+pub const DEVICE_IDS: [&str; 6] = ["bass1", "bass2", "drumA", "drumB", "chord", "sampler"];
 /// Everything that owns patterns: the devices plus the pattern-controlled filter.
-pub const TRACK_IDS: [&str; 6] = ["bass1", "bass2", "drumA", "drumB", "pcf", "chord"];
+pub const TRACK_IDS: [&str; 7] = ["bass1", "bass2", "drumA", "drumB", "pcf", "chord", "sampler"];
 
 /// Per-voice knobs of kit A, in voice (trigger index) order. Every voice has `level`.
 pub const KIT_A_VOICE_PARAMS: [(&str, &[&str]); 11] = [

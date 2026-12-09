@@ -130,14 +130,14 @@ describe('the bridge to the iOS app', () => {
     engine.onQueuedParam((id, v) => queued.push([id, v]));
     window.__syraNative!.events([
       { t: 'pq', i: paramIndex('drumA.mute'), v: 1 },
-      { t: 'pos', playing: true, mode: 'song', step: 35, bpm: 132.5, trimmed: 3, a: [0, 1, 2, 3, -1, 5] },
-      { t: 'meter', d: [0.1, 0.2, 0.3, 0.4, 0.5], m: [0.6, 0.7] },
+      { t: 'pos', playing: true, mode: 'song', step: 35, bpm: 132.5, trimmed: 3, a: [0, 1, 2, 3, -1, 5, 6] },
+      { t: 'meter', d: [0.1, 0.2, 0.3, 0.4, 0.5, 0.05], m: [0.6, 0.7] },
     ]);
     expect(queued).toEqual([['drumA.mute', 1]]);
-    const active = Object.fromEntries(TRACK_IDS.map((id, i) => [id, [0, 1, 2, 3, -1, 5][i]]));
+    const active = Object.fromEntries(TRACK_IDS.map((id, i) => [id, [0, 1, 2, 3, -1, 5, 6][i]]));
     expect(active.bass2).toBe(1);
     expect(positions).toEqual([{ playing: true, mode: 'song', step: 35, bar: 2, tempo: 132.5, trimmed: 3, active }]);
-    expect(meters).toEqual([{ devices: { bass1: 0.1, bass2: 0.2, drumA: 0.3, drumB: 0.4, chord: 0.5 }, master: [0.6, 0.7] }]);
+    expect(meters).toEqual([{ devices: { bass1: 0.1, bass2: 0.2, drumA: 0.3, drumB: 0.4, chord: 0.5, sampler: 0.05 }, master: [0.6, 0.7] }]);
     // Anything else the app might hand over is ignored.
     window.__syraNative!.events(null as unknown as FromWorklet[]);
     window.__syraNative!.events([null as unknown as FromWorklet]);

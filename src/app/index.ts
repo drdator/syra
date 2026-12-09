@@ -20,6 +20,7 @@ import {
   BASS_BASE_NOTE,
   DEVICE_IDS,
   KIT_VOICES,
+  PAD_COUNT,
   MAX_SONG_BARS,
   MAX_STEPS,
   MAX_SECTION_NAME,
@@ -87,6 +88,9 @@ import { appendSections, blankLiveSong, dropSections, sectionAt, trimSections, t
 import { clampTempo, rampTempo, truncateTempo } from '../model/tempo';
 import type { AppState, AppStore, Actions, Notice, PatternOp } from './types';
 import { fallenMeters } from './meters';
+import { browserSampleStore, type SampleStore } from './sampleStore';
+import { songFromFile, songToFile } from '../model/file';
+import { MAX_SAMPLE_FRAMES, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, sampleBank, sampleRef, type SampleData, type SampleRef } from '../model/samples';
 
 export * from './types';
 
@@ -95,6 +99,11 @@ export interface StoreOptions {
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   /** URL fragment to load a shared song from. Defaults to window.location.hash when available. */
   hash?: string;
+  /**
+   * Where the audio of the song's samples is kept between visits (the autosaved song only names
+   * them). Defaults to the browser's IndexedDB when there is autosave and it is available.
+   */
+  samples?: SampleStore | null;
 }
 
 /** localStorage key of the autosaved song. */
@@ -150,6 +159,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 export function createAppStore(engine: Engine, options: StoreOptions = {}): AppStore {
   const storage: Storageish | null = 'storage' in options ? (options.storage ?? null) : defaultStorage();
   const hash = options.hash ?? (typeof window !== 'undefined' ? window.location.hash : '');
+  const sampleStore: SampleStore | null = 'samples' in options ? (options.samples ?? null) : storage && !('storage' in options) ? browserSampleStore() : null;
 
   // --- initial song ----------------------------------------------------------------------------
   function loadAutosave(): Song | null {
@@ -176,6 +186,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     canUndo: false,
     canRedo: false,
     doc: 0,
+    sampleRev: 0,
     clipboard: null,
     settingsClip: null,
     exportProgress: null,
@@ -226,6 +237,20 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     } catch {
       // Quota exceeded or storage disabled: autosave is best effort.
     }
+    saveSamples();
+  }
+  /** The audio of the samples the song names, kept beside the autosaved song (and no other audio). */
+  function saveSamples() {
+    if (!sampleStore) return;
+    const ids = (unwrap(state.song).samples ?? []).flatMap((s) => (s ? [s.id] : []));
+    const audio = new Map<string, SampleData>();
+    for (const id of ids) {
+      const data = sampleBank.get(id);
+      if (data) audio.set(id, data);
+    }
+    void sampleStore.keep(ids, audio).catch(() => {
+      // Best effort, like the song itself.
+    });
   }
   function scheduleSave() {
     if (!storage || disposed) return;
@@ -1586,6 +1611,79 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     trimmed = 0;
     engine.loadSong(snapshot());
     scheduleSave();
+    void fetchSamples();
+  }
+
+  // --- samples -----------------------------------------------------------------------------------
+  /** The pads whose recording the song names but whose audio is not here. */
+  const silentPads = (): number[] =>
+    (unwrap(state.song).samples ?? []).flatMap((s, pad) => (s && !sampleBank.has(s.id) ? [pad] : []));
+
+  /**
+   * Look for the audio the song names and this page has not met, where it is kept between visits.
+   * What is found is given to the engine. Resolves to the number of pads still without audio.
+   */
+  async function fetchSamples(): Promise<number> {
+    const missing = silentPads();
+    if (missing.length === 0 || !sampleStore) return missing.length;
+    const refs = unwrap(state.song).samples ?? [];
+    let found: Map<string, SampleData>;
+    try {
+      found = await sampleStore.load(missing.map((pad) => refs[pad]!.id));
+    } catch {
+      return missing.length;
+    }
+    if (disposed) return 0;
+    for (const data of found.values()) sampleBank.add(data);
+    let got = false;
+    (unwrap(state.song).samples ?? []).forEach((s, pad) => {
+      if (!s || !missing.includes(pad) || !sampleBank.has(s.id)) return;
+      got = true;
+      engine.setSample(pad, { ...s });
+    });
+    if (got) setState('sampleRev', (n) => n + 1);
+    return silentPads().length;
+  }
+
+  /** Put a recording on a pad of the sampler, or (null) take the pad's recording away. One undo step. */
+  function setSample(pad: number, sample: { name: string; data: SampleData } | null) {
+    if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    const had = unwrap(state.song).samples;
+    let ref: SampleRef | null = null;
+    if (sample) {
+      const { rate, pcm } = sample.data ?? {};
+      if (!(pcm instanceof Int16Array) || pcm.length < 2 || pcm.length > MAX_SAMPLE_FRAMES) return;
+      if (!Number.isInteger(rate) || rate < MIN_SAMPLE_RATE || rate > MAX_SAMPLE_RATE) return;
+      ref = sampleRef(sampleBank.add(sample.data), String(sample.name ?? ''), sample.data);
+    } else if (!had?.[pad]) return;
+    checkpoint();
+    closeGroup();
+    const next = Array.from({ length: PAD_COUNT }, (_, i) => (i === pad ? ref : had?.[i] ? { ...had[i]! } : null));
+    // A song without samples says nothing of them.
+    setState('song', 'samples', next.some((s) => s !== null) ? next : undefined);
+    setState('sampleRev', (n) => n + 1);
+    engine.setSample(pad, ref);
+  }
+
+  /** The song and the audio of its samples, as the bytes of a song file (model/file.ts). */
+  function exportSongFile(): Uint8Array {
+    return songToFile(snapshot(), sampleBank.get);
+  }
+
+  /** Open a song file: one with samples, or the JSON of the files before them. */
+  function importSongFile(bytes: Uint8Array): boolean {
+    let song: Song;
+    try {
+      const opened = songFromFile(bytes);
+      for (const data of opened.audio.values()) sampleBank.add(data);
+      song = opened.song;
+    } catch (err) {
+      notify('error', `Could not load song: ${errorText(err)}`);
+      return false;
+    }
+    replaceSong(song);
+    setState('sampleRev', (n) => n + 1);
+    return true;
   }
 
   function replaceSong(song: Song) {
@@ -1690,6 +1788,10 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
         replaceSong(song);
         clearFragment();
         notify('info', `Loaded shared song "${song.name}".`);
+        // A link names the samples of its song and cannot hold their audio.
+        void fetchSamples().then((silent) => {
+          if (silent > 0 && !disposed) notify('info', `Loaded shared song "${song.name}". A link does not carry samples: ${silent === 1 ? 'one pad of the sampler is' : `${silent} pads of the sampler are`} silent.`);
+        });
       },
       (err) => {
         openingShare = null;
@@ -1700,6 +1802,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     );
   }
   openShared(hash);
+  // The autosaved song names its samples: their audio is kept elsewhere.
+  void fetchSamples();
   // A share link opened in a tab that already shows the app only changes the fragment: the page
   // is not reloaded, so the link has to be picked up here. (Loading is undoable, like any load.)
   const onHashChange = () => openShared(window.location.hash);
@@ -1772,6 +1876,9 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     loadDemo: (id?: string) => replaceSong(createDemoSong(typeof id === 'string' ? id : undefined)),
     exportSongText: () => songToJson(snapshot(), true),
     importSongText,
+    exportSongFile,
+    importSongFile,
+    setSample,
     shareUrl,
     exportWav,
     undo,

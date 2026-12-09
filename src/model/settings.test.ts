@@ -9,16 +9,16 @@ const params = () => createEmptySong().params;
 describe('settings that are copied and pasted as one', () => {
   it('has a group for every sound, channel, and effect, and none for the master', () => {
     expect(SETTINGS_GROUPS).toEqual([
-      'bass1', 'bass2', 'drumA', 'drumB', 'chord',
-      'bass1.channel', 'bass2.channel', 'drumA.channel', 'drumB.channel', 'chord.channel',
+      'bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler',
+      'bass1.channel', 'bass2.channel', 'drumA.channel', 'drumB.channel', 'chord.channel', 'sampler.channel',
       'pcf', 'delay', 'reverb', 'dist', 'comp', 'duck',
     ]);
     expect(isSettingsGroup('delay')).toBe(true);
     expect(isSettingsGroup('master')).toBe(false);
     expect(isSettingsGroup(null)).toBe(false);
     expect(SETTINGS_GROUPS.map(settingsKind)).toEqual([
-      'bass', 'bass', 'drumA', 'drumB', 'chord',
-      'channel', 'channel', 'channel', 'channel', 'channel',
+      'bass', 'bass', 'drumA', 'drumB', 'chord', 'sampler',
+      'channel', 'channel', 'channel', 'channel', 'channel', 'channel',
       'pcf', 'delay', 'reverb', 'dist', 'comp', 'duck',
     ]);
   });
@@ -33,7 +33,7 @@ describe('settings that are copied and pasted as one', () => {
     const left = PARAM_IDS.filter((id) => !seen.includes(id));
     expect(left).toEqual([
       'bass1.tune', 'bass2.tune', 'chord.arp', 'chord.arpRate',
-      'bass1.mute', 'bass1.solo', 'bass2.mute', 'bass2.solo', 'drumA.mute', 'drumA.solo', 'drumB.mute', 'drumB.solo', 'chord.mute', 'chord.solo',
+      'bass1.mute', 'bass1.solo', 'bass2.mute', 'bass2.solo', 'drumA.mute', 'drumA.solo', 'drumB.mute', 'drumB.solo', 'chord.mute', 'chord.solo', 'sampler.mute', 'sampler.solo',
       'master.level',
     ]);
   });

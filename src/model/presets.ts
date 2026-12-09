@@ -234,6 +234,8 @@ export const PRESETS: Readonly<Record<DeviceId, readonly Preset[]>> = {
   drumA: KIT_A_PRESETS,
   drumB: KIT_B_PRESETS,
   chord: CHORD_PRESETS,
+  // The sound of the sampler is its recordings: there is nothing for a preset to set.
+  sampler: [],
 };
 
 /** The values a preset gives the controls of `device`. */

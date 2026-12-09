@@ -12,6 +12,8 @@ import { closeEditorsFull, editorsFull } from './editorFull';
 import { phoneLayout, watchPhoneLayout } from './phoneLayout';
 import { showPage } from './page';
 import { forgetSongFiles, type SongFileHandle } from './songFile';
+import { songFromFile, songToFile } from '../model/file';
+import { sampleBank, sampleFromAudio } from '../model/samples';
 
 let store: FakeStore;
 let root: HTMLDivElement;
@@ -79,7 +81,7 @@ describe('help', () => {
 
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params, beside the mixer page', () => {
-    expect(PARAMS.length).toBe(160);
+    expect(PARAMS.length).toBe(202);
     const counts = new Map<string, number>();
     for (const el of $$('[data-param]')) {
       if (el.closest('.mixer')) continue;
@@ -93,14 +95,14 @@ describe('param coverage', () => {
   it('the mixer has each channel\'s mixer controls and the master level a second time; the level as a fader and as a knob', () => {
     const ids = $$('.mixer [data-param]').map((el) => el.dataset.param!);
     // The board shows the fader and a phone's page the knob: each layout its one.
-    const want = ['bass1', 'bass2', 'drumA', 'drumB', 'chord'].flatMap((d) =>
+    const want = ['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler'].flatMap((d) =>
       ['level', 'level', 'pan', 'filter', 'delaySend', 'reverbSend', 'duck', 'dist', 'mute', 'solo'].map((k) => `${d}.${k}`),
     );
     expect(ids).toEqual([...want, 'master.level', 'master.level']);
-    for (const id of ['bass1.level', 'bass2.level', 'drumA.level', 'drumB.level', 'chord.level', 'master.level']) {
+    for (const id of ['bass1.level', 'bass2.level', 'drumA.level', 'drumB.level', 'chord.level', 'sampler.level', 'master.level']) {
       expect($$(`.mixer [data-param="${id}"]`).map((el) => el.className.split(' ')[0]), id).toEqual(['fader', 'knob']);
     }
-    expect($$('.mixer .fader')).toHaveLength(6);
+    expect($$('.mixer .fader')).toHaveLength(7);
     expect($$('.module .fader')).toHaveLength(0);
   });
 });
@@ -254,7 +256,7 @@ describe('the song as a file', () => {
   class DiskFile implements SongFileHandle {
     /** Counts every write and every refusal, of any file. */
     static touched = 0;
-    text: string;
+    bytes: Uint8Array;
     writes = 0;
     /** Set to make the next write fail the way a browser would. */
     fails: string | null = null;
@@ -262,23 +264,28 @@ describe('the song as a file', () => {
       readonly name: string,
       text = '',
     ) {
-      this.text = text;
+      this.bytes = new TextEncoder().encode(text);
+    }
+    /** The song the file holds, as JSON text. */
+    get text(): string {
+      return JSON.stringify(songFromFile(this.bytes).song);
     }
     async getFile() {
-      return new File([this.text], this.name);
+      return new File([this.bytes as Uint8Array<ArrayBuffer>], this.name);
     }
     async createWritable() {
       if (this.fails) {
         DiskFile.touched++;
         throw new DOMException('no', this.fails);
       }
-      let pending = '';
+      let pending = new Uint8Array(0);
       return {
-        write: async (data: string) => {
-          pending += data;
+        write: async (data: Uint8Array | string) => {
+          const more = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+          pending = Uint8Array.from([...pending, ...more]);
         },
         close: async () => {
-          this.text = pending;
+          this.bytes = pending;
           this.writes++;
           DiskFile.touched++;
         },
@@ -348,7 +355,7 @@ describe('the song as a file', () => {
     store.actions.setSongName('My Song!');
     await click('save');
     await click('save');
-    expect(downloads).toEqual(['My-Song.syra.json', 'My-Song.syra.json']);
+    expect(downloads).toEqual(['My-Song.syra', 'My-Song.syra']);
     // Ctrl or Cmd + S is Save there too, and the browser does not get to save the page.
     const e = new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true });
     document.body.dispatchEvent(e);
@@ -360,15 +367,15 @@ describe('the song as a file', () => {
     withPickers();
     expect(labels()).toEqual(['Save choose a file', 'Save as…', 'Open file…']);
     store.actions.setSongName('Night Drive');
-    const file = new DiskFile('night-drive.syra.json');
+    const file = new DiskFile('night-drive.syra');
     toSave = [file];
     await click('save');
     expect(saveAsked).toHaveLength(1);
-    expect(saveAsked[0].suggestedName).toBe('Night-Drive.syra.json');
+    expect(saveAsked[0].suggestedName).toBe('Night-Drive.syra');
     expect(file.writes).toBe(1);
     expect(savedSong(file).name).toBe('Night Drive');
-    expect(store.state.notice).toEqual({ kind: 'info', text: 'Saved night-drive.syra.json.' });
-    expect(labels()[0]).toBe('Save to night-drive.syra.json');
+    expect(store.state.notice).toEqual({ kind: 'info', text: 'Saved night-drive.syra.' });
+    expect(labels()[0]).toBe('Save to night-drive.syra');
 
     // From now on Save does not ask, and nothing is downloaded.
     store.actions.setTempo(141);
@@ -396,14 +403,14 @@ describe('the song as a file', () => {
 
   it('Save as picks another file and goes on with that one', async () => {
     withPickers();
-    const first = new DiskFile('one.syra.json');
-    const second = new DiskFile('two.syra.json');
+    const first = new DiskFile('one.syra');
+    const second = new DiskFile('two.syra');
     toSave = [first, second];
     await click('save');
     await click('save-as');
     expect(saveAsked).toHaveLength(2);
     expect([first.writes, second.writes]).toEqual([1, 1]);
-    expect(labels()[0]).toBe('Save to two.syra.json');
+    expect(labels()[0]).toBe('Save to two.syra');
     await click('save');
     expect([first.writes, second.writes]).toEqual([1, 2]);
     // Shift with the key is Save as. Closing the dialog saves nothing and keeps the file.
@@ -412,19 +419,19 @@ describe('the song as a file', () => {
     await vi.waitFor(() => expect(saveAsked).toHaveLength(3));
     await settle();
     expect([first.writes, second.writes]).toEqual([1, 2]);
-    expect(labels()[0]).toBe('Save to two.syra.json');
+    expect(labels()[0]).toBe('Save to two.syra');
     expect(store.state.notice?.kind).not.toBe('error');
   });
 
   it('an opened file is the file Save writes to', async () => {
     withPickers();
     const song = { ...unwrap(store.state.song), name: 'From Disk', tempo: 99 };
-    const file = new DiskFile('from-disk.syra.json', JSON.stringify(song));
+    const file = new DiskFile('from-disk.syra', JSON.stringify(song));
     toOpen = [file];
     await click('load');
     expect(store.state.song.name).toBe('From Disk');
-    expect(store.state.notice).toEqual({ kind: 'info', text: 'Loaded from-disk.syra.json.' });
-    expect(labels()[0]).toBe('Save to from-disk.syra.json');
+    expect(store.state.notice).toEqual({ kind: 'info', text: 'Loaded from-disk.syra.' });
+    expect(labels()[0]).toBe('Save to from-disk.syra');
     store.actions.setTempo(100);
     await click('save');
     expect(saveAsked).toHaveLength(0);
@@ -437,12 +444,12 @@ describe('the song as a file', () => {
     expect(store.state.notice?.kind).toBe('error');
     await click('load');
     expect(store.state.song.name).toBe('From Disk');
-    expect(labels()[0]).toBe('Save to from-disk.syra.json');
+    expect(labels()[0]).toBe('Save to from-disk.syra');
   });
 
   it('never writes one song over the file of another', async () => {
     withPickers();
-    const mine = new DiskFile('mine.syra.json');
+    const mine = new DiskFile('mine.syra');
     toSave = [mine];
     store.actions.setSongName('Mine');
     await click('save');
@@ -455,7 +462,7 @@ describe('the song as a file', () => {
     await click('save');
     expect(saveAsked).toHaveLength(2);
     expect(mine.writes).toBe(1);
-    const other = new DiskFile('other.syra.json');
+    const other = new DiskFile('other.syra');
     toSave = [other];
     store.actions.setSongName('Other');
     await click('save');
@@ -466,11 +473,11 @@ describe('the song as a file', () => {
     // Undo brings a song back with its file.
     store.actions.undo();
     expect(store.state.song.name).toBe('Other');
-    expect(labels()[0]).toBe('Save to other.syra.json');
+    expect(labels()[0]).toBe('Save to other.syra');
     store.actions.undo(); // the name
     store.actions.undo(); // New
     expect(store.state.song.name).toBe('Mine');
-    expect(labels()[0]).toBe('Save to mine.syra.json');
+    expect(labels()[0]).toBe('Save to mine.syra');
     await click('save');
     expect([mine.writes, other.writes]).toEqual([2, 1]);
     expect(savedSong(mine).name).toBe('Mine');
@@ -479,20 +486,20 @@ describe('the song as a file', () => {
 
   it('says so when a file cannot be written, and asks again when it is gone', async () => {
     withPickers();
-    const file = new DiskFile('song.syra.json');
+    const file = new DiskFile('song.syra');
     toSave = [file];
     await click('save');
     store.actions.setTempo(150);
     file.fails = 'NotAllowedError';
     await click('save');
-    expect(store.state.notice).toEqual({ kind: 'error', text: 'Not saved: the browser was not allowed to change song.syra.json.' });
+    expect(store.state.notice).toEqual({ kind: 'error', text: 'Not saved: the browser was not allowed to change song.syra.' });
     expect(file.writes).toBe(1);
-    expect(labels()[0]).toBe('Save to song.syra.json');
+    expect(labels()[0]).toBe('Save to song.syra');
     file.fails = 'NotFoundError';
     await click('save');
-    expect(store.state.notice).toEqual({ kind: 'error', text: 'Not saved: song.syra.json is no longer there. Save again to choose a file.' });
+    expect(store.state.notice).toEqual({ kind: 'error', text: 'Not saved: song.syra is no longer there. Save again to choose a file.' });
     expect(labels()[0]).toBe('Save choose a file');
-    const again = new DiskFile('again.syra.json');
+    const again = new DiskFile('again.syra');
     toSave = [again];
     await click('save');
     expect(savedSong(again).tempo).toBe(150);
@@ -631,8 +638,8 @@ describe('presets', () => {
     // Every part of the page that has settings says which.
     expect([...new Set($$('[data-settings]').map((el) => el.dataset.settings))].sort()).toEqual(
       [
-        'bass1', 'bass2', 'drumA', 'drumB', 'chord', 'pcf',
-        'bass1.channel', 'bass2.channel', 'drumA.channel', 'drumB.channel', 'chord.channel',
+        'bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler', 'pcf',
+        'bass1.channel', 'bass2.channel', 'drumA.channel', 'drumB.channel', 'chord.channel', 'sampler.channel',
         'delay', 'reverb', 'dist', 'comp', 'duck',
       ].sort(),
     );
@@ -825,13 +832,16 @@ describe('integration hooks', () => {
     }
     expect($$('[data-track^="drum"][data-voice][data-step]')).toHaveLength(2 * 11 * 16);
     expect($$('[data-track^="drum"][data-audition]')).toHaveLength(22);
+    // The sampler is played from a grid like theirs: a row for each of its eight pads.
+    expect($$('[data-track="sampler"][data-voice][data-step]')).toHaveLength(8 * 16);
+    expect($$('[data-track="sampler"][data-audition]')).toHaveLength(8);
     expect($$('[data-track="pcf"][data-step]')).toHaveLength(16);
     expect($$('[data-track="chord"][data-step][data-note]')).toHaveLength(16 * 13);
     expect($$('select[data-track="chord"][data-step][data-chord]')).toHaveLength(16);
     for (const flag of ['down', 'up', 'accent', 'tie']) {
       expect($$(`[data-track="chord"][data-step][data-flag="${flag}"]`)).toHaveLength(16);
     }
-    for (const t of ['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord']) {
+    for (const t of ['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord', 'sampler']) {
       expect($$(`[data-track="${t}"][data-pattern]`), t).toHaveLength(8);
       expect($$(`[data-track="${t}"][data-bank]`), t).toHaveLength(4);
       expect($$(`[data-track="${t}"][data-length]`), t).toHaveLength(1);
@@ -850,25 +860,25 @@ describe('integration hooks', () => {
     store.actions.setMode('pattern');
     // One menu item per demo song.
     expect($$('[data-action="demo"]').map((e) => e.dataset.demo)).toEqual(DEMO_SONGS.map((d) => d.id));
-    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(6 * store.state.song.arrangement.length);
+    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(7 * store.state.song.arrangement.length);
   });
 
   it('arrangement cells follow the song length', () => {
     store.actions.setSongLength(21);
-    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(6 * 21);
+    expect($$('[data-arr-track][data-arr-bar]')).toHaveLength(7 * 21);
     expect($$('[data-arr-track="pcf"][data-arr-bar="20"]')).toHaveLength(1);
     expect($$('[data-arr-track="chord"][data-arr-bar="20"]')).toHaveLength(1);
   });
 
   it('arrangement rows: the instruments in their order, then the filter, last', () => {
     const rows = $$('.arr-row').map((r) => r.querySelector<HTMLElement>('[data-arr-track]')?.dataset.arrTrack);
-    expect(rows.filter(Boolean)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'pcf']);
+    expect(rows.filter(Boolean)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler', 'pcf']);
     // A drag down over the last two rows takes those two, as they lie.
     const cell = (t: string, b: number) => $(`[data-arr-track="${t}"][data-arr-bar="${b}"]`);
-    pointer('pointerdown', cell('chord', 1));
+    pointer('pointerdown', cell('sampler', 1));
     pointer('pointerover', cell('pcf', 2));
     window.dispatchEvent(new Event('pointerup'));
-    expect($$('.arr-cell.sel').map((c) => `${c.dataset.arrTrack}:${c.dataset.arrBar}`)).toEqual(['chord:1', 'chord:2', 'pcf:1', 'pcf:2']);
+    expect($$('.arr-cell.sel').map((c) => `${c.dataset.arrTrack}:${c.dataset.arrBar}`)).toEqual(['sampler:1', 'sampler:2', 'pcf:1', 'pcf:2']);
   });
 
   it('pattern buttons switch with the bank', () => {
@@ -884,7 +894,7 @@ describe('phone tabs', () => {
 
   it('has a tab for every page, each with its page in the rack; the first shows', () => {
     const tabs = $$('.mob-tab');
-    expect(tabs.map((t) => t.dataset.tab)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'pcf', 'fx', 'mix', 'song']);
+    expect(tabs.map((t) => t.dataset.tab)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler', 'pcf', 'fx', 'mix', 'song']);
     for (const t of tabs) expect(root.querySelector(`.rack [data-page="${t.dataset.tab}"]`), t.dataset.tab).not.toBeNull();
     expect($$('.rack [data-page]')).toHaveLength(tabs.length);
     expect($('.mob-tab.on').dataset.tab).toBe('bass1');
@@ -1968,7 +1978,7 @@ describe('knob', () => {
 
   it('every channel strip has a Duck knob that shows how far it dips', () => {
     const knobs = $$('.module [data-param$=".duck"]');
-    expect(knobs.map((k) => k.dataset.param)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord'].map((d) => `${d}.duck`));
+    expect(knobs.map((k) => k.dataset.param)).toEqual(['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler'].map((d) => `${d}.duck`));
     for (const k of knobs) {
       expect(k.closest('.ctl-group.mix'), k.dataset.param).not.toBeNull();
       expect(k.getAttribute('aria-valuetext')).toBe('Off');
@@ -2221,6 +2231,7 @@ describe('knob', () => {
       'Drum A mixer channel',
       'Drum B mixer channel',
       'Chords mixer channel',
+      'Sampler mixer channel',
       'Master output',
     ]);
     for (const r of $$('.mixer .mixer-row:not(.mixer-master)')) expect(r.querySelectorAll('.meter'), r.getAttribute('aria-label')!).toHaveLength(1);
@@ -2424,10 +2435,11 @@ describe('playhead and rendering granularity', () => {
     play(4);
     await Promise.resolve();
     mo.disconnect();
-    // 2 bass columns x 2 + 2 chord columns + (11 drum cells + 1 header) x 2 columns x 2 kits + 2 pcf cells
-    // + 2 header strip pads + 1 step readout text node = 59, out of 1500+ elements.
+    // 2 bass columns x 2 + 2 chord columns + (11 drum cells + 1 header) x 2 columns x 2 kits + (8 pads
+    // + 1 header) x 2 columns of the sampler + 2 pcf cells + 2 header strip pads + 1 step readout text
+    // node = 77, out of 1500+ elements.
     const kinds = [...mutated].map((n) => (n instanceof HTMLElement ? n.className.split(" ")[0] : n.nodeName));
-    expect(mutated.size, JSON.stringify(kinds)).toBeLessThanOrEqual(59);
+    expect(mutated.size, JSON.stringify(kinds)).toBeLessThanOrEqual(77);
     const total = root.querySelectorAll('*').length;
     expect(total).toBeGreaterThan(1500);
   });
@@ -2603,7 +2615,7 @@ describe('the pattern editors over the whole width', () => {
     expect($$('[data-action="toggle-play"]')).toHaveLength(1);
     expect($('.topbar [data-action="toggle-play"]')).toBeTruthy();
     expect($$('.pattern-tools [data-op="play"]')).toHaveLength(0);
-    expect($$('.mob-tab')).toHaveLength(9);
+    expect($$('.mob-tab')).toHaveLength(10);
 
     tab('drumA').click();
     expect(tab('drumA').getAttribute('aria-current')).toBe('page');
@@ -2624,5 +2636,194 @@ describe('the pattern editors over the whole width', () => {
     expect(editorsFull()).toBe(true);
     key(window as unknown as Element, 'Escape');
     expect(editorsFull()).toBe(false);
+  });
+});
+
+describe('the sampler', () => {
+  /** A WAV file with a tone in it (16 bits, mono), or with silence. */
+  function wavFile(name: string, hz: number, seconds = 0.1, rate = 22050): File {
+    const frames = Math.round(seconds * rate);
+    const view = new DataView(new ArrayBuffer(44 + 2 * frames));
+    const put = (at: number, text: string) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    put(0, 'RIFF');
+    view.setUint32(4, 36 + 2 * frames, true);
+    put(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, 2 * rate, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    put(36, 'data');
+    view.setUint32(40, 2 * frames, true);
+    for (let i = 0; i < frames; i++) view.setInt16(44 + 2 * i, hz ? Math.round(20000 * Math.cos((2 * Math.PI * hz * i) / rate)) : 0, true);
+    return new File([view.buffer], name, { type: 'audio/wav' });
+  }
+  const sampler = () => $('[data-page="sampler"]');
+  const slot = () => sampler().querySelector<HTMLElement>('.sample-slot')!;
+  const rowNames = () => Array.from(sampler().querySelectorAll('[data-audition]'), (b) => b.textContent);
+  /** Hand a file to the pad's file field, as picking one does. */
+  function choose(file: File) {
+    const input = slot().querySelector<HTMLInputElement>('[data-sample-input]')!;
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function drop(on: Element, file: File) {
+    const e = new Event('drop', { bubbles: true, cancelable: true }) as Event & { dataTransfer?: unknown };
+    e.dataTransfer = { files: [file] };
+    on.dispatchEvent(e);
+    return e;
+  }
+
+  it('is a module of its own: eight pads in a grid, four knobs a pad, and its channel', () => {
+    expect($$('.rack [data-page]').map((p) => p.dataset.page)).toContain('sampler');
+    expect(sampler().querySelector('.mod-title, h2')!.textContent).toContain('Sampler');
+    expect(rowNames()).toEqual(['Pad 1', 'Pad 2', 'Pad 3', 'Pad 4', 'Pad 5', 'Pad 6', 'Pad 7', 'Pad 8']);
+    const knobs = Array.from(sampler().querySelectorAll<HTMLElement>('[data-voice-knobs="p1"] [data-param]'), (k) => k.dataset.param);
+    expect(knobs).toEqual(['sampler.p1.level', 'sampler.p1.tune', 'sampler.p1.start', 'sampler.p1.decay']);
+    expect(sampler().querySelector('[data-param="sampler.accent"]')).not.toBeNull();
+    expect(sampler().querySelector('[data-param="sampler.level"]')).not.toBeNull();
+    // It has no presets: its sound is what is on its pads.
+    expect(sampler().querySelector('.preset-select, [data-preset]')).toBeNull();
+    expect($('[data-page="drumA"]').querySelector('.sample-slot')).toBeNull();
+    // What its knobs read.
+    const text = (id: string) => $(`[data-param="${id}"]`).getAttribute('aria-valuetext');
+    expect(text('sampler.p1.tune')).toBe('0 st');
+    expect(text('sampler.p1.decay')).toBe('Full');
+    expect(text('sampler.p1.start')).toBe('0%');
+    store.actions.setParam('sampler.p1.tune', 1);
+    store.actions.setParam('sampler.p1.decay', 0);
+    expect(text('sampler.p1.tune')).toBe('+12 st');
+    expect(text('sampler.p1.decay')).toBe('10 ms');
+  });
+
+  it('an audio file picked for a pad becomes its sample, is heard once, and names the pad', async () => {
+    expect(slot().classList.contains('empty')).toBe(true);
+    expect(slot().querySelector('[data-sample-name]')!.textContent).toBe('Load sample…');
+    expect(slot().querySelector('[data-action="clear-sample"]')).toBeNull();
+    // The button opens the file dialog.
+    const input = slot().querySelector<HTMLInputElement>('[data-sample-input]')!;
+    const opened = vi.spyOn(input, 'click').mockImplementation(() => {});
+    slot().querySelector<HTMLElement>('[data-action="load-sample"]')!.click();
+    expect(opened).toHaveBeenCalledTimes(1);
+
+    choose(wavFile('Kick 01.wav', 100));
+    await vi.waitFor(() => expect(spies.setSample).toHaveBeenCalledTimes(1));
+    const [pad, sample] = spies.setSample.mock.calls[0] as [number, { name: string; data: { rate: number; pcm: Int16Array } }];
+    expect(pad).toBe(0);
+    expect(sample.name).toBe('Kick 01');
+    expect(sample.data.rate).toBe(26040);
+    expect(sample.data.pcm.length).toBe(2604);
+    expect(spies.auditionDrum).toHaveBeenLastCalledWith('sampler', 0);
+    expect(slot().querySelector('[data-sample-name]')!.textContent).toBe('Kick 01');
+    expect(slot().classList.contains('empty')).toBe(false);
+    expect(slot().querySelector('.sample-shape path')!.getAttribute('d')).toMatch(/^M/);
+    expect(slot().title).toContain('0.10 s');
+    expect(rowNames()[0]).toBe('1 Kick 01');
+    // The line in the shape follows the Start knob.
+    const line = () => Number(slot().querySelector('.sample-start')!.getAttribute('x1'));
+    expect(line()).toBe(0);
+    store.actions.setParam('sampler.p1.start', 0.5);
+    expect(line()).toBeCloseTo(0.5 * 0.95 * 144, 5);
+
+    // The cross takes it off again.
+    slot().querySelector<HTMLElement>('[data-action="clear-sample"]')!.click();
+    expect(spies.setSample).toHaveBeenLastCalledWith(0, null);
+    expect(slot().querySelector('[data-sample-name]')!.textContent).toBe('Load sample…');
+    expect(rowNames()[0]).toBe('Pad 1');
+  });
+
+  it('the slot is the picked pad\'s; a file dropped on a pad\'s row lands on that pad and picks it', async () => {
+    sampler().querySelector<HTMLElement>('[data-audition="4"]')!.click();
+    expect(slot().dataset.samplePad).toBe('4');
+    expect(sampler().querySelector<HTMLElement>('[data-voice-knobs="p5"]')!.hidden).toBe(false);
+    choose(wavFile('stab.wav', 440));
+    await vi.waitFor(() => expect(spies.setSample).toHaveBeenCalledTimes(1));
+    expect(spies.setSample.mock.calls[0][0]).toBe(4);
+
+    const row = sampler().querySelector<HTMLElement>('[data-audition="6"]')!.closest('.drum-row')!;
+    const over = new Event('dragover', { bubbles: true, cancelable: true });
+    row.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    expect(drop(row, wavFile('hat.wav', 5000)).defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(spies.setSample).toHaveBeenCalledTimes(2));
+    expect(spies.setSample.mock.calls[1][0]).toBe(6);
+    expect(slot().dataset.samplePad).toBe('6');
+    expect(rowNames()).toEqual(['Pad 1', 'Pad 2', 'Pad 3', 'Pad 4', '5 stab', 'Pad 6', '7 hat', 'Pad 8']);
+    // On the slot itself too.
+    drop(slot(), wavFile('clap.wav', 900));
+    await vi.waitFor(() => expect(spies.setSample).toHaveBeenCalledTimes(3));
+    expect(rowNames()[6]).toBe('7 clap');
+    // A drum machine's rows take no files.
+    const drumRow = $('[data-page="drumA"] .drum-row');
+    drop(drumRow, wavFile('x.wav', 100));
+    expect(spies.setSample).toHaveBeenCalledTimes(3);
+  });
+
+  it('says so when a file is silent, is no audio, or cannot be read; the pad keeps what it had', async () => {
+    choose(wavFile('quiet.wav', 0));
+    await vi.waitFor(() => expect(store.state.notice).toEqual({ kind: 'error', text: 'quiet.wav is silent: there is nothing in it to sample.' }));
+    choose(new File(['hello'], 'notes.txt', { type: 'text/plain' }));
+    await vi.waitFor(() => expect(store.state.notice).toEqual({ kind: 'error', text: 'That is not an audio file.' }));
+    // Named as audio, and not audio: this browser of the tests has no decoder at all.
+    choose(new File(['hello'], 'broken.mp3', { type: 'audio/mpeg' }));
+    await vi.waitFor(() => expect(store.state.notice).toEqual({ kind: 'error', text: 'Could not read broken.mp3 as audio.' }));
+    expect(spies.setSample).not.toHaveBeenCalled();
+    expect(spies.auditionDrum).not.toHaveBeenCalled();
+  });
+
+  it('other formats go through the browser\'s decoder', async () => {
+    const decode = vi.fn(async () => ({
+      numberOfChannels: 2,
+      sampleRate: 48000,
+      getChannelData: () => Float32Array.from({ length: 4800 }, (_, i) => 0.5 * Math.cos((2 * Math.PI * 300 * i) / 48000)),
+    }));
+    vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = decode; });
+    try {
+      choose(new File([new Uint8Array(100)], 'loop.mp3', { type: 'audio/mpeg' }));
+      await vi.waitFor(() => expect(spies.setSample).toHaveBeenCalledTimes(1));
+      expect(decode).toHaveBeenCalledTimes(1);
+      const sample = spies.setSample.mock.calls[0][1] as { name: string; data: { pcm: Int16Array } };
+      expect(sample.name).toBe('loop');
+      expect(sample.data.pcm.length).toBe(2604);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a pad whose audio is not here says so, and its row is dimmed', () => {
+    const ref = { id: 'ffffffffffffffff', name: 'lost', rate: 26040, frames: 1000 };
+    store.actions.importSongText(JSON.stringify({ ...unwrap(store.state.song), samples: [ref, null, null, null, null, null, null, null] }));
+    expect(slot().classList.contains('silent')).toBe(true);
+    expect(slot().querySelector('.sample-note')!.textContent).toBe('no audio');
+    expect(slot().title).toContain('is not here');
+    expect(slot().querySelector('.sample-start')).toBeNull();
+    // A row is dimmed while its pad makes no sound: with nothing on it, or with a sample whose audio is missing.
+    const dimmed = () => Array.from(sampler().querySelectorAll('.drum-row')).filter((r) => r.querySelector('[data-audition]')).map((r) => r.classList.contains('silent'));
+    expect(dimmed()).toEqual([true, true, true, true, true, true, true, true]);
+    expect(rowNames()[0]).toBe('1 lost');
+    // Its audio arrives (the page read it from what it kept): the same pad, now with its shape.
+    const data = sampleFromAudio([Float32Array.from({ length: 1000 }, (_, i) => Math.sin(i / 3))], 26040)!;
+    const id = sampleBank.add(data);
+    store.actions.importSongText(JSON.stringify({ ...unwrap(store.state.song), samples: [{ ...ref, id }, null, null, null, null, null, null, null] }));
+    expect(slot().classList.contains('silent')).toBe(false);
+    expect(slot().querySelector('.sample-note')).toBeNull();
+    expect(dimmed()).toEqual([false, true, true, true, true, true, true, true]);
+  });
+
+  it('a saved file holds the samples, and opening it puts them back', async () => {
+    choose(wavFile('kick.wav', 100));
+    await vi.waitFor(() => expect(spies.setSample).toHaveBeenCalledTimes(1));
+    const bytes = store.actions.exportSongFile();
+    const opened = songFromFile(bytes);
+    expect(opened.audio.size).toBe(1);
+    expect(opened.song.samples![0]!.name).toBe('kick');
+    expect(bytes.length).toBeGreaterThan(songToFile(opened.song, () => undefined).length + 3900);
+    store.actions.newSong();
+    expect(rowNames()[0]).toBe('Pad 1');
+    expect(store.actions.importSongFile(bytes)).toBe(true);
+    expect(rowNames()[0]).toBe('1 kick');
+    expect(slot().classList.contains('silent')).toBe(false);
   });
 });

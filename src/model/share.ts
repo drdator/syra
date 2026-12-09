@@ -21,8 +21,12 @@
  * such links still open, and normalizeSong brings them up to date (their automation held its
  * values; it now glides, so it is converted).
  *
- * Links made before the chord track existed list five tracks where there are now six: a track a
- * link does not mention gets what an empty song has.
+ * Links made before the chord track existed list five tracks, and those from before the sampler
+ * six, where there are now seven: a track a link does not mention gets what an empty song has.
+ *
+ * A link names the samples of the song (`sa`) and does not hold their audio: a recording is far
+ * too much for a URL. The pads of a song opened from a link sound where the browser has met the
+ * recordings before (see samples.ts), and are silent otherwise.
  */
 import { KIT_VOICES, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS, type DrumId, type TrackId } from './ids';
 import { PARAMS, isParamId } from './params';
@@ -60,13 +64,16 @@ interface Compact {
   s?: number;
   /** non-default params */
   p?: Record<string, number>;
-  /** patterns per track key: b1 b2 da db pf ch */
+  /** patterns per track key: b1 b2 da db pf ch sp */
   b1?: PatternEntry[];
   b2?: PatternEntry[];
   da?: PatternEntry[];
   db?: PatternEntry[];
   pf?: PatternEntry[];
   ch?: PatternEntry[];
+  sp?: PatternEntry[];
+  /** the recording of each pad: [id, name, rate, frames] or null (omitted when no pad has one) */
+  sa?: unknown[];
   /** selected, TRACK_IDS order (omitted when all 0) */
   sel?: number[];
   /** arrangement length (omitted when default) */
@@ -83,8 +90,8 @@ interface Compact {
   tm?: number[];
 }
 
-const TRACK_KEYS: Record<TrackId, 'b1' | 'b2' | 'da' | 'db' | 'pf' | 'ch'> = {
-  bass1: 'b1', bass2: 'b2', drumA: 'da', drumB: 'db', pcf: 'pf', chord: 'ch',
+const TRACK_KEYS: Record<TrackId, 'b1' | 'b2' | 'da' | 'db' | 'pf' | 'ch' | 'sp'> = {
+  bass1: 'b1', bass2: 'b2', drumA: 'da', drumB: 'db', pcf: 'pf', chord: 'ch', sampler: 'sp',
 };
 
 // --- packing ---------------------------------------------------------------------------------
@@ -145,7 +152,7 @@ function compactPatterns(song: Song, track: TrackId): PatternEntry[] | undefined
       return;
     }
     if (len === null && isPatternEmpty(p)) return;
-    if (track === 'drumA' || track === 'drumB') {
+    if (track === 'drumA' || track === 'drumB' || track === 'sampler') {
       const d = p as DrumPattern;
       const extras: number[] = [];
       d.rows.forEach((row, v) =>
@@ -203,6 +210,7 @@ function toCompact(song: Song): Compact {
   }
   if (Object.keys(au).length) c.au = au;
   if (song.tempoMap.length) c.tm = song.tempoMap.slice(1).flatMap((p) => [p.t, p.bpm]);
+  if (song.samples) c.sa = song.samples.map((s) => (s ? [s.id, s.name, s.rate, s.frames] : null));
   return c;
 }
 
@@ -231,7 +239,7 @@ function fromCompact(c: unknown, version: number): unknown {
         list[i] = { length, steps: data.slice(0, MAX_STEPS).map(unpackStep) };
       } else if (t === 'chord') {
         list[i] = { length, steps: data.slice(0, MAX_STEPS).map(unpackChordStep) };
-      } else if (t === 'drumA' || t === 'drumB') {
+      } else if (t === 'drumA' || t === 'drumB' || t === 'sampler') {
         const voices = KIT_VOICES[t as DrumId].length;
         const pattern: Record<string, unknown> = {
           length,
@@ -306,6 +314,9 @@ function fromCompact(c: unknown, version: number): unknown {
   const tempoMap: unknown[] = [];
   for (let k = 0; k + 1 < tm.length; k += 2) tempoMap.push({ t: tm[k], bpm: tm[k + 1] });
   song.tempoMap = tempoMap;
+  if (Array.isArray(c.sa)) {
+    song.samples = c.sa.map((s: unknown) => (Array.isArray(s) ? { id: s[0], name: s[1], rate: s[2], frames: s[3] } : null));
+  }
   return song;
 }
 

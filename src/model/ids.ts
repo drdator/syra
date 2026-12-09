@@ -23,23 +23,30 @@ export const MAX_SECTION_NAME = 40;
 export const MAX_TEMPO_POINTS = 4096;
 
 export const BASS_IDS = ['bass1', 'bass2'] as const;
-export const DRUM_IDS = ['drumA', 'drumB'] as const;
+/** The sampler: eight pads, each with one short recording. It is played like a drum machine. */
+export const SAMPLER_ID = 'sampler';
+/**
+ * What is played from a grid of hits: the two drum machines, then the sampler, whose voices are
+ * its pads.
+ */
+export const DRUM_IDS = ['drumA', 'drumB', SAMPLER_ID] as const;
 /** The chord synth: one polyphonic instrument whose steps are chords. */
 export const CHORD_ID = 'chord';
 /**
  * Sound-producing devices. Each has a mixer channel. Order is canonical everywhere, and saved:
  * comp.target / pcf.target values count along it. Only ever add at the end.
  */
-export const DEVICE_IDS = ['bass1', 'bass2', 'drumA', 'drumB', 'chord'] as const;
+export const DEVICE_IDS = ['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'sampler'] as const;
 /**
  * Everything that owns patterns: the devices plus the pattern-controlled filter. Share links
  * list their tracks in this order. Only ever add at the end.
  */
-export const TRACK_IDS = ['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord'] as const;
+export const TRACK_IDS = ['bass1', 'bass2', 'drumA', 'drumB', 'pcf', 'chord', 'sampler'] as const;
 
 export type BassId = (typeof BASS_IDS)[number];
 export type DrumId = (typeof DRUM_IDS)[number];
 export type ChordId = typeof CHORD_ID;
+export type SamplerId = typeof SAMPLER_ID;
 export type DeviceId = (typeof DEVICE_IDS)[number];
 export type TrackId = (typeof TRACK_IDS)[number];
 
@@ -51,17 +58,30 @@ export type TrackId = (typeof TRACK_IDS)[number];
  */
 export const KIT_A_VOICES = ['bd', 'sd', 'lt', 'mt', 'ht', 'rs', 'cp', 'cb', 'cy', 'oh', 'ch'] as const;
 export const KIT_B_VOICES = ['bd', 'sd', 'lt', 'mt', 'ht', 'rs', 'cp', 'cr', 'rd', 'oh', 'ch'] as const;
+/** The pads of the sampler: its voices. `song.samples[i]` is the recording of pad i. */
+export const PAD_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'] as const;
+export const PAD_COUNT = PAD_IDS.length;
 
 export type KitAVoice = (typeof KIT_A_VOICES)[number];
 export type KitBVoice = (typeof KIT_B_VOICES)[number];
+export type PadId = (typeof PAD_IDS)[number];
 
 export const KIT_VOICES = {
   drumA: KIT_A_VOICES,
   drumB: KIT_B_VOICES,
+  sampler: PAD_IDS,
 } as const satisfies Record<DrumId, readonly string[]>;
 
 /** Human-readable voice names for the UI. */
-export const VOICE_LABELS: Record<KitAVoice | KitBVoice, string> = {
+export const VOICE_LABELS: Record<KitAVoice | KitBVoice | PadId, string> = {
+  p1: 'Pad 1',
+  p2: 'Pad 2',
+  p3: 'Pad 3',
+  p4: 'Pad 4',
+  p5: 'Pad 5',
+  p6: 'Pad 6',
+  p7: 'Pad 7',
+  p8: 'Pad 8',
   bd: 'Bass Drum',
   sd: 'Snare',
   lt: 'Low Tom',
@@ -106,9 +126,27 @@ export const KIT_B_VOICE_PARAMS = {
   ch: ['level', 'decay'],
 } as const satisfies Record<KitBVoice, readonly string[]>;
 
+/**
+ * The knobs of a pad. `tune`: an octave down to an octave up, the recording's own pitch in the
+ * middle. `start`: where in the recording a hit starts. `decay`: how fast it fades out; all the
+ * way up it plays to its end as it is.
+ */
+const PAD_KNOBS = ['level', 'tune', 'start', 'decay'] as const;
+export const PAD_VOICE_PARAMS = {
+  p1: PAD_KNOBS,
+  p2: PAD_KNOBS,
+  p3: PAD_KNOBS,
+  p4: PAD_KNOBS,
+  p5: PAD_KNOBS,
+  p6: PAD_KNOBS,
+  p7: PAD_KNOBS,
+  p8: PAD_KNOBS,
+} as const satisfies Record<PadId, readonly string[]>;
+
 export const KIT_VOICE_PARAMS = {
   drumA: KIT_A_VOICE_PARAMS,
   drumB: KIT_B_VOICE_PARAMS,
+  sampler: PAD_VOICE_PARAMS,
 } as const;
 
 /** Bass synth knobs (normalized), in panel order. */

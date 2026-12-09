@@ -56,6 +56,7 @@ const GROUPS: { head: string; label: string }[] = [
   { head: 'drumA', label: 'Drum A' },
   { head: 'drumB', label: 'Drum B' },
   { head: 'chord', label: 'Chords' },
+  { head: 'sampler', label: 'Sampler' },
   { head: 'pcf', label: 'Filter' },
   { head: 'delay', label: 'Delay' },
   { head: 'reverb', label: 'Reverb' },

@@ -9,11 +9,12 @@
  * to stay as they were; copying also means later mutations on the main thread can never race
  * with what was sent.
  */
-import { DEVICE_IDS, DRUM_IDS, BASS_IDS, TRACK_IDS, type BassId, type DrumId, type TrackId } from '../model/ids';
+import { DEVICE_IDS, DRUM_IDS, BASS_IDS, PAD_COUNT, TRACK_IDS, type BassId, type DrumId, type TrackId } from '../model/ids';
+import { pcmToBase64, sampleBank, type SampleRef } from '../model/samples';
 import { PARAM_IDS, isParamId, paramIndex, type ParamId } from '../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
 import { IdleWatch } from './idle';
-import type { FromWorklet, ToWorklet } from './protocol';
+import type { EngineSong, FromWorklet, PadSample, ToWorklet } from './protocol';
 import type { Engine, EnginePosition, MeterLevels, RenderOptions } from './types';
 
 /** Messages that make a sound, and so wake resting audio. Others (knobs, patterns) only change
@@ -121,9 +122,20 @@ export abstract class MessageEngine implements Engine {
     });
   }
 
+  /**
+   * The recording each pad of the engine has, by id: what it was last given. A recording it has
+   * is named when the song is loaded again, not sent again.
+   */
+  private readonly padHas: (string | null)[] = new Array<string | null>(PAD_COUNT).fill(null);
+
   loadSong(song: Song): void {
     if (!this.running) return;
-    this.post({ t: 'load', song: plainSong(song) });
+    this.post({ t: 'load', song: plainSong(song, this.padHas) });
+  }
+
+  setSample(pad: number, sample: SampleRef | null): void {
+    if (!this.running || !Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    this.post({ t: 'sample', pad, sample: padSample(sample, this.padHas, pad) });
   }
 
   setParam(id: ParamId, value: number): void {
@@ -299,8 +311,26 @@ function plainAutomation(events: AutomationEvent[]): AutomationEvent[] {
   return Array.from(events ?? [], (e) => ({ t: e.t, p: e.p, v: e.v }));
 }
 
-/** A plain copy of a song: no store proxies, only what the engine reads. */
-export function plainSong(song: Song): Song {
+/**
+ * What the engine is told of the recording on a pad: its audio, from sampleBank, unless `has`
+ * says the engine has it already (has[pad] is its id). `has` is brought up to date.
+ */
+function padSample(ref: SampleRef | null | undefined, has: (string | null)[] | undefined, pad: number): PadSample | null {
+  const data = ref ? sampleBank.get(ref.id) : undefined;
+  if (!ref || !data) {
+    if (has) has[pad] = null;
+    return null;
+  }
+  if (has && has[pad] === ref.id) return { id: ref.id, rate: data.rate };
+  if (has) has[pad] = ref.id;
+  return { id: ref.id, rate: data.rate, data: pcmToBase64(data.pcm) };
+}
+
+/**
+ * A plain copy of a song: no store proxies, only what the engine reads, and with the audio of
+ * its samples (see padSample; without `has`, all of it: what a fresh engine needs).
+ */
+export function plainSong(song: Song, has?: (string | null)[]): EngineSong {
   const params = {} as Record<ParamId, number>;
   for (const id of PARAM_IDS) params[id] = song.params?.[id];
   const patterns = {} as Song['patterns'];
@@ -309,7 +339,7 @@ export function plainSong(song: Song): Song {
   }
   const selected = {} as Record<TrackId, number>;
   for (const t of TRACK_IDS) selected[t] = song.selected?.[t];
-  return {
+  const out: EngineSong = {
     version: song.version,
     name: String(song.name ?? ''),
     tempo: song.tempo,
@@ -321,4 +351,7 @@ export function plainSong(song: Song): Song {
     automation: plainAutomation(song.automation),
     tempoMap: Array.from(song.tempoMap ?? [], (p) => ({ t: p.t, bpm: p.bpm })),
   };
+  const samples = Array.from({ length: PAD_COUNT }, (_, pad) => padSample(song.samples?.[pad], has, pad));
+  if (samples.some((s) => s !== null)) out.samples = samples;
+  return out;
 }

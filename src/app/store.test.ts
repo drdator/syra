@@ -13,6 +13,9 @@ import { encodeShare } from '../model/share';
 import { parseBass, parseDrums } from '../model/notation';
 import { isPatternEmpty } from '../model/ops';
 import type { AutomationEvent, Song } from '../model/types';
+import { songFromFile } from '../model/file';
+import { MAX_SAMPLE_FRAMES, SAMPLE_RATE, sampleBank, sampleFromAudio, sampleId, sampleRef, type SampleData } from '../model/samples';
+import { memorySampleStore } from './sampleStore';
 
 function setup(opts: StoreOptions & { song?: Song } = {}) {
   const engine = new FakeEngine();
@@ -192,13 +195,13 @@ describe('audio', () => {
 
   it('meters', () => {
     const { s, engine } = setup();
-    engine.emitMeter({ devices: { bass1: 0.5, bass2: 0, drumA: 1.2, drumB: 0, chord: 0.7 }, master: [0.3, 0.4] });
+    engine.emitMeter({ devices: { bass1: 0.5, bass2: 0, drumA: 1.2, drumB: 0, chord: 0.7, sampler: 0 }, master: [0.3, 0.4] });
     expect(s.meters.devices.drumA).toBe(1.2);
     expect(s.meters.devices.chord).toBe(0.7);
     expect(s.meters.master).toEqual([0.3, 0.4]);
     // A meter falls at a steady rate (meters.test.ts): a moment later, with nothing sounding, the
     // levels are still nearly there; a higher peak shows at once.
-    engine.emitMeter({ devices: { bass1: 0, bass2: 0.25, drumA: 0, drumB: 0, chord: 0 }, master: [0, 0.9] });
+    engine.emitMeter({ devices: { bass1: 0, bass2: 0.25, drumA: 0, drumB: 0, chord: 0, sampler: 0 }, master: [0, 0.9] });
     expect(s.meters.devices.drumA).toBeGreaterThan(0.6);
     expect(s.meters.devices.drumA).toBeLessThanOrEqual(1.2);
     expect(s.meters.devices.bass2).toBe(0.25);
@@ -897,7 +900,8 @@ describe('setParams (several controls at once: a preset of an instrument)', () =
         expect(matchPreset(d, unwrap(s.live)), `${d} ${p.name}`).toBe(i);
         // The others stay on the last of theirs (or on the first, if their turn is yet to come).
         for (const other of DEVICE_IDS) {
-          if (other === d) continue;
+          // (The sampler has no presets: its sound is its samples.)
+          if (other === d || PRESETS[other].length === 0) continue;
           const at = DEVICE_IDS.indexOf(other) < DEVICE_IDS.indexOf(d) ? PRESETS[other].length - 1 : 0;
           expect(matchPreset(other, unwrap(s.live)), `${other} while ${d} ${p.name}`).toBe(at);
         }
@@ -2105,7 +2109,7 @@ describe('undo / redo', () => {
     ctx.a.setMode('pattern');
     ctx.a.setRecording(true);
     ctx.a.locate(3);
-    ctx.engine.emitMeter({ devices: { bass1: 1, bass2: 0, drumA: 0, drumB: 0, chord: 0 }, master: [1, 1] });
+    ctx.engine.emitMeter({ devices: { bass1: 1, bass2: 0, drumA: 0, drumB: 0, chord: 0, sampler: 0 }, master: [1, 1] });
     expect(ctx.s.canUndo).toBe(false);
   });
 
@@ -2332,5 +2336,190 @@ describe('reactivity', () => {
     a.setBassStep('bass1', 0, { accent: false });
     expect(stepRuns).toBe(3);
     dispose();
+  });
+});
+
+describe('the sampler', () => {
+  /** A short tone as a sample; `hz` tells one from another. */
+  const tone = (hz: number, frames = 800): SampleData => {
+    const x = new Float32Array(frames);
+    for (let i = 0; i < frames; i++) x[i] = 0.7 * Math.cos((2 * Math.PI * hz * i) / SAMPLE_RATE);
+    return sampleFromAudio([x], SAMPLE_RATE)!;
+  };
+  /** A sample this page has not met: its audio is in no bank until someone puts it there. */
+  let fresh = 0;
+  const unmet = (): SampleData => {
+    const pcm = new Int16Array(600).map((_, i) => (((i * 37 + ++fresh * 911) % 4096) - 2048) << 4);
+    return { rate: SAMPLE_RATE, pcm };
+  };
+
+  it('a sample goes on a pad and comes off again, each as one undo step', () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    expect(s.song.samples).toBeUndefined();
+    const kick = tone(100);
+    a.setSample(2, { name: 'kick', data: kick });
+    const ref = { id: sampleId(kick), name: 'kick', rate: SAMPLE_RATE, frames: 800 };
+    expect(unwrap(s.song).samples).toEqual([null, null, ref, null, null, null, null, null]);
+    expect(sampleBank.get(ref.id)).toBe(kick);
+    expect(engine.callsOf('setSample')).toEqual([[2, ref]]);
+    expect(s.sampleRev).toBe(1);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+
+    a.setSample(0, { name: 'hat', data: tone(5000) });
+    a.setSample(2, { name: 'another kick with a name that is too long to show', data: tone(90) });
+    expect(s.song.samples![2]!.name).toBe('another kick with a name that is too lon');
+    expect(s.song.samples![0]!.name).toBe('hat');
+    a.undo();
+    expect(s.song.samples![2]).toEqual(ref);
+    // Undo hands the engine the whole song, which names its samples.
+    expect((engine.callsOf('loadSong').at(-1)![0] as Song).samples![2]).toEqual(ref);
+
+    a.setSample(2, null);
+    a.setSample(2, null); // nothing there: nothing to undo
+    a.setSample(0, null);
+    // A song without samples says nothing of them, as before there were any.
+    expect('samples' in unwrap(s.song)).toBe(false);
+    expect(engine.callsOf('setSample').slice(-2)).toEqual([[2, null], [0, null]]);
+    a.undo();
+    expect(s.song.samples!.map((x) => x?.name ?? null)).toEqual(['hat', null, null, null, null, null, null, null]);
+    a.undo();
+    expect(s.song.samples!.map((x) => x?.name ?? null)).toEqual(['hat', null, 'kick', null, null, null, null, null]);
+    a.redo();
+    a.redo();
+    expect('samples' in unwrap(s.song)).toBe(false);
+  });
+
+  it('takes only what is a sample, on a pad there is', () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    const good = tone(200);
+    a.setSample(8, { name: 'x', data: good });
+    a.setSample(-1, { name: 'x', data: good });
+    a.setSample(1.5, { name: 'x', data: good });
+    a.setSample(0, { name: 'x', data: { rate: 100, pcm: good.pcm } });
+    a.setSample(0, { name: 'x', data: { rate: SAMPLE_RATE, pcm: new Int16Array(1) } });
+    a.setSample(0, { name: 'x', data: { rate: SAMPLE_RATE, pcm: new Int16Array(MAX_SAMPLE_FRAMES + 1) } });
+    a.setSample(0, { name: 'x', data: { rate: SAMPLE_RATE, pcm: [1, 2, 3] as unknown as Int16Array } });
+    expect(s.song.samples).toBeUndefined();
+    expect(s.canUndo).toBe(false);
+    expect(engine.callsOf('setSample')).toEqual([]);
+  });
+
+  it('the pads are played from a grid like a drum machine\'s: hits, rolls, chances, and a hand on a pad', async () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    a.setDrumHit('sampler', 7, 4, 2);
+    a.setDrumRoll('sampler', 7, 4, 3);
+    a.setDrumChance('sampler', 7, 4, 50);
+    a.setDrumHit('sampler', 8, 0, 1); // there is no ninth pad
+    const p = unwrap(s.song).patterns.sampler[0];
+    expect(p.rows).toHaveLength(8);
+    expect(p.rows[7][4]).toBe(2);
+    expect(p.rolls![7][4]).toBe(3);
+    expect(p.chance![7][4]).toBe(50);
+    await a.startAudio();
+    a.setDrumHit('sampler', 0, 0, 1);
+    expect(engine.callsOf('setPattern').at(-1)!.slice(0, 2)).toEqual(['sampler', 0]);
+    a.auditionDrum('sampler', 7);
+    a.auditionDrum('sampler', 8);
+    expect(engine.callsOf('triggerDrum')).toEqual([['sampler', 7, false]]);
+    // Its tools are a drum pattern's, and a pattern goes between it and a drum machine.
+    a.patternOp('sampler', 'randomize');
+    expect(isPatternEmpty(s.song.patterns.sampler[0])).toBe(false);
+    expect(s.song.patterns.sampler[0].rows).toHaveLength(8);
+    a.copyPattern('sampler');
+    a.selectPattern('drumA', 3);
+    a.pastePattern('drumA');
+    expect(s.song.patterns.drumA[3].rows).toHaveLength(11);
+    expect(unwrap(s.song).patterns.drumA[3].rows.slice(0, 8)).toEqual(unwrap(s.song).patterns.sampler[0].rows);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+  });
+
+  it('a song file holds the song with its samples, and opens as another document', () => {
+    const { a, s } = setup({ song: createEmptySong() });
+    a.setSongName('Sampled');
+    a.setSample(0, { name: 'kick', data: tone(110) });
+    a.setSample(5, { name: 'stab', data: tone(330, 2000) });
+    a.setDrumHit('sampler', 5, 8, 1);
+    const bytes = a.exportSongFile();
+    expect(String.fromCharCode(...bytes.subarray(0, 4))).toBe('SYRA');
+    const opened = songFromFile(bytes);
+    expect(opened.song).toEqual(unwrap(s.song));
+    expect(opened.audio.size).toBe(2);
+
+    const other = setup({ song: createEmptySong() });
+    const rev = other.s.sampleRev;
+    expect(other.a.importSongFile(bytes)).toBe(true);
+    expect(unwrap(other.s.song)).toEqual(unwrap(s.song));
+    expect(other.s.sampleRev).toBeGreaterThan(rev);
+    expect(other.s.doc).not.toBe(0);
+    expect((other.engine.callsOf('loadSong').at(-1)![0] as Song).samples![5]!.name).toBe('stab');
+    other.a.undo();
+    expect(other.s.song.samples).toBeUndefined();
+    // The text of a file from before there were samples opens the same way.
+    expect(other.a.importSongFile(new TextEncoder().encode(songToJson(createDemoSong())))).toBe(true);
+    expect(other.s.song.name).toBe(createDemoSong().name);
+    // What is no song changes nothing and says so.
+    expect(other.a.importSongFile(bytes.subarray(0, bytes.length - 5))).toBe(false);
+    expect(other.s.notice).toMatchObject({ kind: 'error' });
+    expect(other.s.song.name).toBe(createDemoSong().name);
+  });
+
+  it('the audio of the samples is kept between visits, beside the song, and no longer than the song names it', async () => {
+    const kept = memorySampleStore();
+    const { a, s, storage } = setup({ song: createEmptySong(), samples: kept });
+    const kick = tone(120);
+    const hat = tone(6000);
+    a.setSample(0, { name: 'kick', data: kick });
+    a.setSample(1, { name: 'hat', data: hat });
+    expect(kept.kept.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(600);
+    expect([...kept.kept.keys()].sort()).toEqual([sampleId(kick), sampleId(hat)].sort());
+    expect(JSON.parse(storage.data.get(AUTOSAVE_KEY)!).samples[1].name).toBe('hat');
+    // The song in localStorage names them and has none of their audio.
+    expect(storage.data.get(AUTOSAVE_KEY)!.length).toBeLessThan(songToJson(createEmptySong()).length + 400);
+    a.setSample(1, null);
+    await vi.advanceTimersByTimeAsync(600);
+    expect([...kept.kept.keys()]).toEqual([sampleId(kick)]);
+    // Undone: the page still has the audio, and keeps it again.
+    a.undo();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(kept.kept.size).toBe(2);
+    expect(s.song.samples![1]!.name).toBe('hat');
+  });
+
+  it('the next visit reads the audio back and gives it to the engine', async () => {
+    const data = unmet();
+    const id = sampleId(data);
+    const song = createEmptySong();
+    song.samples = [null, null, null, { id, name: 'vox', rate: data.rate, frames: data.pcm.length }, null, null, null, null];
+    const kept = memorySampleStore(new Map([[id, data]]));
+    const { s, engine } = setup({ song, samples: kept });
+    expect(s.song.samples![3]!.name).toBe('vox');
+    expect(sampleBank.has(id)).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sampleBank.get(id)).toBe(data);
+    expect(s.sampleRev).toBe(1);
+    expect(engine.callsOf('setSample')).toEqual([[3, song.samples[3]]]);
+    // It was not thrown away by a save that came before it was read.
+    await vi.advanceTimersByTimeAsync(600);
+    expect(kept.kept.has(id)).toBe(true);
+  });
+
+  it('a share link names the samples and cannot carry their audio: it says so where a pad is silent', async () => {
+    vi.useRealTimers();
+    const here = tone(777);
+    const gone = unmet();
+    const shared = createEmptySong();
+    shared.name = 'Linked';
+    shared.samples = [sampleRef(sampleBank.add(here), 'here', here), { id: sampleId(gone), name: 'gone', rate: gone.rate, frames: gone.pcm.length }, null, null, null, null, null, null];
+    const { s } = setup({ song: createEmptySong(), hash: `#s=${await encodeShare(shared)}` });
+    await vi.waitFor(() => expect(s.song.name).toBe('Linked'));
+    expect(unwrap(s.song)).toEqual(shared);
+    await vi.waitFor(() => expect(s.notice?.text).toBe('Loaded shared song "Linked". A link does not carry samples: one pad of the sampler is silent.'));
+    // With all of its audio here, there is nothing to say.
+    shared.samples[1] = null;
+    const all = setup({ song: createEmptySong(), hash: `#s=${await encodeShare(shared)}` });
+    await vi.waitFor(() => expect(all.s.song.name).toBe('Linked'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(all.s.notice?.text).toBe('Loaded shared song "Linked".');
   });
 });

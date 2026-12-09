@@ -15,6 +15,11 @@ const kitKeys = (d: DrumId) => ['accent', ...KIT_VOICES[d].flatMap((v) => (KIT_V
 describe('presets', () => {
   it('every instrument has a few, each name once in its group, and short enough for the menu', () => {
     for (const device of DEVICE_IDS) {
+      // The sound of the sampler is its samples: it has no presets.
+      if (device === 'sampler') {
+        expect(PRESETS[device]).toEqual([]);
+        continue;
+      }
       expect(PRESETS[device].length, device).toBeGreaterThanOrEqual(5);
       const names = PRESETS[device].map((p) => `${p.group ?? ''}/${p.name}`);
       expect(new Set(names).size, device).toBe(names.length);
@@ -33,6 +38,8 @@ describe('presets', () => {
       drumA: kitKeys('drumA'),
       drumB: kitKeys('drumB'),
       chord: [...CHORD_SYNTH_PARAMS],
+      // The sampler has no presets (its sound is its recordings): its knobs are what settings.ts copies.
+      sampler: kitKeys('sampler'),
     };
     each((device, p) => {
       expect(Object.keys(p.values).sort(), `${device} ${p.name}`).toEqual([...keys[device]].sort());
@@ -63,7 +70,7 @@ describe('presets', () => {
 
   it('the first preset of every instrument is what an empty song starts with', () => {
     const defaults = defaultParams();
-    for (const device of DEVICE_IDS) expect(matchPreset(device, defaults), device).toBe(0);
+    for (const device of DEVICE_IDS) expect(matchPreset(device, defaults), device).toBe(device === 'sampler' ? -1 : 0);
     expect(PRESETS.bass1[0].name).toBe('Classic');
     expect(PRESETS.drumA[0].name).toBe('Classic');
     expect(PRESETS.drumB[0].name).toBe('Classic');

@@ -13,6 +13,7 @@ export const PAGES: { id: PageId; label: string; hue: string }[] = [
   { id: 'drumA', label: 'Drum A', hue: TRACK_HUES.drumA },
   { id: 'drumB', label: 'Drum B', hue: TRACK_HUES.drumB },
   { id: 'chord', label: 'Chords', hue: TRACK_HUES.chord },
+  { id: 'sampler', label: 'Sampler', hue: TRACK_HUES.sampler },
   { id: 'pcf', label: 'Filter', hue: TRACK_HUES.pcf },
   { id: 'fx', label: 'Effects', hue: TRACK_HUES.fx },
   { id: 'mix', label: 'Mixer', hue: TRACK_HUES.master },
