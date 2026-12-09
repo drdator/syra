@@ -1617,6 +1617,156 @@ describe('actions', () => {
     expect(selected()).toEqual(['drumB:1']);
   });
 
+  it('arrangement: Ctrl or Cmd + C and V copy the selected bars and paste them at the selected bar', () => {
+    const cell = (t: string, b: number) => $(`[data-arr-track="${t}"][data-arr-bar="${b}"]`);
+    const selected = () => $$('.arr-cell.sel').map((c) => `${c.dataset.arrTrack}:${c.dataset.arrBar}`);
+    const row = (t: 'bass1' | 'bass2' | 'drumA' | 'drumB' | 'chord' | 'pcf', from = 0, to = 16) => store.state.song.arrangement.tracks[t].slice(from, to);
+    const drag = (from: HTMLElement, to: HTMLElement) => {
+      pointer('pointerdown', from);
+      from.focus(); // as a press on a button does
+      pointer('pointerover', to);
+      window.dispatchEvent(new Event('pointerup'));
+    };
+    const click = (el: HTMLElement) => drag(el, el);
+    // A key goes to whatever has the focus, as in a browser: a bar that was clicked, or the page.
+    const press = (k: 'c' | 'v', init: KeyboardEventInit = { metaKey: true }, on: Element = document.activeElement ?? document.body) => {
+      const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
+      on.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const text = () => store.state.notice?.text;
+    expect(store.state.song.arrangement.length).toBe(16);
+    // A song to work on: bass 1 has a line of four bars, bass 2 two bars under its start, the rest is silent.
+    const all = (['bass1', 'bass2', 'drumA', 'drumB', 'chord', 'pcf'] as const).flatMap((track) => Array.from({ length: 16 }, (_, bar) => ({ track, bar, pattern: -1 })));
+    store.actions.setArrangementCells(all);
+    store.actions.setArrangementCells([
+      { track: 'bass1', bar: 0, pattern: 0 },
+      { track: 'bass1', bar: 1, pattern: 1 },
+      { track: 'bass1', bar: 2, pattern: 2 },
+      { track: 'bass1', bar: 3, pattern: 9 },
+      { track: 'bass2', bar: 0, pattern: 4 },
+      { track: 'bass2', bar: 1, pattern: 5 },
+    ]);
+    const calls = () => spies.setArrangementCells.mock.calls.length;
+    const seeded = calls();
+
+    // Nothing copied yet: pasting says so, and changes nothing.
+    click(cell('bass1', 8));
+    expect(press('v')).toBe(true);
+    expect(text()).toBe('Nothing to paste: select bars and copy them first.');
+    expect(calls()).toBe(seeded);
+
+    // Bars of one track go into the track that is pasted on, from the selected bar.
+    drag(cell('bass1', 0), cell('bass1', 3));
+    expect(press('c')).toBe(true);
+    expect(text()).toBe('Copied 4 bars.');
+    expect(calls()).toBe(seeded); // copying changes nothing
+    click(cell('drumA', 6));
+    expect(press('v', { ctrlKey: true })).toBe(true);
+    expect(row('drumA', 6, 10)).toEqual([0, 1, 2, 9]);
+    expect(row('bass1', 0, 4)).toEqual([0, 1, 2, 9]);
+    expect(calls()).toBe(seeded + 1);
+    // The pasted bars are selected, and one step back takes them all away.
+    expect(selected()).toEqual(['drumA:6', 'drumA:7', 'drumA:8', 'drumA:9']);
+    store.actions.undo();
+    expect(row('drumA', 6, 10)).toEqual([-1, -1, -1, -1]);
+
+    // Pasting again while they are still selected puts the next copy right after: repeats.
+    click(cell('bass1', 4));
+    press('v');
+    press('v');
+    press('v');
+    expect(row('bass1')).toEqual([0, 1, 2, 9, 0, 1, 2, 9, 0, 1, 2, 9, 0, 1, 2, 9]);
+    expect(selected()).toEqual(['bass1:12', 'bass1:13', 'bass1:14', 'bass1:15']);
+    // At the end of the song there is no room for another.
+    const full = calls();
+    press('v');
+    expect(text()).toBe('No room to paste: the song ends here.');
+    expect(calls()).toBe(full);
+    // What would go past the end is left out; the song does not grow.
+    click(cell('bass2', 14));
+    press('v');
+    expect(row('bass2', 12)).toEqual([-1, -1, 0, 1]);
+    expect(store.state.song.arrangement.length).toBe(16);
+    expect(selected()).toEqual(['bass2:14', 'bass2:15']);
+    store.actions.undo();
+
+    // Bars of several tracks keep their tracks, whichever row is clicked, silent bars included.
+    drag(cell('bass1', 0), cell('bass2', 1));
+    press('c');
+    expect(text()).toBe('Copied 4 bars.');
+    store.actions.setArrangementCells([
+      { track: 'bass2', bar: 8, pattern: 20 },
+      { track: 'bass2', bar: 9, pattern: 21 },
+    ]);
+    click(cell('chord', 8));
+    press('v');
+    expect(row('bass1', 8, 10)).toEqual([0, 1]);
+    expect(row('bass2', 8, 10)).toEqual([4, 5]);
+    expect(row('chord', 8, 10)).toEqual([-1, -1]);
+    expect(selected()).toEqual(['bass1:8', 'bass1:9', 'bass2:8', 'bass2:9']);
+    // A selection of loose bars (Shift-click) keeps its shape: the gap is not pasted over.
+    click(cell('bass1', 0));
+    pointer('pointerdown', cell('bass1', 2), { shiftKey: true });
+    press('c');
+    expect(text()).toBe('Copied 2 bars.');
+    store.actions.setArrangementCells([{ track: 'drumB', bar: 5, pattern: 30 }]);
+    click(cell('drumB', 4));
+    press('v');
+    expect(row('drumB', 4, 7)).toEqual([0, 30, 2]);
+    // One bar is "1 bar".
+    click(cell('bass1', 3));
+    press('c');
+    expect(text()).toBe('Copied 1 bar.');
+    // With Ctrl or Cmd the letter is the command, not a bank (C) for the bar that has the focus.
+    expect(document.activeElement).toBe(cell('bass1', 3));
+    expect(row('bass1', 3, 4)).toEqual([9]);
+    expect(spies.setArrangementCell).not.toHaveBeenCalled();
+    key(cell('bass1', 3), 'c');
+    expect(row('bass1', 3, 4)).toEqual([17]); // without, it is: bank C, same slot
+    store.actions.undo();
+
+    // The same keys copy and paste settings where the pointer is over a panel that has them. So
+    // the pointer decides: over such a panel it is the settings, though a bar has the focus.
+    const before = calls();
+    pointer('pointerover', $('[data-param="bass1.cutoff"]'));
+    expect(document.activeElement).toBe(cell('bass1', 3));
+    expect(press('c')).toBe(true);
+    expect(spies.copySettings).toHaveBeenLastCalledWith('bass1');
+    expect(text()).toBe('Copied the sound of Bass 1.');
+    expect(press('v')).toBe(true);
+    expect(spies.pasteSettings).toHaveBeenLastCalledWith('bass1');
+    expect(calls()).toBe(before);
+    // Over nothing of the kind, the bars: one of them has the focus.
+    pointer('pointerover', $('.unit-master'));
+    cell('bass1', 5).focus();
+    expect(press('v')).toBe(true);
+    expect(row('bass1', 5, 6)).toEqual([9]);
+    expect(spies.pasteSettings).toHaveBeenCalledTimes(1);
+    store.actions.undo();
+    // Over the arrangement, the bars, though the focus is still on a knob of an effect.
+    pointer('pointerover', cell('bass1', 5));
+    $('[data-param="reverb.size"]').focus();
+    expect(press('c')).toBe(true);
+    expect(text()).toBe('Copied 1 bar.');
+    expect(spies.copySettings).toHaveBeenCalledTimes(1);
+    // Not with other modifiers, while typing, or when text is selected to be copied.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(press('v', { metaKey: true, shiftKey: true })).toBe(false);
+    expect(press('v', { metaKey: true, altKey: true })).toBe(false);
+    expect(press('v', {})).toBe(false);
+    expect(press('v', { metaKey: true }, $('.song-name input'))).toBe(false);
+    const words = document.createRange();
+    words.selectNodeContents($('.arr-title'));
+    const marked = window.getSelection()!;
+    marked.empty();
+    marked.addRange(words);
+    expect(press('c')).toBe(false);
+    marked.empty();
+    expect(calls()).toBe(before + 1);
+    expect(press('c')).toBe(true);
+  });
+
   it('song length and loop controls (arrangement opens in song mode)', () => {
     // Closed in pattern mode: the controls are there but hidden (a phone shows them on the Song page).
     expect($('.arr-controls').classList.contains('closed')).toBe(true);

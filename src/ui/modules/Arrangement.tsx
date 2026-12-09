@@ -18,6 +18,7 @@ import { sectionAt, sectionEnd } from '../../model/live';
 import { laneReveal } from '../laneFocus';
 import { page, showPage } from '../page';
 import { TRACK_HUES, TRACK_LABELS, useStore } from '../ctx';
+import { isTyping } from '../format';
 import { gridKeyNav } from './gridNav';
 import { createPainter } from './paint';
 
@@ -30,6 +31,20 @@ interface Cell {
   track: TrackId;
   bar: number;
 }
+
+/**
+ * Bars that were copied: each cell by its row and by how many bars after the first copied bar it
+ * is, with the pattern it held (-1 for a silent bar). It is kept for as long as the page is open.
+ */
+interface BarClip {
+  cells: { row: number; bar: number; pattern: number }[];
+  /** The topmost row among them, and how many bars they span. */
+  top: number;
+  width: number;
+  /** All from one track: they go into whatever track they are pasted on. */
+  oneTrack: boolean;
+}
+let barClip: BarClip | null = null;
 
 export function Arrangement() {
   const { state, actions } = useStore();
@@ -184,6 +199,9 @@ export function Arrangement() {
 
   // Keys on a cell change every selected cell when it is one of them, else just that cell.
   const onCellKey = (e: KeyboardEvent, c: Cell) => {
+    // With Ctrl, Cmd or Option a key is a command (copy, paste, undo, the browser's own), not a
+    // pattern: Ctrl+C is not "bank C".
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const cells = picked().has(keyOf(c)) ? selCells() : [c];
     const at = (x: Cell) => arr().tracks[x.track][x.bar];
     const set = (value: (x: Cell) => number) => {
@@ -202,6 +220,82 @@ export function Arrangement() {
     else if (e.key === '+' || e.key === '=') set((x) => Math.min(PATTERN_COUNT - 1, at(x) + 1));
     else if (e.key === '_') set((x) => Math.max(-1, at(x) - 1));
   };
+
+  // --- copy and paste of bars -----------------------------------------------------------------
+  // Ctrl or Cmd + C copies the selected bars, and Ctrl or Cmd + V pastes them from the first
+  // selected bar on. Bars of one track go into the track that is pasted on, so a line can be
+  // given to another instrument; bars of several tracks keep their tracks and only move in time,
+  // so a part of the song lands where it is pasted whichever row was clicked. What would go past
+  // the end of the song is left out. The pasted bars are selected, and pasting again while they
+  // still are puts the next copy right after them: paste three times for three repeats.
+  const selKey = () => [...picked()].sort().join(' ');
+  let pasted: { sel: string; next: number } | null = null;
+
+  const copyBars = () => {
+    const cells = selCells();
+    if (cells.length === 0) return;
+    const rows = cells.map((c) => ROWS.indexOf(c.track));
+    const first = Math.min(...cells.map((c) => c.bar));
+    barClip = {
+      cells: cells.map((c, i) => ({ row: rows[i], bar: c.bar - first, pattern: arr().tracks[c.track][c.bar] })),
+      top: Math.min(...rows),
+      width: Math.max(...cells.map((c) => c.bar)) - first + 1,
+      oneTrack: new Set(rows).size === 1,
+    };
+    actions.notify('info', `Copied ${cells.length} bar${cells.length === 1 ? '' : 's'}.`);
+  };
+
+  const pasteBars = () => {
+    const clip = barClip;
+    if (!clip) return actions.notify('info', 'Nothing to paste: select bars and copy them first.');
+    const target = selCells();
+    if (target.length === 0) return actions.notify('info', 'Select the bar to paste at first.');
+    const again = pasted && pasted.sel === selKey();
+    const at = again ? pasted!.next : Math.min(...target.map((c) => c.bar));
+    const down = clip.oneTrack ? Math.min(...target.map((c) => ROWS.indexOf(c.track))) - clip.top : 0;
+    const cells = clip.cells
+      .map((c) => ({ track: ROWS[c.row + down], bar: at + c.bar, pattern: c.pattern }))
+      .filter((c) => c.track !== undefined && c.bar < arr().length);
+    if (cells.length === 0) return actions.notify('info', 'No room to paste: the song ends here.');
+    actions.setArrangementCells(cells);
+    const corner = cells.reduce((a, c) => (c.bar < a.bar || (c.bar === a.bar && ROWS.indexOf(c.track) < ROWS.indexOf(a.track)) ? c : a));
+    selectCells({ track: corner.track, bar: corner.bar }, cells.map(keyOf));
+    pasted = { sel: selKey(), next: at + clip.width };
+  };
+
+  let bodyEl!: HTMLDivElement;
+  onMount(() => {
+    // The keys are the arrangement's while the pointer is over it, or while one of its bars has
+    // the keyboard focus and the pointer is over nothing that has settings of its own to copy
+    // (there the same keys copy and paste those: see settingsClip.ts). This listens first, on the
+    // way down, so the pointer decides also when the focus is still in a panel that has settings.
+    let under: Element | null = null;
+    const onOver = (e: PointerEvent) => {
+      under = e.target instanceof Element ? e.target : null;
+    };
+    const here = () => {
+      const over = under?.isConnected ? under : null;
+      if (over && bodyEl.contains(over)) return true;
+      return gridEl.contains(document.activeElement) && !over?.closest('[data-settings]');
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.repeat) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'c' && key !== 'v') return;
+      if (isTyping(e) || !here()) return;
+      // Text that is selected is what Copy means, and with no bars selected there is nothing to copy.
+      if (key === 'c' && (window.getSelection()?.toString() || picked().size === 0)) return;
+      e.preventDefault();
+      if (key === 'c') copyBars();
+      else pasteBars();
+    };
+    window.addEventListener('pointerover', onOver, true);
+    window.addEventListener('keydown', onKey, true);
+    onCleanup(() => {
+      window.removeEventListener('pointerover', onOver, true);
+      window.removeEventListener('keydown', onKey, true);
+    });
+  });
 
   // Play position: one element moved with a transform.
   const posBars = () => {
@@ -296,7 +390,7 @@ export function Arrangement() {
         </div>
       </div>
 
-      <div class="arr-body">
+      <div ref={bodyEl} class="arr-body">
         <div class="arr-picker" role="group" aria-label="Pattern for the selected bars">
           <div class="seg banks">
             <For each={BANKS}>
