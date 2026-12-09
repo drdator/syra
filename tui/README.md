@@ -55,7 +55,7 @@ between the waves and the spectra; **0** or Esc comes back.
 | | |
 |---|---|
 | Controls | ↑ ↓ choose, ← → turn (Shift: ten times as far), Enter flips a switch, Backspace is the default |
-| A pattern | arrows move, Enter puts a note or a hit, `-` `=` move the note, `a` accent, `s` slide, `o` octave |
+| A pattern | arrows move, Enter puts a note or a hit, `-` `=` move the note, `a` accent, `s` slide, `o` octave; on a drum hit `*` rolls it (2, 3 or 4 times in its step) and `%` gives it a chance (75, 50, 25 in a hundred) |
 | Patterns | `,` `.` the one before and after, `<` `>` the bank, `[` `]` its length, `{` `}` shift, `J` `K` transpose, `r` random, `X` clear, `c` `v` copy and paste |
 | The mixer | arrows move, `-` `=` turn, `m` `s` `d` mute, solo, distortion |
 | The song | `-` `=` the pattern in a bar, Enter puts the chosen one, `x` silence, `[` `]` length, `l` `(` `)` the loop, `b` where Play starts, `e` edit the pattern |

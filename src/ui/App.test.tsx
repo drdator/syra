@@ -1362,6 +1362,117 @@ describe('actions', () => {
     expect(spies.setDrumHit).toHaveBeenLastCalledWith('drumB', 4, 7, 0);
   });
 
+  it('the Roll and Chance rows under a drum grid set what the hits of the picked voice have', () => {
+    const grid = (sel: string) => $(`.module-drum[data-page="drumB"] ${sel}`);
+    const cell = (v: number, s: number) => $(`.drum-cell[data-track="drumB"][data-voice="${v}"][data-step="${s}"]`);
+    const lane = (name: 'roll' | 'chance', s: number) => $<HTMLButtonElement>(`.lane-cell[data-track="drumB"][data-lane="${name}"][data-step="${s}"]`);
+    const press = (el: HTMLElement) => {
+      pointer('pointerdown', el);
+      window.dispatchEvent(new Event('pointerup'));
+    };
+    const row = (name: 'roll' | 'chance') => Array.from({ length: 16 }, (_, s) => (lane(name, s).classList.contains('none') ? '.' : lane(name, s).textContent || '-')).join(' ');
+    const pattern = () => store.state.song.patterns.drumB[store.state.song.selected.drumB];
+    store.actions.patternOp('drumB', 'clear');
+    // Two rows of sixteen, under the eleven voices, with names that say what they are.
+    expect($$('.module-drum[data-page="drumB"] .drum-lane .lane-name').map((el) => el.textContent)).toEqual(['Roll', 'Chance']);
+    expect(grid('.drum-lane .lane-name').title).toContain('Bass Drum');
+    expect(grid('.drum-grid').lastElementChild!.getAttribute('data-lane-row')).toBe('chance');
+    expect(row('roll')).toBe(Array(16).fill('.').join(' '));
+
+    // Hits of the snare (voice 1) and of the hat (voice 10).
+    store.actions.setDrumHit('drumB', 1, 4, 1);
+    store.actions.setDrumHit('drumB', 10, 2, 1);
+    store.actions.setDrumHit('drumB', 10, 3, 2);
+    store.actions.setDrumHit('drumB', 10, 6, 1);
+    // The rows are for the voice that is picked: the bass drum has no hits.
+    expect(row('roll')).toBe(Array(16).fill('.').join(' '));
+    press(lane('roll', 2));
+    expect(spies.setDrumRoll).not.toHaveBeenCalled();
+    $('.voice-name[data-track="drumB"][data-audition="10"]').click();
+    expect(grid('.drum-lane .lane-name').title).toContain('Closed Hat');
+    expect(row('roll')).toBe('. . - - . . - . . . . . . . . .');
+    expect(lane('roll', 0).getAttribute('aria-disabled')).toBe('true');
+    expect(lane('roll', 2).getAttribute('aria-disabled')).toBe('false');
+    expect(lane('roll', 2).getAttribute('aria-label')).toBe('Roll of Closed Hat step 3: once');
+    expect(lane('roll', 0).getAttribute('aria-label')).toBe('Roll of Closed Hat step 1: no hit');
+
+    // A press steps a hit through 2, 3, 4 and back to the one hit.
+    press(lane('roll', 2));
+    expect(spies.setDrumRoll).toHaveBeenLastCalledWith('drumB', 10, 2, 2);
+    expect(row('roll')).toBe('. . 2 - . . - . . . . . . . . .');
+    press(lane('roll', 2));
+    press(lane('roll', 2));
+    expect(spies.setDrumRoll).toHaveBeenLastCalledWith('drumB', 10, 2, 4);
+    expect(lane('roll', 2).classList.contains('set')).toBe(true);
+    expect(lane('roll', 2).getAttribute('aria-label')).toBe('Roll of Closed Hat step 3: 4 times');
+    press(lane('roll', 2));
+    expect(spies.setDrumRoll).toHaveBeenLastCalledWith('drumB', 10, 2, 1);
+    expect(lane('roll', 2).classList.contains('set')).toBe(false);
+    expect(pattern().rolls).toBeUndefined();
+    // Where the voice has no hit, a press does nothing.
+    const calls = spies.setDrumRoll.mock.calls.length;
+    press(lane('roll', 5));
+    lane('roll', 5).click();
+    expect(spies.setDrumRoll.mock.calls.length).toBe(calls);
+    // A drag along the row gives the hits it passes the value of the first; no others.
+    pointer('pointerdown', lane('roll', 2));
+    pointer('pointerover', lane('roll', 3));
+    pointer('pointerover', lane('roll', 4));
+    pointer('pointerover', lane('chance', 6)); // the other row: not this drag's
+    pointer('pointerover', lane('roll', 6));
+    pointer('pointerover', cell(10, 9)); // nor the grid's
+    window.dispatchEvent(new Event('pointerup'));
+    expect(row('roll')).toBe('. . 2 2 . . 2 . . . . . . . . .');
+    expect(row('chance')).toBe('. . - - . . - . . . . . . . . .');
+    expect(pattern().rows[10][9]).toBe(0);
+    pointer('pointerover', lane('roll', 3)); // the button is up
+    expect(row('roll')).toBe('. . 2 2 . . 2 . . . . . . . . .');
+
+    // Chance: 75, 50, 25 and back to always. With a keyboard, the step is clicked.
+    press(lane('chance', 3));
+    expect(spies.setDrumChance).toHaveBeenLastCalledWith('drumB', 10, 3, 75);
+    lane('chance', 3).click();
+    expect(spies.setDrumChance).toHaveBeenLastCalledWith('drumB', 10, 3, 50);
+    expect(row('chance')).toBe('. . - 50 . . - . . . . . . . . .');
+    expect(lane('chance', 3).getAttribute('aria-label')).toBe('Chance of Closed Hat step 4: 50%');
+    press(lane('chance', 6));
+    press(lane('chance', 6));
+    press(lane('chance', 6));
+    expect(spies.setDrumChance).toHaveBeenLastCalledWith('drumB', 10, 6, 25);
+    press(lane('chance', 6));
+    expect(spies.setDrumChance).toHaveBeenLastCalledWith('drumB', 10, 6, 100);
+
+    // The grid shows it on the hit, and says it.
+    expect([cell(10, 2).dataset.roll, cell(10, 2).dataset.chance]).toEqual(['2', undefined]);
+    expect([cell(10, 3).dataset.roll, cell(10, 3).dataset.chance]).toEqual(['2', '50']);
+    expect([cell(10, 6).dataset.roll, cell(10, 6).dataset.chance]).toEqual(['2', undefined]);
+    expect([cell(1, 4).dataset.roll, cell(1, 4).dataset.chance]).toEqual([undefined, undefined]);
+    expect(cell(10, 3).getAttribute('aria-label')).toBe('Closed Hat step 4: accented hit, played 2 times, 50% chance');
+    expect(cell(10, 2).getAttribute('aria-label')).toBe('Closed Hat step 3: hit, played 2 times');
+    expect(cell(1, 4).getAttribute('aria-label')).toBe('Snare step 5: hit');
+
+    // Another voice, its own rows; and back.
+    $('.voice-name[data-track="drumB"][data-audition="1"]').click();
+    expect(row('roll')).toBe('. . . . - . . . . . . . . . . .');
+    press(lane('chance', 4));
+    expect(spies.setDrumChance).toHaveBeenLastCalledWith('drumB', 1, 4, 75);
+    expect(cell(1, 4).dataset.chance).toBe('75');
+    $('.voice-name[data-track="drumB"][data-audition="10"]').click();
+    expect(row('roll')).toBe('. . 2 2 . . 2 . . . . . . . . .');
+
+    // Taking a hit away in the grid takes its roll and its chance with it.
+    press(cell(10, 3)); // accented -> off
+    expect(row('roll')).toBe('. . 2 . . . 2 . . . . . . . . .');
+    expect(row('chance')).toBe('. . - . . . - . . . . . . . . .');
+    expect(cell(10, 3).dataset.roll).toBeUndefined();
+    press(cell(10, 3)); // a hit again: a plain one
+    expect(row('roll')).toBe('. . 2 - . . 2 . . . . . . . . .');
+    // The arrow keys reach the rows from the grid.
+    expect([lane('roll', 0).dataset.r, lane('chance', 0).dataset.r, lane('chance', 15).dataset.c]).toEqual(['11', '12', '15']);
+    // Drum A has rows of its own.
+    expect($$('.lane-cell[data-track="drumA"]')).toHaveLength(32);
+  });
+
   it('drag-paints drum cells with the first cell\'s new value', () => {
     const a = $('[data-track="drumA"][data-voice="2"][data-step="0"]');
     const b = $('[data-track="drumA"][data-voice="2"][data-step="1"]');

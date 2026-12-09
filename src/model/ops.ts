@@ -6,6 +6,7 @@ import { CHORD_TYPES } from './chords';
 import { KIT_VOICES, MAX_STEPS, type ChordId, type DrumId, type TrackId } from './ids';
 import type { AnyPattern, BassPattern, BassStep, ChordPattern, ChordStep, DrumHit, DrumPattern, PcfPattern } from './types';
 import { emptyPattern } from './factory';
+import { drumPattern } from './rolls';
 
 export type Random = () => number;
 
@@ -25,7 +26,7 @@ export function isChordTrack(track: TrackId): track is ChordId {
 type NotePattern = BassPattern | ChordPattern;
 
 export function clonePattern<T extends AnyPattern>(p: T): T {
-  if ('rows' in p) return { length: p.length, rows: p.rows.map((r) => r.slice()) } as T;
+  if ('rows' in p) return drumPattern(p.length, p.rows.map((r) => r.slice()), p.rolls, p.chance) as T;
   if (typeof p.steps[0] === 'boolean') return { length: p.length, steps: (p.steps as boolean[]).slice() } as T;
   return { length: p.length, steps: (p as NotePattern).steps.map((s) => ({ ...s })) } as T;
 }
@@ -56,7 +57,9 @@ const same = <E>(e: E) => e;
 
 export function shiftPattern<T extends AnyPattern>(p: T, dir: -1 | 1): T {
   if ('rows' in p) {
-    return { length: p.length, rows: p.rows.map((r) => rotate(r, p.length, dir, same)) } as T;
+    // A roll and a chance belong to their hit: they move with it.
+    const turn = <E>(table: readonly (readonly E[])[] | undefined) => table?.map((r) => rotate(r, p.length, dir, same));
+    return drumPattern(p.length, turn(p.rows)!, turn(p.rolls), turn(p.chance)) as T;
   }
   if (typeof p.steps[0] === 'boolean') {
     return { length: p.length, steps: rotate(p.steps as boolean[], p.length, dir, same) } as T;

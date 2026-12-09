@@ -1,6 +1,7 @@
 import { For, Index, createSignal } from 'solid-js';
 import { KIT_VOICE_PARAMS, KIT_VOICES, MAX_STEPS, VOICE_LABELS, type DrumId } from '../../model/ids';
 import type { ParamId } from '../../model/params';
+import { CHANCES, ROLLS, chanceAt, rollAt } from '../../model/rolls';
 import type { DrumHit } from '../../model/types';
 import { Knob } from '../controls/Knob';
 import { TRACK_LABELS, usePlayStep, useStore } from '../ctx';
@@ -11,6 +12,19 @@ import { createPainter } from './paint';
 
 const STEPS = Array.from({ length: MAX_STEPS }, (_, i) => i);
 const HIT_NAMES = ['off', 'hit', 'accented hit'];
+
+/**
+ * The two rows under the grid: what the hits of the voice that is picked have beside being hits
+ * (model/rolls.ts). A click steps a hit through the values, as a click on a step does; where the
+ * voice has no hit there is nothing to set.
+ */
+type Lane = 'roll' | 'chance';
+const LANES: { lane: Lane; label: string; values: readonly number[]; title: string }[] = [
+  { lane: 'roll', label: 'Roll', values: ROLLS, title: 'Roll: play the hit 2, 3 or 4 times inside its step. Click a hit\'s step to step through them.' },
+  { lane: 'chance', label: 'Chance', values: CHANCES, title: 'Chance: the hit plays only some of the times it comes round, 75, 50 or 25 in a hundred. Click a hit\'s step to step through them.' },
+];
+/** What a hit has beside being a hit, in words (nothing when it is a plain hit). */
+const extrasInWords = (roll: number, chance: number) => (roll > 1 ? `, played ${roll} times` : '') + (chance < 100 ? `, ${chance}% chance` : '');
 
 export function DrumModule(props: { device: DrumId }) {
   const { state } = useStore();
@@ -70,6 +84,23 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
   const length = () => pattern().length;
   const { isPlaying } = usePlayStep(d, length);
   const hit = (v: number, s: number) => pattern().rows[v][s];
+  const roll = (v: number, s: number) => (hit(v, s) ? rollAt(pattern(), v, s) : 1);
+  const chance = (v: number, s: number) => (hit(v, s) ? chanceAt(pattern(), v, s) : 100);
+  const laneValue = (lane: Lane, s: number) => (lane === 'roll' ? roll(props.voice, s) : chance(props.voice, s));
+  const setLane = (lane: Lane, s: number, value: number) => {
+    if (!hit(props.voice, s) || laneValue(lane, s) === value) return;
+    if (lane === 'roll') actions.setDrumRoll(d, props.voice, s, value);
+    else actions.setDrumChance(d, props.voice, s, value);
+  };
+  /** The value after the one a step has: a click steps through them and comes round. */
+  const nextInLane = (lane: Lane, s: number) => {
+    const values = LANES.find((l) => l.lane === lane)!.values;
+    return values[(values.indexOf(laneValue(lane, s)) + 1) % values.length];
+  };
+  // A drag along a lane gives the hits it passes the value the first one got.
+  const lanePainter = createPainter<{ lane: Lane; value: number }>((cell, v) => {
+    if (cell.dataset.lane === v.lane) setLane(v.lane, Number(cell.dataset.step), v.value);
+  });
 
   // Last painted cell, so a fast drag that skips cells still fills the steps in between.
   let last: { v: number; s: number } | null = null;
@@ -101,7 +132,10 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
       role="grid"
       aria-label={`${TRACK_LABELS[d]} steps`}
       onKeyDown={gridKeyNav}
-      onPointerOver={(e) => painter.over(e)}
+      onPointerOver={(e) => {
+        painter.over(e);
+        lanePainter.over(e);
+      }}
     >
       <div class="drum-row drum-head" aria-hidden="true">
         <span class="voice-name-head" />
@@ -148,6 +182,8 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
                     data-voice={vi()}
                     data-step={s}
                     data-hit={hit(vi(), s)}
+                    data-roll={roll(vi(), s) > 1 ? roll(vi(), s) : undefined}
+                    data-chance={chance(vi(), s) < 100 ? chance(vi(), s) : undefined}
                     classList={{
                       hit: hit(vi(), s) === 1,
                       acc: hit(vi(), s) === 2,
@@ -155,7 +191,7 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
                       beyond: s >= length(),
                       beat: s % 4 === 0,
                     }}
-                    aria-label={`${VOICE_LABELS[voice]} step ${s + 1}: ${HIT_NAMES[hit(vi(), s)]}`}
+                    aria-label={`${VOICE_LABELS[voice]} step ${s + 1}: ${HIT_NAMES[hit(vi(), s)]}${extrasInWords(roll(vi(), s), chance(vi(), s))}`}
                     onPointerDown={(e) => {
                       if (e.button !== 0) return;
                       e.preventDefault();
@@ -170,6 +206,60 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
                     }}
                   />
                 )}
+              </Index>
+            </div>
+          </div>
+        )}
+      </For>
+      <For each={LANES}>
+        {(l, li) => (
+          <div class="drum-row drum-lane" role="row" data-lane-row={l.lane}>
+            <span class="lane-name" title={`${l.title}\nThe row is for the voice that is picked: ${VOICE_LABELS[voices[props.voice]]}.`}>
+              {l.label}
+            </span>
+            <div class="drum-cells">
+              <Index each={STEPS}>
+                {(_, s) => {
+                  const has = () => hit(props.voice, s) !== 0;
+                  const value = () => laneValue(l.lane, s);
+                  const set = () => has() && value() !== l.values[0];
+                  return (
+                    <button
+                      type="button"
+                      class="lane-cell"
+                      role="gridcell"
+                      tabIndex={-1}
+                      data-r={voices.length + li()}
+                      data-c={s}
+                      data-paint=""
+                      data-track={d}
+                      data-lane={l.lane}
+                      data-step={s}
+                      data-value={value()}
+                      aria-disabled={!has()}
+                      classList={{ set: set(), none: !has(), beyond: s >= length(), beat: s % 4 === 0 }}
+                      aria-label={
+                        has()
+                          ? `${l.label} of ${VOICE_LABELS[voices[props.voice]]} step ${s + 1}: ${l.lane === 'roll' ? (value() > 1 ? `${value()} times` : 'once') : `${value()}%`}`
+                          : `${l.label} of ${VOICE_LABELS[voices[props.voice]]} step ${s + 1}: no hit`
+                      }
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        if (!has()) return;
+                        const next = nextInLane(l.lane, s);
+                        setLane(l.lane, s, next);
+                        lanePainter.start(e, { lane: l.lane, value: next }, gridEl);
+                      }}
+                      onClick={(e) => {
+                        // Keyboard activation (pointer clicks are handled on pointerdown).
+                        if (e.detail === 0 && has()) setLane(l.lane, s, nextInLane(l.lane, s));
+                      }}
+                    >
+                      {set() ? value() : ''}
+                    </button>
+                  );
+                }}
               </Index>
             </div>
           </div>

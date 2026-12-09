@@ -5,7 +5,11 @@
  * stores only what differs from an empty song:
  *   - params at their default value are omitted;
  *   - empty patterns are omitted; bass and chord steps are packed into one integer each, drum
- *     rows into digit strings with trailing zeros trimmed, pcf steps into a 16-bit mask;
+ *     rows into digit strings with trailing zeros trimmed, pcf steps into a 16-bit mask; the
+ *     rolls and chances of drum hits follow the rows as one flat list, [place, roll, chance, ...]
+ *     with place = voice * 16 + step, only for the hits that have one, and only when any has
+ *     (a link made before there were rolls has no such list, and an app from before them reads
+ *     a link that has one as the same pattern without them);
  *   - the arrangement is run-length encoded per track;
  *   - automation is grouped per param as flat [t, v, t, v, ...] lists, without the t = 0 anchors
  *     (normalizeSong rebuilds them from params).
@@ -36,6 +40,7 @@ import {
 } from './types';
 import { SongFormatError, normalizeSong } from './serialize';
 import { isPatternEmpty } from './ops';
+import { chanceAt, drumTable, rollAt } from './rolls';
 
 export const SHARE_FORMAT = '3';
 /** Refuse links whose decompressed payload is larger than this (zip-bomb guard). */
@@ -141,7 +146,15 @@ function compactPatterns(song: Song, track: TrackId): PatternEntry[] | undefined
     }
     if (len === null && isPatternEmpty(p)) return;
     if (track === 'drumA' || track === 'drumB') {
-      out.push([i, len, ...(p as DrumPattern).rows.map((r) => r.join('').replace(/0+$/, ''))]);
+      const d = p as DrumPattern;
+      const extras: number[] = [];
+      d.rows.forEach((row, v) =>
+        row.forEach((_, s) => {
+          if (rollAt(d, v, s) !== 1 || chanceAt(d, v, s) !== 100) extras.push(v * MAX_STEPS + s, rollAt(d, v, s), chanceAt(d, v, s));
+        }),
+      );
+      const rows = d.rows.map((r) => r.join('').replace(/0+$/, ''));
+      out.push(extras.length ? [i, len, ...rows, extras] : [i, len, ...rows]);
     } else {
       out.push([i, len, (p as PcfPattern).steps.reduce((m, on, k) => (on ? m | (1 << k) : m), 0)]);
     }
@@ -219,13 +232,29 @@ function fromCompact(c: unknown, version: number): unknown {
       } else if (t === 'chord') {
         list[i] = { length, steps: data.slice(0, MAX_STEPS).map(unpackChordStep) };
       } else if (t === 'drumA' || t === 'drumB') {
-        list[i] = {
+        const voices = KIT_VOICES[t as DrumId].length;
+        const pattern: Record<string, unknown> = {
           length,
           rows: KIT_VOICES[t as DrumId].map((_, v) => {
             const s = typeof data[v] === 'string' ? (data[v] as string).slice(0, MAX_STEPS) : '';
             return Array.from({ length: MAX_STEPS }, (_, k) => Number(s[k] ?? 0));
           }),
         };
+        // The rolls and chances of the hits, when the pattern has any (normalizeSong checks them).
+        const extras = data[voices];
+        if (Array.isArray(extras)) {
+          const rolls = drumTable(voices, 1);
+          const chance = drumTable(voices, 100);
+          for (let k = 0; k + 2 < extras.length; k += 3) {
+            const place: unknown = extras[k];
+            if (typeof place !== 'number' || !Number.isInteger(place) || place < 0 || place >= voices * MAX_STEPS) continue;
+            rolls[Math.floor(place / MAX_STEPS)][place % MAX_STEPS] = extras[k + 1] as number;
+            chance[Math.floor(place / MAX_STEPS)][place % MAX_STEPS] = extras[k + 2] as number;
+          }
+          pattern.rolls = rolls;
+          pattern.chance = chance;
+        }
+        list[i] = pattern;
       } else {
         const mask = typeof data[0] === 'number' ? data[0] : 0;
         list[i] = { length, steps: Array.from({ length: MAX_STEPS }, (_, k) => ((mask >> k) & 1) === 1) };

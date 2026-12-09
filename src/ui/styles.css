@@ -1951,6 +1951,86 @@ span.audio-chip {
   background: #fff;
 }
 
+/* A hit that is rolled says into how many; a hit with a chance is striped. */
+.drum-cell[data-roll]::after {
+  content: attr(data-roll);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(0, 0, 0, 0.78);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.drum-cell[data-chance]:not(.playing) {
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(15, 16, 18, 0.62) 3px 6px);
+}
+
+/* The rows under the grid: the rolls and the chances of the hits of the voice that is picked. */
+.drum-row:not(.drum-lane) + .drum-lane {
+  margin-top: 5px;
+}
+
+.lane-name {
+  flex: none;
+  width: var(--gutter);
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.lane-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--cell);
+  color: var(--ink-2);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+
+.lane-cell.beat:not(:first-child) {
+  margin-left: 5px;
+}
+
+.lane-cell:hover {
+  background: var(--cell-lit);
+}
+
+/* Where the voice has no hit there is nothing to set. */
+.lane-cell.none,
+.lane-cell.none:hover {
+  background: color-mix(in srgb, var(--cell) 45%, transparent);
+  cursor: default;
+}
+
+.lane-cell.set,
+.lane-cell.set:hover {
+  background: color-mix(in srgb, var(--hue) 30%, #17181a);
+  color: var(--ink);
+}
+
+.lane-cell.beyond {
+  opacity: 0.28;
+}
+
 /* --- filter trigger row --- */
 
 /* The trigger row is the whole pattern, so its keys take the height the window has. */
@@ -4061,8 +4141,14 @@ span.audio-chip {
   }
 
   .rack .voice-name,
-  .rack .drum-cell {
+  .rack .drum-cell,
+  .rack .lane-cell {
     height: auto;
+  }
+
+  .rack .lane-cell {
+    line-height: 1;
+    font-size: 9px;
   }
 
   .rack .pcf-steps {
@@ -4496,6 +4582,11 @@ span.audio-chip {
     font-size: 10px;
   }
 
+  .rack .lane-name {
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
+
   .rack .pattern-tools .stepper-caption {
     display: none;
   }
@@ -4504,6 +4595,7 @@ span.audio-chip {
   .note-cell,
   .flag-cell,
   .drum-cell,
+  .lane-cell,
   .pcf-cell,
   .chord-cell {
     touch-action: pan-y;

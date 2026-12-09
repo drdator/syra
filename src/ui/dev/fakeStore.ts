@@ -20,6 +20,7 @@ import {
 } from '../../model/ids';
 import { appendSections, blankLiveSong, dropSections, sectionAt } from '../../model/live';
 import { randomChordPattern } from '../../model/ops';
+import { drumTable } from '../../model/rolls';
 import { PARAMS, clampParam, paramSpec, type ParamId } from '../../model/params';
 import { copySettings, pasteSettings, type SettingsClip } from '../../model/settings';
 import type { BassPattern, ChordPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
@@ -254,6 +255,15 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
 
   // ---------------------------------------------------------------- pattern helpers
   const selIdx = (t: TrackId) => state.song.selected[t];
+  /** One value of a drum pattern's rolls or chances; a table that says nothing any more is taken away. */
+  const setDrumExtra = (key: 'rolls' | 'chance', device: 'drumA' | 'drumB', voice: number, step: number, value: number) => {
+    const plain = key === 'rolls' ? 1 : 100;
+    const pat = unwrap(state.song.patterns[device][selIdx(device)]);
+    const table = pat[key] ? pat[key]!.map((r) => r.slice()) : drumTable(pat.rows.length, plain);
+    table[voice][step] = value;
+    const says = table.some((r) => r.some((x) => x !== plain));
+    setState('song', 'patterns', device, selIdx(device), key, (says ? table : undefined) as never);
+  };
   const editPattern = (t: TrackId, fn: (p: any) => void) => {
     snapshot();
     setState('song', 'patterns', t, selIdx(t), produce(fn));
@@ -273,11 +283,15 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
         const e = emptyPattern(t) as any;
         if (isBass || isChord) p.steps = e.steps;
         else if (t === 'pcf') p.steps = e.steps;
-        else p.rows = e.rows;
+        else {
+          p.rows = e.rows;
+          delete p.rolls;
+          delete p.chance;
+        }
       } else if (op === 'shiftLeft' || op === 'shiftRight') {
         const dir = op === 'shiftRight' ? 1 : -1;
         if (isBass || isChord || t === 'pcf') rotate(p.steps, p.length, dir);
-        else for (const r of p.rows) rotate(r, p.length, dir);
+        else for (const r of [...p.rows, ...(p.rolls ?? []), ...(p.chance ?? [])]) rotate(r, p.length, dir);
       } else if (op === 'transposeUp' || op === 'transposeDown') {
         const d = op === 'transposeUp' ? 1 : -1;
         for (const s of (p as BassPattern | ChordPattern).steps) {
@@ -306,6 +320,8 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
         } else if (t === 'pcf') {
           (p as PcfPattern).steps = Array.from({ length: MAX_STEPS }, () => Math.random() < 0.35);
         } else {
+          delete p.rolls;
+          delete p.chance;
           (p as DrumPattern).rows = p.rows.map((_: DrumHit[], v: number) =>
             Array.from({ length: MAX_STEPS }, () => {
               const r = Math.random();
@@ -481,6 +497,20 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     setDrumHit: (device, voice, step, hit) => {
       snapshot();
       setState('song', 'patterns', device, selIdx(device), 'rows', voice, step, hit);
+      if (hit === 0) {
+        setDrumExtra('rolls', device, voice, step, 1);
+        setDrumExtra('chance', device, voice, step, 100);
+      }
+    },
+    setDrumRoll: (device, voice, step, roll) => {
+      if (!state.song.patterns[device][selIdx(device)].rows[voice][step]) return;
+      snapshot();
+      setDrumExtra('rolls', device, voice, step, roll);
+    },
+    setDrumChance: (device, voice, step, percent) => {
+      if (!state.song.patterns[device][selIdx(device)].rows[voice][step]) return;
+      snapshot();
+      setDrumExtra('chance', device, voice, step, percent);
     },
     setPcfStep: (step, on) => {
       snapshot();

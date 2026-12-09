@@ -7,6 +7,9 @@
  *    and with channel filters;
  *  - the arpeggiator: songs with it on, each beside the same song with it off and every chord
  *    written out as the one note it is to strike, which must render the very same samples;
+ *  - drum rolls: songs with rolled hits, each beside the same song at as many times the tempo
+ *    with every hit of a roll written out as a hit of its own, which must render the very same
+ *    samples; and songs with hits that have a chance, beside the same songs without it;
  *  - "live" sessions: lists of protocol messages and process() calls, as an AudioWorklet gets
  *    them. Some of them play the arrangement's sections live: latched knobs and tempo, hold,
  *    advance and skip, a tempo track, and several messages in one batch.
@@ -20,7 +23,8 @@ import { DEMO_SONGS } from '../../src/model/demo';
 import { createEmptySong, emptyChordStep } from '../../src/model/factory';
 import { CHORD_BASE_NOTE, KIT_VOICES, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from '../../src/model/ids';
 import { PARAMS, PARAM_COUNT, paramMax } from '../../src/model/params';
-import type { AnyPattern, Arrangement, AutomationEvent, ChordPattern, ChordStep, Section, Song, TempoPoint } from '../../src/model/types';
+import { drumPattern, rollAt } from '../../src/model/rolls';
+import type { AnyPattern, Arrangement, AutomationEvent, ChordPattern, ChordStep, DrumHit, DrumPattern, Section, Song, TempoPoint } from '../../src/model/types';
 import { scenarioRng, writeJson } from './write';
 
 // ---------------------------------------------------------------------------------------------
@@ -435,6 +439,154 @@ describe('core scenarios: the arpeggiator', () => {
       }
     });
     writeJson('core_arps', index);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Drum rolls and chances
+// ---------------------------------------------------------------------------------------------
+//
+// A hit rolled into n plays n times, evenly over its step. That is said a second time here, by a
+// song at n times the tempo in which each of those hits is a hit of its own: a step of the first
+// song is n steps of the second, and a bar of it n bars. The two must render the same samples.
+// The tempos are picked so that a step of either song is a number of frames that a float holds
+// exactly (at 44.1 and at 48 kHz): then the two songs agree on the frame of every hit.
+
+interface RollRender {
+  name: string;
+  /** The song with rolls; the same at `roll` times the tempo with the hits written out; the same without the rolls. */
+  on: string;
+  notes: string;
+  off: string;
+  roll: number;
+  patternMode: boolean;
+  bars: number;
+  tail: number;
+  sampleRate: number;
+}
+
+interface ChanceRender {
+  name: string;
+  /** The song with chances; the same with every hit sure. */
+  on: string;
+  sure: string;
+  patternMode: boolean;
+  bars: number;
+  tail: number;
+  sampleRate: number;
+}
+
+const DRUM_KITS = ['drumA', 'drumB'] as const;
+
+/** A song with nothing but drums in it, and nothing in its sound that goes by the tempo. */
+function drumSong(tempo: number, bars: number): Song {
+  const song = createEmptySong();
+  song.tempo = tempo;
+  song.shuffle = 0;
+  for (const d of DRUM_KITS) {
+    song.params[`${d}.delaySend`] = 0;
+    song.params[`${d}.duck`] = 0;
+    song.params[`${d}.reverbSend`] = 0.3;
+  }
+  song.arrangement.length = bars;
+  for (const t of TRACK_IDS) song.arrangement.tracks[t] = new Array<number>(bars).fill(-1);
+  song.arrangement.loop = { enabled: false, start: 0, end: bars };
+  return song;
+}
+
+/** A drum pattern with hits here and there, some of them accented. */
+function drumRows(rnd: Rnd, kit: (typeof DRUM_KITS)[number], density: number): DrumHit[][] {
+  return KIT_VOICES[kit].map(() => Array.from({ length: MAX_STEPS }, () => (rnd() < density ? (rnd() < 0.3 ? 2 : 1) : 0) as DrumHit));
+}
+
+describe('core scenarios: drum rolls and chances', () => {
+  it('songs with rolls beside the same songs with the hits written out, and songs with chances', () => {
+    const rolls: RollRender[] = [];
+    // Tempos at which a step, and a step of the song n times as fast, are whole or binary
+    // fractions of frames at both sample rates.
+    [
+      { roll: 2, tempo: 120 },
+      { roll: 3, tempo: 50 },
+      { roll: 4, tempo: 60 },
+    ].forEach(({ roll, tempo }, k) => {
+      for (const n of [0, 1]) {
+        const rnd = scenarioRng(0xd70 + 53 * k + 11 * n);
+        const bars = 2 + n;
+        const sources = 2;
+        const on = drumSong(tempo, bars);
+        for (const d of DRUM_KITS) {
+          for (let i = 0; i < sources; i++) {
+            const rows = drumRows(rnd, d, 0.16);
+            // Half of the hits are rolled; the others are the one hit.
+            on.patterns[d][i] = drumPattern(MAX_STEPS, rows, rows.map((row) => row.map((h) => (h && rnd() < 0.5 ? roll : 1))));
+          }
+          on.arrangement.tracks[d] = Array.from({ length: bars }, () => int(rnd, sources));
+        }
+        expect(DRUM_KITS.some((d) => on.patterns[d].some((p) => p.rolls)), 'a roll in the song').toBe(true);
+
+        // The same, at `roll` times the tempo: step `m` of a bar's `roll` bars is hit `m % roll`
+        // of step `m / roll` of the bar.
+        const notes = drumSong(tempo * roll, bars * roll);
+        for (const d of DRUM_KITS) {
+          on.arrangement.tracks[d].forEach((source, bar) => {
+            const p = on.patterns[d][source];
+            for (let j = 0; j < roll; j++) {
+              const rows = p.rows.map((row, v) =>
+                Array.from({ length: MAX_STEPS }, (_, pos) => {
+                  const m = j * MAX_STEPS + pos;
+                  const step = Math.floor(m / roll);
+                  return (m % roll < rollAt(p, v, step) ? row[step] : 0) as DrumHit;
+                }),
+              );
+              notes.patterns[d][bar * roll + j] = { length: MAX_STEPS, rows };
+              notes.arrangement.tracks[d][bar * roll + j] = bar * roll + j;
+            }
+          });
+        }
+        expect(bars * roll, 'a pattern for every bar of the faster song').toBeLessThanOrEqual(PATTERN_COUNT);
+        const off: Song = JSON.parse(JSON.stringify(on)) as Song;
+        for (const d of DRUM_KITS) for (const p of off.patterns[d]) delete (p as DrumPattern).rolls;
+
+        const name = `core_roll_${roll}_${n}`;
+        writeJson(`${name}_on`, on);
+        writeJson(`${name}_notes`, notes);
+        writeJson(`${name}_off`, off);
+        rolls.push({ name, on: `${name}_on`, notes: `${name}_notes`, off: `${name}_off`, roll, patternMode: false, bars, tail: 1, sampleRate: (k + n) % 2 === 0 ? 48000 : 44100 });
+      }
+    });
+    writeJson('core_rolls', rolls);
+
+    // Chances: a closed hat on every step and a few other voices, each hit with its chance. In
+    // song mode and in pattern mode (where the pattern goes round and no round is the same).
+    const chances: ChanceRender[] = [];
+    [25, 50, 75].forEach((percent, k) => {
+      for (const patternMode of [false, true]) {
+        const rnd = scenarioRng(0xc4a + 29 * k + (patternMode ? 7 : 0));
+        const bars = 4;
+        const on = drumSong(126 + 3 * k, bars);
+        for (const d of DRUM_KITS) {
+          const rows = drumRows(rnd, d, 0.1);
+          rows[KIT_VOICES[d].indexOf('ch')] = new Array<DrumHit>(MAX_STEPS).fill(1);
+          // A third of the hits roll as well: a roll plays whole or not at all.
+          const p = drumPattern(
+            patternMode ? 13 : MAX_STEPS,
+            rows,
+            rows.map((row) => row.map((h) => (h && rnd() < 0.33 ? 2 + int(rnd, 3) : 1))),
+            rows.map((row) => row.map((h) => (h ? percent : 100))),
+          );
+          on.patterns[d][3] = p;
+          on.selected[d] = 3;
+          on.arrangement.tracks[d] = new Array<number>(bars).fill(3);
+        }
+        const sure: Song = JSON.parse(JSON.stringify(on)) as Song;
+        for (const d of DRUM_KITS) for (const p of sure.patterns[d]) delete (p as DrumPattern).chance;
+        const name = `core_chance_${percent}_${patternMode ? 'pattern' : 'song'}`;
+        writeJson(`${name}_on`, on);
+        writeJson(`${name}_sure`, sure);
+        chances.push({ name, on: `${name}_on`, sure: `${name}_sure`, patternMode, bars, tail: 1, sampleRate: k % 2 === 0 ? 44100 : 48000 });
+      }
+    });
+    writeJson('core_chances', chances);
   });
 });
 

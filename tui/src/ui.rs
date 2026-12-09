@@ -427,7 +427,9 @@ fn footer(cv: &mut Cv, app: &App, area: Rect) {
         (Tab::Song, 1) => "←→ bar  - = pattern  Enter put  x silence  c v bar  [ ] length  l loop  b start  e edit",
         (Tab::Effects, _) | (_, 0) => "↑↓ choose  ←→ turn  ⇧←→ far  Enter switch  ⌫ default  Tab pane",
         (Tab::Filter, _) => "←→ step  Enter trigger  , . pattern  [ ] length  { } shift  r random  X clear",
-        (Tab::DrumA | Tab::DrumB, _) => "arrows  Enter hit  a accent  , . pattern  [ ] length  r random  Tab pane",
+        (Tab::DrumA | Tab::DrumB, _) => {
+            "arrows  Enter hit  a accent  * roll  % chance  , . pattern  [ ] length  r random  Tab pane"
+        }
         _ => "arrows  Enter note  - = pitch  a accent  s slide  o octave",
     };
     let fixed = "? keys  q quit";
@@ -832,11 +834,30 @@ fn grid(cv: &mut Cv, app: &mut App, view: &mut View, r: Rect, cw: u16) {
                         _ => (String::new(), INK4),
                     }
                 }
-                (Pattern::Drums { rows, .. }, Row::Voice(v)) => match rows[*v][col] {
-                    0 => (String::new(), INK4),
-                    1 => (block(cw, false), hue),
-                    _ => (block(cw, false), bright),
-                },
+                (Pattern::Drums { rows, rolls, chance, .. }, Row::Voice(v)) => {
+                    // A hit with a chance is a lighter block, the lighter the lower the chance;
+                    // a rolled hit ends in the number of times it plays.
+                    let mut glyph = block(cw, false);
+                    if chance[*v][col] < 100 {
+                        let shade = if chance[*v][col] >= 75 {
+                            "▓"
+                        } else if chance[*v][col] >= 50 {
+                            "▒"
+                        } else {
+                            "░"
+                        };
+                        glyph = glyph.replace(['█', '▌'], shade);
+                    }
+                    if rolls[*v][col] > 1 {
+                        let keep = glyph.chars().count().saturating_sub(if cw > 2 { 2 } else { 1 });
+                        glyph = glyph.chars().take(keep).chain(rolls[*v][col].to_string().chars()).collect();
+                    }
+                    match rows[*v][col] {
+                        0 => (String::new(), INK4),
+                        1 => (glyph, hue),
+                        _ => (glyph, bright),
+                    }
+                }
                 (Pattern::Trigs { steps, .. }, _) if steps[col] => (block(cw, false), hue),
                 _ => (String::new(), INK4),
             };
@@ -1093,6 +1114,9 @@ pub const HELP: &[&str] = &[
     "  - =              the note a semitone down or up; the chord; a softer or",
     "                   harder drum hit",
     "  a   s   o        accent, slide (tie on chords), octave of the step",
+    "  *   %            a drum hit: played 2, 3 or 4 times in its step (it ends in",
+    "                   the number); played 75, 50 or 25 times in a hundred (a",
+    "                   lighter block)",
     "  Backspace        clear the step",
     "  , .              the pattern before, the next one;  < >  the bank",
     "  [ ]              fewer steps, more steps",

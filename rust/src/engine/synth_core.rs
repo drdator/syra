@@ -30,7 +30,9 @@
 use serde_json::{json, Value};
 
 use super::channel_filter::ChannelFilter;
-use super::chords::{arp_step, chord_notes, ARP_OFF, ARP_RATE_DEFAULT, ARP_RATE_SIXTHS, CHORD_COUNT, STEP_SIXTHS};
+use super::chords::{
+    arp_step, chord_notes, place_hash, ARP_OFF, ARP_RATE_DEFAULT, ARP_RATE_SIXTHS, CHORD_COUNT, STEP_SIXTHS,
+};
 use super::ducker::{duck_depth_for, Ducker};
 use super::ids::{DEVICE_IDS, MAX_SONG_BARS, MAX_STEPS, MAX_TEMPO, MIN_TEMPO, PATTERN_COUNT, TRACK_IDS};
 use super::insert_slot::InsertSlot;
@@ -70,6 +72,10 @@ const CHORD_AUDITION_STEPS: f64 = 2.0;
 const T_EPS: f64 = 1e-9;
 /// Where the bass drum sits among the voices of each kit: its hits can set off the duck.
 const BD_VOICE: [usize; 2] = [0, 0];
+/// Room for the voices of a kit in the tables of the drum rolls.
+const ROLL_VOICES: usize = 16;
+/// What tells the hash of a drum hit's chance from the other uses of the same hash.
+const CHANCE_SALT: i64 = 0x2545_f491;
 /// duck.source = 0; 1 and 2 are the kits.
 const DUCK_ON_BEAT: i32 = 0;
 /// Gain smoothing time constant.
@@ -411,6 +417,13 @@ pub struct SynthCore {
     arp_due_note: f64,
     arp_due_accent: bool,
     arp_due_tie: bool,
+    /// Drum rolls: the hits a voice is still to play inside the step that fired last. A voice
+    /// rolled into `roll_of` hits has played `roll_done` of them; `rolling` counts the voices
+    /// with hits left (0: nothing to look for). Indexed [kit * ROLL_VOICES + voice].
+    roll_of: [u8; 2 * ROLL_VOICES],
+    roll_done: [u8; 2 * ROLL_VOICES],
+    roll_accent: [bool; 2 * ROLL_VOICES],
+    rolling: usize,
 
     // --- automation ------------------------------------------------------------------------
     auto_cursor: usize,
@@ -552,6 +565,10 @@ impl SynthCore {
             arp_due_note: 0.0,
             arp_due_accent: false,
             arp_due_tie: false,
+            roll_of: [0; 2 * ROLL_VOICES],
+            roll_done: [0; 2 * ROLL_VOICES],
+            roll_accent: [false; 2 * ROLL_VOICES],
+            rolling: 0,
             auto_cursor: 0,
             chase_val: vec![0.0; n],
             chase_set: vec![false; n],
@@ -1141,6 +1158,9 @@ impl SynthCore {
                 self.arp_strike(self.arp_due_note, self.arp_due_accent, self.arp_due_tie);
                 any = true;
             }
+            if self.playing && self.rolling > 0 && self.run_rolls(now) {
+                any = true;
+            }
             if self.playing && self.clock.next_fire_frame(now) <= now {
                 self.fire_step();
                 any = true;
@@ -1188,6 +1208,16 @@ impl SynthCore {
             let f = self.arp_due_frame();
             if f < next {
                 next = f;
+            }
+        }
+        if self.playing && self.rolling > 0 {
+            for i in 0..2 * ROLL_VOICES {
+                if self.roll_done[i] < self.roll_of[i] {
+                    let f = self.roll_frame(i);
+                    if f < next {
+                        next = f;
+                    }
+                }
             }
         }
         if self.playing && self.q_count > 0 {
@@ -1532,7 +1562,9 @@ impl SynthCore {
                 self.prev_slide[G_CHORD] = false;
             }
         }
-        // Drum kits.
+        // Drum kits. What a roll of the step before had left to play is not played: with a sudden
+        // change of tempo the step can be over before its hits.
+        self.end_rolls();
         for k in 0..2 {
             let t = 2 + k;
             let p = self.active[t];
@@ -1542,15 +1574,39 @@ impl SynthCore {
             let i = self.pattern_step(t, p as usize, s, pos_in_bar);
             let voices = KIT_VOICE_COUNT[k];
             let base = p as usize * voices * MAX_STEPS + i;
+            let mut bass_drum = false;
             for v in 0..voices {
-                let h = self.song.drum_hits[k][base + v * MAX_STEPS];
-                if h != 0 {
-                    self.kit_trigger(k, v, h == 2);
+                let at = base + v * MAX_STEPS;
+                let h = self.song.drum_hits[k][at];
+                if h == 0 {
+                    continue;
+                }
+                // A hit with a chance plays or not by the place it has in what has been played
+                // since the start: another answer every time round a loop, and the same answer
+                // every time the same thing is played from the start (a song exported twice).
+                let chance = self.song.drum_chance[k][at];
+                if chance < 100 {
+                    let place = (clock_step * 32 + (k * ROLL_VOICES + v) as i64) ^ CHANCE_SALT;
+                    if place_hash(place) % 100 >= chance as u32 {
+                        continue;
+                    }
+                }
+                self.kit_trigger(k, v, h == 2);
+                bass_drum |= v == BD_VOICE[k];
+                // A roll: this was the first of its hits; the others are due inside the step.
+                let roll = self.song.drum_rolls[k][at];
+                if roll > 1 {
+                    let r = k * ROLL_VOICES + v;
+                    self.roll_of[r] = roll;
+                    self.roll_done[r] = 1;
+                    self.roll_accent[r] = h == 2;
+                    self.rolling += 1;
                 }
             }
-            // The duck, when it follows this kit's bass drum: on every hit of it, soft or accented,
-            // and whether or not the kit is heard (a muted kit still pumps the others).
-            if self.duck_source == k as i32 + 1 && self.song.drum_hits[k][base + BD_VOICE[k] * MAX_STEPS] != 0 {
+            // The duck, when it follows this kit's bass drum: on every hit of it that plays, soft
+            // or accented, and whether or not the kit is heard (a muted kit still pumps the
+            // others). A roll ducks once, with its first hit.
+            if self.duck_source == k as i32 + 1 && bass_drum {
                 self.ducker.trigger(4.0 * self.clock.step_samples);
             }
         }
@@ -1610,6 +1666,44 @@ impl SynthCore {
         }
     }
 
+    /// Frame of the next hit of the roll in slot `i` (kit * ROLL_VOICES + voice): its hits are
+    /// evenly apart from the time of the step that fired last to the time of the next one.
+    fn roll_frame(&self, i: usize) -> f64 {
+        let from = self.clock.fire_time(self.last_clock_step);
+        let to = self.clock.fire_time(self.last_clock_step + 1);
+        let f = ceil_frame(from + (to - from) * self.roll_done[i] as f64 / self.roll_of[i] as f64);
+        if f < self.now {
+            self.now
+        } else {
+            f
+        }
+    }
+
+    /// Play the hits of the rolls that are due at `now`. Returns true if any was.
+    fn run_rolls(&mut self, now: f64) -> bool {
+        let mut any = false;
+        for i in 0..2 * ROLL_VOICES {
+            if self.roll_done[i] < self.roll_of[i] && self.roll_frame(i) <= now {
+                self.kit_trigger(i / ROLL_VOICES, i % ROLL_VOICES, self.roll_accent[i]);
+                self.roll_done[i] += 1;
+                if self.roll_done[i] >= self.roll_of[i] {
+                    self.roll_of[i] = 0;
+                    self.rolling -= 1;
+                }
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// Drop what the drum rolls have left to play.
+    fn end_rolls(&mut self) {
+        if self.rolling > 0 {
+            self.roll_of.fill(0);
+            self.rolling = 0;
+        }
+    }
+
     fn kit_trigger(&mut self, k: usize, voice: usize, accent: bool) {
         if k == 0 {
             self.kit_a.trigger(voice, accent);
@@ -1655,6 +1749,7 @@ impl SynthCore {
             self.prev_slide[g] = false;
         }
         self.arp_due = 0;
+        self.end_rolls();
     }
 
     /// Gate off on a gated instrument: a bass, or the chord synth.

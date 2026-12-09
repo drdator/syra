@@ -52,6 +52,7 @@ import type {
   TempoPoint,
 } from '../model/types';
 import { createEmptySong } from '../model/factory';
+import { MAX_ROLL, drumPatternFor, drumTable } from '../model/rolls';
 import {
   chaseAt,
   ensureAnchor,
@@ -1239,7 +1240,39 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     const idx = state.song.selected[device];
     if (state.song.patterns[device][idx].rows[voiceIndex][step] === h) return;
     checkpoint();
-    setState('song', 'patterns', device, idx, 'rows', voiceIndex, step, h);
+    batch(() => {
+      setState('song', 'patterns', device, idx, 'rows', voiceIndex, step, h);
+      // A roll and a chance belong to the hit: they go with it.
+      if (h === 0) for (const key of ['rolls', 'chance'] as const) writeDrumExtra(device, idx, key, voiceIndex, step, DRUM_EXTRAS[key].plain);
+    });
+    pushPattern(device, idx);
+  }
+
+  /** The two things a hit can have beside being a hit (model/rolls.ts), with their range and what says nothing. */
+  const DRUM_EXTRAS = { rolls: { lo: 1, hi: MAX_ROLL, plain: 1 }, chance: { lo: 1, hi: 100, plain: 100 } } as const;
+
+  /** Write one value of a pattern's rolls or chances; a table that says nothing any more is taken away. */
+  function writeDrumExtra(device: DrumId, idx: number, key: 'rolls' | 'chance', voiceIndex: number, step: number, value: number) {
+    const { plain } = DRUM_EXTRAS[key];
+    const had = unwrap(state.song.patterns[device][idx])[key];
+    if ((had?.[voiceIndex]?.[step] ?? plain) === value) return;
+    const table = had ? had.map((r) => r.slice()) : drumTable(KIT_VOICES[device].length, plain);
+    table[voiceIndex][step] = value;
+    const says = table.some((r) => r.some((x) => x !== plain));
+    setState('song', 'patterns', device, idx, key, (says ? reconcile(table) : undefined) as never);
+  }
+
+  function setDrumExtra(key: 'rolls' | 'chance', device: DrumId, voiceIndex: number, step: number, value: number) {
+    if (!isDrumTrack(device) || !validStep(step) || !Number.isFinite(value)) return;
+    if (!Number.isInteger(voiceIndex) || voiceIndex < 0 || voiceIndex >= KIT_VOICES[device].length) return;
+    const { lo, hi, plain } = DRUM_EXTRAS[key];
+    const v = Math.max(lo, Math.min(hi, Math.round(value)));
+    const idx = state.song.selected[device];
+    const p = state.song.patterns[device][idx];
+    if (!p.rows[voiceIndex][step]) return; // it belongs to a hit
+    if ((p[key]?.[voiceIndex]?.[step] ?? plain) === v) return;
+    checkpoint();
+    writeDrumExtra(device, idx, key, voiceIndex, step, v);
     pushPattern(device, idx);
   }
 
@@ -1399,12 +1432,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     else if (clip.kind === 'pcf' && track === 'pcf') next = clonePattern(clip.pattern);
     else if (clip.kind === 'chord' && isChordTrack(track)) next = clonePattern(clip.pattern);
     else if (clip.kind === 'drum' && isDrumTrack(track)) {
-      const src = clip.pattern;
       // Rows map by voice index; voices the source lacks stay empty.
-      next = {
-        length: src.length,
-        rows: KIT_VOICES[track].map((_, v) => (src.rows[v] ? src.rows[v].slice() : new Array<DrumHit>(MAX_STEPS).fill(0))),
-      };
+      next = drumPatternFor(track, clip.pattern);
     } else return;
     replacePattern(track, idx, next);
   }
@@ -1720,6 +1749,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     beginStroke,
     endStroke,
     setDrumHit,
+    setDrumRoll: (device, voiceIndex, step, roll) => setDrumExtra('rolls', device, voiceIndex, step, roll),
+    setDrumChance: (device, voiceIndex, step, percent) => setDrumExtra('chance', device, voiceIndex, step, percent),
     setPcfStep,
     setPatternLength,
     patternOp,

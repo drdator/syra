@@ -41,6 +41,7 @@ import {
   type TempoPoint,
 } from './types';
 import { DEFAULT_SONG_BARS, DEFAULT_TEMPO } from './factory';
+import { drumPattern, tidyRolls } from './rolls';
 
 export class SongFormatError extends Error {
   constructor(message: string) {
@@ -127,13 +128,15 @@ function normHit(x: unknown): DrumHit {
 function normDrumPattern(kit: DrumId, x: unknown): DrumPattern {
   const o = isObj(x) ? x : {};
   const rows = arr(o.rows);
-  return {
-    length: normLength(o.length),
-    rows: KIT_VOICES[kit].map((_, v) => {
+  return drumPattern(
+    normLength(o.length),
+    KIT_VOICES[kit].map((_, v) => {
       const row = arr(rows[v]);
       return Array.from({ length: MAX_STEPS }, (_, i) => normHit(row[i]));
     }),
-  };
+    o.rolls,
+    o.chance,
+  );
 }
 
 function normPcfPattern(x: unknown): PcfPattern {
@@ -328,6 +331,11 @@ export function songProblems(song: unknown): string[] {
         if (!Array.isArray(rows) || rows.length !== KIT_VOICES[t].length) return bad(`${t}[${i}].rows`);
         for (const r of rows) {
           if (!Array.isArray(r) || r.length !== MAX_STEPS || r.some((h) => h !== 0 && h !== 1 && h !== 2)) bad(`${t}[${i}] row`);
+        }
+        // Rolls and chances: left out, or as tidyRolls leaves them.
+        const kept = rows.every(Array.isArray) ? tidyRolls(rows, p.rolls, p.chance) : {};
+        for (const k of ['rolls', 'chance'] as const) {
+          if (k in p && JSON.stringify(p[k]) !== JSON.stringify(kept[k])) bad(`${t}[${i}].${k}`);
         }
       } else if (t === 'pcf') {
         if (!Array.isArray(p.steps) || p.steps.length !== MAX_STEPS || !p.steps.every(bits)) bad(`pcf[${i}].steps`);

@@ -39,7 +39,7 @@ cd rust && CARGO_TARGET_DIR=target/bass cargo test --no-default-features --featu
 | `kit_a`, `kit_b` | the drum kits: every voice, patterns, chokes, retriggers |
 | `fx_dyn` | distortion, half-band filters, compressor, limiter, with their internal state |
 | `fx_time` | delay, reverb, pattern filter |
-| `core` | the whole engine through the C API: offline renders of the demo songs, songs with the arpeggiator on against the same songs with its notes written out, live sessions of protocol messages (audio and every report), the same sessions behind the audio-callback host |
+| `core` | the whole engine through the C API: offline renders of the demo songs, songs with the arpeggiator on against the same songs with its notes written out, songs with drum rolls against the same songs with every hit of a roll written out (and songs with hits that have a chance), live sessions of protocol messages (audio and every report), the same sessions behind the audio-callback host |
 
 `core` also holds the engine to the app, which is written in TypeScript: the param registry
 (`src/model/params.ts`: the two talk in indexes into it) and the knob curves the app shows in real
