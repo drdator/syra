@@ -253,6 +253,102 @@ describe('document edits are forwarded with the narrowest call', () => {
     expect(engine.calls.length).toBe(n);
   });
 
+  it('a drum hit can be rolled and given a chance; both go with the hit', () => {
+    const { a, s, engine } = setup({ song: testSong() });
+    a.selectPattern('drumA', 6);
+    a.patternOp('drumA', 'clear');
+    const p = () => unwrap(s.song.patterns.drumA[6]);
+    const sent = () => engine.callsOf('setPattern').at(-1)!;
+    a.setDrumHit('drumA', 10, 3, 1);
+    a.setDrumHit('drumA', 10, 7, 2);
+    expect(Object.keys(p())).toEqual(['length', 'rows']);
+
+    // Where there is no hit there is nothing to roll.
+    let calls = engine.calls.length;
+    a.setDrumRoll('drumA', 10, 4, 3);
+    a.setDrumChance('drumA', 10, 4, 50);
+    a.setDrumRoll('drumA', 99, 3, 3);
+    a.setDrumRoll('drumA', 10, 99, 3);
+    a.setDrumRoll('drumA', 10, 3, NaN);
+    a.setDrumRoll('drumA', 10, 3, 1); // what it is already
+    a.setDrumChance('drumA', 10, 3, 100);
+    expect(engine.calls.length).toBe(calls);
+    expect(Object.keys(p())).toEqual(['length', 'rows']);
+
+    // A roll: the table comes with the first one, and the engine gets the pattern with it.
+    a.setDrumRoll('drumA', 10, 3, 3);
+    expect(p().rolls![10][3]).toBe(3);
+    expect(p().rolls!.flat().filter((x) => x !== 1)).toEqual([3]);
+    expect(p().chance).toBeUndefined();
+    expect(sent().slice(0, 2)).toEqual(['drumA', 6]);
+    expect(sent()[2]).toEqual(p());
+    expect((sent()[2] as { rolls: number[][] }).rolls).not.toBe(p().rolls);
+    // Out of range is brought in; a chance likewise.
+    a.setDrumRoll('drumA', 10, 7, 12);
+    expect(p().rolls![10][7]).toBe(4);
+    a.setDrumChance('drumA', 10, 7, 49.6);
+    expect(p().chance![10][7]).toBe(50);
+    a.setDrumChance('drumA', 10, 3, -3);
+    expect(p().chance![10][3]).toBe(1);
+    expect(sent()[2]).toEqual(p());
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+
+    // Each is a step to undo.
+    a.undo();
+    expect(p().chance![10][3]).toBe(100);
+    a.undo();
+    expect(p().chance).toBeUndefined();
+    expect(p().rolls![10][7]).toBe(4);
+    a.redo();
+    a.redo();
+    expect([p().chance![10][7], p().chance![10][3]]).toEqual([50, 1]);
+
+    // An accent keeps them; taking the hit away takes them along, and it comes back plain.
+    a.setDrumHit('drumA', 10, 3, 2);
+    expect([p().rolls![10][3], p().chance![10][3]]).toEqual([3, 1]);
+    a.setDrumHit('drumA', 10, 3, 0);
+    expect([p().rolls![10][3], p().chance![10][3]]).toEqual([1, 100]);
+    expect(sent()[2]).toEqual(p());
+    a.undo();
+    expect([p().rows[10][3], p().rolls![10][3], p().chance![10][3]]).toEqual([2, 3, 1]);
+    a.redo();
+    a.setDrumHit('drumA', 10, 3, 1);
+    expect([p().rolls![10][3], p().chance![10][3]]).toEqual([1, 100]);
+    // Back to plain values, a table that says nothing is gone.
+    a.setDrumRoll('drumA', 10, 7, 1);
+    expect(p().rolls).toBeUndefined();
+    expect(p().chance![10][7]).toBe(50);
+    a.setDrumHit('drumA', 10, 7, 0);
+    expect(Object.keys(p())).toEqual(['length', 'rows']);
+    expect(sent()[2]).toEqual(p());
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+
+    // The tools of the pattern: a shift moves them with the hits, a paste brings them (into the
+    // other kit too), clearing and randomizing start over.
+    a.setDrumHit('drumA', 10, 15, 1);
+    a.setDrumRoll('drumA', 10, 15, 2);
+    a.setDrumChance('drumA', 10, 15, 25);
+    a.patternOp('drumA', 'shiftRight');
+    expect([p().rows[10][0], p().rolls![10][0], p().chance![10][0], p().rolls![10][15]]).toEqual([1, 2, 25, 1]);
+    expect(sent()[2]).toEqual(p());
+    a.copyPattern('drumA');
+    a.selectPattern('drumB', 2);
+    a.pastePattern('drumB');
+    const other = unwrap(s.song.patterns.drumB[2]);
+    expect([other.rows[10][0], other.rolls![10][0], other.chance![10][0]]).toEqual([1, 2, 25]);
+    expect(other.rolls).not.toBe(p().rolls);
+    calls = engine.calls.length;
+    a.pastePattern('drumB'); // the same again: nothing to do
+    expect(engine.calls.length).toBe(calls);
+    a.patternOp('drumB', 'randomize');
+    expect(Object.keys(unwrap(s.song.patterns.drumB[2]))).toEqual(['length', 'rows']);
+    a.patternOp('drumA', 'clear');
+    expect(Object.keys(p())).toEqual(['length', 'rows']);
+    a.undo();
+    expect([p().rolls![10][0], p().chance![10][0]]).toEqual([2, 25]);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+  });
+
   it('several arrangement cells at once are one undo step', () => {
     const { a, s } = setup({ song: testSong() });
     a.setArrangementCell('drumB', 3, 7);

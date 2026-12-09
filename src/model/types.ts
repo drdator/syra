@@ -69,6 +69,16 @@ export interface DrumPattern {
   length: number;
   /** rows[voiceIndex][step]; one row per kit voice (KIT_A_VOICES / KIT_B_VOICES order), each MAX_STEPS long. */
   rows: DrumHit[][];
+  /**
+   * rolls[voiceIndex][step]: how many times the hit plays inside its step, 1 (once) to 4. Shaped
+   * like `rows`, and left out when no hit is rolled. See rolls.ts.
+   */
+  rolls?: number[][];
+  /**
+   * chance[voiceIndex][step]: the chance that the hit plays, in percent, 1 to 100 (always).
+   * Shaped like `rows`, and left out when every hit always plays. See rolls.ts.
+   */
+  chance?: number[][];
 }
 
 /** Trigger pattern for the pattern-controlled filter's envelope. */

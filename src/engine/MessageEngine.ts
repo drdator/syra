@@ -265,7 +265,12 @@ export abstract class MessageEngine implements Engine {
 function plainPattern(p: AnyPattern): AnyPattern {
   const src = p as unknown as Record<string, unknown>;
   if (Array.isArray(src.rows)) {
-    return { length: src.length as number, rows: (src.rows as unknown[][]).map((r) => Array.from(r ?? [])) } as AnyPattern;
+    const table = (x: unknown) => (x as unknown[][]).map((r) => Array.from(r ?? []));
+    const out: Record<string, unknown> = { length: src.length as number, rows: table(src.rows) };
+    // Rolls and chances of the hits: there only when the pattern has any.
+    if (Array.isArray(src.rolls)) out.rolls = table(src.rolls);
+    if (Array.isArray(src.chance)) out.chance = table(src.chance);
+    return out as unknown as AnyPattern;
   }
   const steps = (Array.isArray(src.steps) ? src.steps : []) as unknown[];
   return {

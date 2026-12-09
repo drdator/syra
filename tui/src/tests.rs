@@ -307,6 +307,98 @@ fn drums_are_hit_and_accented() {
 }
 
 #[test]
+fn a_drum_hit_is_rolled_and_given_a_chance() {
+    let mut rig = Rig::new("voltage");
+    rig.key(KeyCode::Char('3'));
+    rig.keys("X"); // an empty pattern
+    rig.key(KeyCode::Down);
+    rig.key(KeyCode::Right);
+    let at = |rig: &Rig, col: usize| match rig.app.song.pattern(T_DRUMA) {
+        Pattern::Drums { rows, rolls, chance, .. } => (rows[1][col], rolls[1][col], chance[1][col]),
+        _ => panic!(),
+    };
+    // Where there is no hit there is nothing to roll.
+    rig.keys("*%");
+    assert_eq!(at(&rig, 1), (0, 1, 100));
+    assert!(!rig.app.song.to_json().contains("rolls"));
+    // A hit steps through its rolls and its chances, and comes round.
+    rig.keys("x*");
+    assert_eq!(at(&rig, 1), (1, 2, 100));
+    rig.keys("**");
+    assert_eq!(at(&rig, 1), (1, 4, 100));
+    rig.keys("*");
+    assert_eq!(at(&rig, 1), (1, 1, 100));
+    rig.keys("**%%");
+    assert_eq!(at(&rig, 1), (1, 3, 50));
+    rig.keys("%%");
+    assert_eq!(at(&rig, 1), (1, 3, 100));
+    rig.keys("%");
+    assert_eq!(at(&rig, 1), (1, 3, 75));
+    // An accent keeps them. The song file says them, and they are read back.
+    rig.keys("a");
+    assert_eq!(at(&rig, 1), (2, 3, 75));
+    let json = rig.app.song.to_json();
+    assert!(json.contains("\"rolls\":[[") && json.contains("\"chance\":[["));
+    assert_eq!(Song::from_json(&json).unwrap(), rig.app.song);
+    // The grid shows it: a lighter block that ends in the number.
+    let drawn = rig.screen(100, 30).join("\n");
+    assert!(drawn.contains("▓3"), "the rolled hit with a chance is not drawn as one:\n{drawn}");
+    // They move with the hit when the pattern is shifted.
+    rig.keys("}");
+    assert_eq!((at(&rig, 1), at(&rig, 2)), ((0, 1, 100), (2, 3, 75)));
+    rig.keys("{");
+    assert_eq!(at(&rig, 1), (2, 3, 75));
+    // Taking the hit away takes them along, and undoing that brings them back with it.
+    rig.keys("x");
+    assert_eq!(at(&rig, 1), (0, 1, 100));
+    rig.keys("z");
+    assert_eq!(at(&rig, 1), (2, 3, 75));
+    rig.keys("x");
+    assert_eq!(at(&rig, 1), (0, 1, 100));
+    rig.keys("x");
+    assert_eq!(at(&rig, 1), (1, 1, 100));
+    assert!(!rig.app.song.to_json().contains("rolls") && !rig.app.song.to_json().contains("chance"));
+    // A song from the app with rolls where no hit is, or out of range: put right on the way in.
+    let mut odd: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let pattern = &mut odd["patterns"]["drumA"][rig.app.song.selected[T_DRUMA]];
+    assert_eq!(pattern["rolls"][1][1], 3);
+    pattern["rolls"][0][0] = 4.into();
+    pattern["rolls"][1][1] = 9.into();
+    let read = Song::from_json(&odd.to_string()).unwrap();
+    match read.pattern(T_DRUMA) {
+        Pattern::Drums { rolls, .. } => assert_eq!((rolls[0][0], rolls[1][1]), (1, 4)),
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn a_rolled_hit_sounds_more_than_once() {
+    // An empty song with a closed hat on the first step: the sound of the first step, with the
+    // hat as it is and with it rolled into four.
+    let power = |keys: &str| {
+        let audio = Audio::silent("test");
+        let app = App::new(audio.host.clone(), false, "test".into(), Song::empty(), None);
+        let mut rig = Rig { app, view: View::new(true), host: audio.host.clone() };
+        rig.key(KeyCode::Char('3'));
+        rig.key(KeyCode::PageDown);
+        rig.keys(keys);
+        rig.keys(" ");
+        let (mut left, mut right) = (vec![0f32; 512], vec![0f32; 512]);
+        let mut sum = 0f64;
+        for _ in 0..9 {
+            rig.host.render(&mut left, &mut right);
+            sum += left.iter().map(|x| *x as f64 * *x as f64).sum::<f64>();
+            rig.app.tick();
+        }
+        sum
+    };
+    let (none, once, rolled) = (power(""), power("x"), power("x***"));
+    assert_eq!(none, 0.0, "an empty song is silent");
+    assert!(once > 0.0, "no hat");
+    assert!(rolled > once * 1.5, "rolled: {rolled}, once: {once}");
+}
+
+#[test]
 fn the_arrangement_is_edited_bar_by_bar() {
     let mut rig = Rig::new("voltage");
     rig.key(KeyCode::Char('9'));

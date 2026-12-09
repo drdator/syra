@@ -40,6 +40,8 @@ one opens in the others and sounds the same there.
 - 32 patterns per instrument, up to 16 steps each, with shuffle.
 - Notes on a piano roll and drums on a grid, painted by dragging across the steps; shift,
   transpose or randomize a pattern.
+- Drum hits that roll (two, three or four times inside a step) and hits with a chance, so a
+  beat has fills and is not the same on every pass.
 - While the music plays, the next pattern waits for the one playing to end, and mutes and solos
   land on the bar.
 

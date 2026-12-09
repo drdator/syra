@@ -134,6 +134,7 @@ fn grid_key(app: &mut App, k: KeyEvent) {
     let (r, c) = (r.min(rows.len() - 1), c.min(STEPS - 1));
     let shift = k.modifiers.contains(KeyModifiers::SHIFT);
     let notes = matches!(app.song.pattern(track), Pattern::Notes { .. });
+    let drums = matches!(app.song.pattern(track), Pattern::Drums { .. });
     let last = app.song.pattern(track).length() - 1;
     if let Some((steps, _)) = turn(k, false) {
         if let Some(Row::Note(n)) = app.adjust_cell(track, rows[r], c, steps) {
@@ -158,6 +159,8 @@ fn grid_key(app: &mut App, k: KeyEvent) {
         KeyCode::Enter | KeyCode::Char('x') => app.press_cell(track, rows[r], c),
         KeyCode::Backspace | KeyCode::Delete => app.clear_cell(track, rows[r], c),
         KeyCode::Char('a') => app.accent_cell(track, rows[r], c),
+        KeyCode::Char('*') if drums => app.roll_cell(track, rows[r], c, false),
+        KeyCode::Char('%') if drums => app.roll_cell(track, rows[r], c, true),
         KeyCode::Char('s') if notes => app.press_cell(track, Row::Slide, c),
         KeyCode::Char('o') if notes => app.press_cell(track, Row::Oct, c),
         _ => {}

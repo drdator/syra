@@ -188,6 +188,79 @@ fn arpeggios_are_their_notes() {
     assert_eq!(rates, [true; 7], "at every rate");
 }
 
+/// A drum hit rolled into n plays n times, evenly over its step, and the scenarios say so a second
+/// time: a song with rolls is the very samples of the same song at n times the tempo with each of
+/// those hits written out as a hit of its own (a step of the first is n steps of the second).
+#[test]
+fn rolls_are_their_hits() {
+    let index = common::load_json("core_rolls");
+    let index = index.as_array().unwrap();
+    assert!(index.len() >= 6, "{} rolls only; write the scenarios again", index.len());
+    let mut rolled = [false; 5];
+    for r in index {
+        let name = r["name"].as_str().unwrap();
+        rolled[r["roll"].as_u64().unwrap() as usize] = true;
+        let (left, right) = render_offline(name, r, r["on"].as_str().unwrap());
+        let (notes_left, notes_right) = render_offline(name, r, r["notes"].as_str().unwrap());
+        let (off_left, off_right) = render_offline(name, r, r["off"].as_str().unwrap());
+        assert!(left.iter().any(|&x| x.abs() > 0.02), "{name}: next to silence");
+        let differs = |a: &[f32], b: &[f32]| a.iter().zip(b).position(|(x, y)| x.to_bits() != y.to_bits());
+        assert_eq!(left.len(), notes_left.len(), "{name}: frames");
+        for (side, a, b) in [("left", &left, &notes_left), ("right", &right, &notes_right)] {
+            if let Some(frame) = differs(a, b) {
+                let rate = r["sampleRate"].as_f64().unwrap();
+                panic!(
+                    "{name}: the roll is not its hits written out: {side} differs from frame {frame} ({:.3} s)",
+                    frame as f64 / rate
+                );
+            }
+        }
+        // And it is not the one hit: without the rolls the song is another sound.
+        assert!(
+            differs(&left, &off_left).is_some() && differs(&right, &off_right).is_some(),
+            "{name}: the rolls change nothing"
+        );
+        let l = common::assert_golden(SUITE, &format!("{name}_l"), &left);
+        let r = common::assert_golden(SUITE, &format!("{name}_r"), &right);
+        println!("core {name}: {} frames, peak {} / {}, rms {} / {}", left.len(), l.peak, r.peak, l.rms, r.rms);
+    }
+    assert_eq!(rolled, [false, false, true, true, true], "every roll is played");
+}
+
+/// A hit with a chance plays some of the times it comes round. Which times is decided by where
+/// the hit is in what has been played since the start, so a song is the same samples every time
+/// it is rendered; and it is fewer hits than the same song with every hit sure, more of them the
+/// higher the chance.
+#[test]
+fn chances_leave_hits_out_the_same_way_every_time() {
+    let index = common::load_json("core_chances");
+    let index = index.as_array().unwrap();
+    assert!(index.len() >= 6, "{} chances only; write the scenarios again", index.len());
+    let rms = |x: &[f32]| (x.iter().map(|&v| v as f64 * v as f64).sum::<f64>() / x.len() as f64).sqrt();
+    let mut modes = [false; 2];
+    for r in index {
+        let name = r["name"].as_str().unwrap();
+        modes[r["patternMode"].as_bool().unwrap() as usize] = true;
+        let (left, right) = render_offline(name, r, r["on"].as_str().unwrap());
+        let (again_left, again_right) = render_offline(name, r, r["on"].as_str().unwrap());
+        let (sure_left, _) = render_offline(name, r, r["sure"].as_str().unwrap());
+        assert!(left.iter().any(|&x| x.abs() > 0.02), "{name}: next to silence");
+        assert!(
+            left.iter().zip(&again_left).all(|(a, b)| a.to_bits() == b.to_bits())
+                && right.iter().zip(&again_right).all(|(a, b)| a.to_bits() == b.to_bits()),
+            "{name}: another render, other hits"
+        );
+        assert_eq!(left.len(), sure_left.len(), "{name}: frames");
+        // Hits are left out, and not all of them: quieter than the sure song, and not silent.
+        let part = rms(&left) / rms(&sure_left);
+        assert!(part > 0.2 && part < 0.97, "{name}: {part} of the level of the song with every hit sure");
+        let l = common::assert_golden(SUITE, &format!("{name}_l"), &left);
+        let r = common::assert_golden(SUITE, &format!("{name}_r"), &right);
+        println!("core {name}: {} frames, {part:.3} of the sure level, peak {} / {}", left.len(), l.peak, r.peak);
+    }
+    assert_eq!(modes, [true, true], "in song mode and in pattern mode");
+}
+
 /// The reports as numbers, for the golden file: a line of them per report.
 fn events_as_numbers(name: &str, events: &[Value]) -> Vec<f64> {
     let mut out = Vec::new();

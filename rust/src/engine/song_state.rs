@@ -32,6 +32,9 @@ pub const BASS_GATE: u8 = 1;
 pub const BASS_ACCENT: u8 = 2;
 pub const BASS_SLIDE: u8 = 4;
 
+/// The most hits a drum step can be rolled into.
+pub const MAX_ROLL: u8 = 4;
+
 pub const CHORD_GATE: u8 = 1;
 pub const CHORD_ACCENT: u8 = 2;
 pub const CHORD_TIE: u8 = 4;
@@ -103,6 +106,12 @@ pub struct SongState {
     pub bass_flags: Vec<u8>,
     /// Drums: hit 0/1/2 per kit, [((pattern * voices) + voice) * MAX_STEPS + step].
     pub drum_hits: [Vec<u8>; 2],
+    /// Drums: how many hits a hit is rolled into, evenly over its step, 1..MAX_ROLL (1: the one
+    /// hit). Same indexing. A pattern says it in `rolls`, shaped like `rows`; without it, 1.
+    pub drum_rolls: [Vec<u8>; 2],
+    /// Drums: the chance that a hit plays, in percent, 1..100. Same indexing. A pattern says it
+    /// in `chance`, shaped like `rows`; without it, 100.
+    pub drum_chance: [Vec<u8>; 2],
     /// PCF: 0/1 per step, [pattern * MAX_STEPS + step].
     pub pcf_steps: Vec<u8>,
     /// Chords: MIDI note of the root per step, [pattern * MAX_STEPS + step].
@@ -151,6 +160,14 @@ impl SongState {
             drum_hits: [
                 vec![0; PATTERN_COUNT * KIT_VOICE_COUNT[0] * MAX_STEPS],
                 vec![0; PATTERN_COUNT * KIT_VOICE_COUNT[1] * MAX_STEPS],
+            ],
+            drum_rolls: [
+                vec![1; PATTERN_COUNT * KIT_VOICE_COUNT[0] * MAX_STEPS],
+                vec![1; PATTERN_COUNT * KIT_VOICE_COUNT[1] * MAX_STEPS],
+            ],
+            drum_chance: [
+                vec![100; PATTERN_COUNT * KIT_VOICE_COUNT[0] * MAX_STEPS],
+                vec![100; PATTERN_COUNT * KIT_VOICE_COUNT[1] * MAX_STEPS],
             ],
             pcf_steps: vec![0; PATTERN_COUNT * MAX_STEPS],
             chord_root: vec![CHORD_BASE_NOTE as u8; PATTERN_COUNT * MAX_STEPS],
@@ -230,12 +247,17 @@ impl SongState {
             let kit = track - T_DRUMA;
             let voices = KIT_VOICE_COUNT[kit];
             let rows = field(p, "rows");
-            let hits = &mut self.drum_hits[kit];
+            let rolls = field(p, "rolls");
+            let chance = field(p, "chance");
             for v in 0..voices {
                 let row = at(rows, v);
+                let roll = at(rolls, v);
+                let odds = at(chance, v);
                 let base = (index * voices + v) * MAX_STEPS;
                 for s in 0..MAX_STEPS {
-                    hits[base + s] = clamp_int(at(row, s), 0, 2, 0) as u8;
+                    self.drum_hits[kit][base + s] = clamp_int(at(row, s), 0, 2, 0) as u8;
+                    self.drum_rolls[kit][base + s] = clamp_int(at(roll, s), 1, MAX_ROLL as i64, 1) as u8;
+                    self.drum_chance[kit][base + s] = clamp_int(at(odds, s), 1, 100, 100) as u8;
                 }
             }
         } else if track == T_CHORD {

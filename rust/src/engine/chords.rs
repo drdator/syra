@@ -155,7 +155,7 @@ fn arp_note(arp: usize, count: usize, turn: usize, last: usize, place: i64) -> u
 
 /// A well mixed 32-bit number for a place in the song (the integer hash known as lowbias32).
 /// Whole numbers only, so it is the same on every target.
-fn place_hash(place: i64) -> u32 {
+pub fn place_hash(place: i64) -> u32 {
     let mut x = place as u32;
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);

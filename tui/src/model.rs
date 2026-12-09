@@ -3,6 +3,7 @@
 //! `normalizeSong` is: what is missing or out of range becomes a default.
 
 use serde_json::Value;
+use syra_engine::engine::song_state::MAX_ROLL;
 use syra_engine::math::round_js;
 
 use crate::data::{data, DEVICES, TRACKS};
@@ -15,6 +16,9 @@ pub const MIN_TEMPO: f64 = 40.0;
 pub const MAX_TEMPO: f64 = 250.0;
 pub const MAX_BARS: usize = 512;
 pub const SONG_VERSION: i64 = 3;
+/// What the keys step a drum hit's roll and chance through (as the app's Roll and Chance rows do).
+pub const ROLLS: [u8; 4] = [1, 2, 3, 4];
+pub const CHANCES: [u8; 4] = [100, 75, 50, 25];
 const DEFAULT_TEMPO: f64 = 126.0;
 const DEFAULT_BARS: usize = 16;
 const DEFAULT_CHORD: u8 = 3;
@@ -108,8 +112,11 @@ impl Step {
 pub enum Pattern {
     /// A bass line or a chord pattern (the track says which).
     Notes { length: usize, steps: [Step; STEPS] },
-    /// rows[voice][step]: 0 = no hit, 1 = a hit, 2 = an accented hit.
-    Drums { length: usize, rows: Vec<[u8; STEPS]> },
+    /// rows[voice][step]: 0 = no hit, 1 = a hit, 2 = an accented hit. A hit can be rolled
+    /// (rolls[voice][step]: played that many times inside its step, 1 to MAX_ROLL) and have a
+    /// chance (chance[voice][step]: it plays that often, in percent, 1 to 100). Where there is no
+    /// hit they are 1 and 100.
+    Drums { length: usize, rows: Vec<[u8; STEPS]>, rolls: Vec<[u8; STEPS]>, chance: Vec<[u8; STEPS]> },
     /// Triggers of the pattern filter's envelope.
     Trigs { length: usize, steps: [bool; STEPS] },
 }
@@ -119,9 +126,15 @@ impl Pattern {
         match track_kind(track) {
             TrackKind::Bass => Pattern::Notes { length: STEPS, steps: [Step::empty(false); STEPS] },
             TrackKind::Chord => Pattern::Notes { length: STEPS, steps: [Step::empty(true); STEPS] },
-            TrackKind::Drum(kit) => Pattern::Drums { length: STEPS, rows: vec![[0; STEPS]; data().kits[kit].len()] },
+            TrackKind::Drum(kit) => Pattern::drums(STEPS, vec![[0; STEPS]; data().kits[kit].len()]),
             TrackKind::Pcf => Pattern::Trigs { length: STEPS, steps: [false; STEPS] },
         }
+    }
+
+    /// A drum pattern of plain hits: none rolled, each one sure.
+    pub fn drums(length: usize, rows: Vec<[u8; STEPS]>) -> Pattern {
+        let voices = rows.len();
+        Pattern::Drums { length, rows, rolls: vec![[1; STEPS]; voices], chance: vec![[100; STEPS]; voices] }
     }
 
     pub fn length(&self) -> usize {
@@ -166,8 +179,10 @@ impl Pattern {
         }
         match self {
             Pattern::Notes { length, steps } => Pattern::Notes { length: *length, steps: rotate(steps, *length, dir) },
-            Pattern::Drums { length, rows } => {
-                Pattern::Drums { length: *length, rows: rows.iter().map(|r| rotate(r, *length, dir)).collect() }
+            // A roll and a chance belong to their hit: they move with it.
+            Pattern::Drums { length, rows, rolls, chance } => {
+                let turn = |table: &Vec<[u8; STEPS]>| table.iter().map(|r| rotate(r, *length, dir)).collect();
+                Pattern::Drums { length: *length, rows: turn(rows), rolls: turn(rolls), chance: turn(chance) }
             }
             Pattern::Trigs { length, steps } => Pattern::Trigs { length: *length, steps: rotate(steps, *length, dir) },
         }
@@ -207,22 +222,34 @@ impl Pattern {
                 }
                 out.push(']');
             }
-            Pattern::Drums { rows, .. } => {
-                out.push_str("\"rows\":[");
-                for (v, row) in rows.iter().enumerate() {
-                    if v > 0 {
-                        out.push(',');
-                    }
-                    out.push('[');
-                    for (i, h) in row.iter().enumerate() {
-                        if i > 0 {
+            Pattern::Drums { rows, rolls, chance, .. } => {
+                fn table(out: &mut String, key: &str, table: &[[u8; STEPS]]) {
+                    let _ = write!(out, "\"{key}\":[");
+                    for (v, row) in table.iter().enumerate() {
+                        if v > 0 {
                             out.push(',');
                         }
-                        let _ = write!(out, "{h}");
+                        out.push('[');
+                        for (i, h) in row.iter().enumerate() {
+                            if i > 0 {
+                                out.push(',');
+                            }
+                            let _ = write!(out, "{h}");
+                        }
+                        out.push(']');
                     }
                     out.push(']');
                 }
-                out.push(']');
+                table(out, "rows", rows);
+                // As the app writes them: a table only when one of its values says something.
+                if rolls.iter().flatten().any(|r| *r != 1) {
+                    out.push(',');
+                    table(out, "rolls", rolls);
+                }
+                if chance.iter().flatten().any(|c| *c != 100) {
+                    out.push(',');
+                    table(out, "chance", chance);
+                }
             }
             Pattern::Trigs { steps, .. } => {
                 out.push_str("\"steps\":[");
@@ -272,14 +299,23 @@ impl Pattern {
             TrackKind::Drum(kit) => {
                 let voices = data().kits[kit].len();
                 let mut rows = vec![[0u8; STEPS]; voices];
+                let mut rolls = vec![[1u8; STEPS]; voices];
+                let mut chance = vec![[100u8; STEPS]; voices];
                 for (r, row) in rows.iter_mut().enumerate() {
                     let cells = list("rows", r).and_then(Value::as_array);
+                    let rolled = list("rolls", r).and_then(Value::as_array);
+                    let odds = list("chance", r).and_then(Value::as_array);
                     for (i, h) in row.iter_mut().enumerate() {
                         let cell = cells.and_then(|c| c.get(i));
                         *h = if cell == Some(&Value::Bool(true)) { 1 } else { int(cell, 0, 2, 0) as u8 };
+                        // They belong to hits: where there is none, they say nothing.
+                        if *h != 0 {
+                            rolls[r][i] = int(rolled.and_then(|c| c.get(i)), 1, MAX_ROLL as i64, 1) as u8;
+                            chance[r][i] = int(odds.and_then(|c| c.get(i)), 1, 100, 100) as u8;
+                        }
                     }
                 }
-                Pattern::Drums { length, rows }
+                Pattern::Drums { length, rows, rolls, chance }
             }
             TrackKind::Pcf => {
                 let mut steps = [false; STEPS];
@@ -852,7 +888,7 @@ pub fn random_pattern(track: usize, length: usize, rng: &mut Rng) -> Pattern {
             if rng.chance(0.15) {
                 rows[7][0] = 1;
             }
-            Pattern::Drums { length, rows }
+            Pattern::drums(length, rows)
         }
         TrackKind::Pcf => {
             let mut steps = [false; STEPS];

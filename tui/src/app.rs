@@ -18,7 +18,7 @@ use crate::data::{data, demo_json, Kind, DEVICES, DEVICE_NAMES};
 use crate::export::render_wav;
 use crate::model::{
     pattern_name, random_pattern, safe_file_name, track_device, track_kind, Pattern, Rng, Song, Step, TrackKind,
-    MAX_BARS, PATTERNS, SLOTS, STEPS, TRACK_COUNT, T_BASS1, T_BASS2, T_CHORD, T_DRUMA, T_DRUMB, T_PCF,
+    CHANCES, MAX_BARS, PATTERNS, ROLLS, SLOTS, STEPS, TRACK_COUNT, T_BASS1, T_BASS2, T_CHORD, T_DRUMA, T_DRUMB, T_PCF,
 };
 use crate::scope::Scopes;
 
@@ -1195,9 +1195,13 @@ impl App {
             Row::Voice(v) => {
                 let mut on = false;
                 self.edit(Tag::Once, |s| {
-                    if let Pattern::Drums { rows, .. } = s.pattern_mut(track) {
+                    if let Pattern::Drums { rows, rolls, chance, .. } = s.pattern_mut(track) {
                         rows[v][col] = if rows[v][col] == 0 { 1 } else { 0 };
                         on = rows[v][col] > 0;
+                        // A roll and a chance belong to the hit: they go with it.
+                        if !on {
+                            (rolls[v][col], chance[v][col]) = (1, 100);
+                        }
                     }
                 });
                 if on && !self.transport.playing {
@@ -1256,8 +1260,11 @@ impl App {
             }
             Row::Voice(v) => {
                 self.edit(Tag::Once, |s| {
-                    if let Pattern::Drums { rows, .. } = s.pattern_mut(track) {
+                    if let Pattern::Drums { rows, rolls, chance, .. } = s.pattern_mut(track) {
                         rows[v][col] = (rows[v][col] as i32 + delta).clamp(0, 2) as u8;
+                        if rows[v][col] == 0 {
+                            (rolls[v][col], chance[v][col]) = (1, 100);
+                        }
                     }
                 });
                 None
@@ -1286,6 +1293,42 @@ impl App {
                     s.slide = false;
                 });
             }
+        }
+    }
+
+    /// The * and % keys: the drum hit under the cursor a step on through its rolls (played 2, 3
+    /// or 4 times inside its step, then once again) or its chances (75, 50, 25 in a hundred, then
+    /// always again). Where there is no hit there is nothing to step.
+    pub fn roll_cell(&mut self, track: usize, row: Row, col: usize, chance_key: bool) {
+        let Row::Voice(v) = row else { return };
+        let mut said = None;
+        self.edit(Tag::Once, |s| {
+            if let Pattern::Drums { rows, rolls, chance, .. } = s.pattern_mut(track) {
+                if rows[v][col] == 0 {
+                    return;
+                }
+                let next =
+                    |list: &[u8; 4], now: u8| list[(list.iter().position(|x| *x == now).map_or(0, |i| i + 1)) % 4];
+                if chance_key {
+                    chance[v][col] = next(&CHANCES, chance[v][col]);
+                    said = Some(if chance[v][col] == 100 {
+                        "Plays every time.".into()
+                    } else {
+                        format!("Plays {} times in a hundred.", chance[v][col])
+                    });
+                } else {
+                    rolls[v][col] = next(&ROLLS, rolls[v][col]);
+                    said = Some(if rolls[v][col] == 1 {
+                        "Played once.".into()
+                    } else {
+                        format!("Played {} times in its step.", rolls[v][col])
+                    });
+                }
+            }
+        });
+        match said {
+            Some(text) => self.say(&text),
+            None => self.say("No hit here to roll or give a chance: Enter puts one."),
         }
     }
 

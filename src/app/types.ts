@@ -231,7 +231,12 @@ export interface Actions {
   setBassStep(device: BassId, step: number, patch: Partial<BassStep>): void;
   /** Edit a step of the chord track's selected pattern. */
   setChordStep(step: number, patch: Partial<ChordStep>): void;
+  /** Set a hit of the device's selected pattern. Taking a hit away (0) takes its roll and its chance with it. */
   setDrumHit(device: DrumId, voiceIndex: number, step: number, hit: DrumHit): void;
+  /** How many times a hit plays inside its step, 1 (once) to 4. Nothing happens where there is no hit. */
+  setDrumRoll(device: DrumId, voiceIndex: number, step: number, roll: number): void;
+  /** The chance that a hit plays, in percent, 1 to 100 (always). Nothing happens where there is no hit. */
+  setDrumChance(device: DrumId, voiceIndex: number, step: number, percent: number): void;
   setPcfStep(step: number, on: boolean): void;
   /**
    * Around a drag across the steps of a bass or chord pattern: the setBassStep and setChordStep
