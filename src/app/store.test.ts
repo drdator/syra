@@ -454,6 +454,62 @@ describe('document edits are forwarded with the narrowest call', () => {
     expect(none.state.settingsClip).toBe('duck');
   });
 
+  it('knows which document the song is: another one after a load, the one before after undo', async () => {
+    const { a, s } = setup({ song: testSong() });
+    expect(s.doc).toBe(0);
+    // Edits are the same document, whatever they change.
+    a.setSongName('Mine');
+    a.patternOp('bass1', 'transposeUp');
+    a.setTempo(133);
+    expect(s.doc).toBe(0);
+    a.undo();
+    a.redo();
+    expect(s.doc).toBe(0);
+
+    // A whole other song is another document, each time.
+    a.newSong();
+    const fresh = s.doc;
+    expect(fresh).not.toBe(0);
+    a.setSongName('Second');
+    expect(s.doc).toBe(fresh);
+    a.loadDemo('voltage');
+    const demo = s.doc;
+    expect(new Set([0, fresh, demo]).size).toBe(3);
+    expect(a.importSongText(songToJson(testSong()))).toBe(true);
+    const opened = s.doc;
+    expect(new Set([0, fresh, demo, opened]).size).toBe(4);
+    expect(a.importSongText('not a song')).toBe(false);
+    expect(s.doc).toBe(opened);
+
+    // Undo goes back through them, and redo forward again, with the song.
+    a.undo();
+    expect([s.doc, s.song.name]).toEqual([demo, 'Voltage (demo)']);
+    a.undo();
+    expect([s.doc, s.song.name]).toEqual([fresh, 'Second']);
+    a.undo(); // the name
+    expect(s.doc).toBe(fresh);
+    a.undo(); // New
+    expect([s.doc, s.song.name]).toEqual([0, 'Mine']);
+    a.redo();
+    expect(s.doc).toBe(fresh);
+    a.redo();
+    a.redo();
+    expect([s.doc, s.song.name]).toEqual([demo, 'Voltage (demo)']);
+    a.redo();
+    expect(s.doc).toBe(opened);
+    expect(s.canRedo).toBe(false);
+
+    // A song from a share link is another document too.
+    const shared = createDemoSong();
+    shared.name = 'From a link';
+    const linked = createAppStore(new FakeEngine(), { storage: null, hash: `#s=${await encodeShare(shared)}` });
+    expect(linked.state.doc).toBe(0);
+    await vi.waitFor(() => expect(linked.state.song.name).toBe('From a link'));
+    expect(linked.state.doc).not.toBe(0);
+    linked.actions.undo();
+    expect(linked.state.doc).toBe(0);
+  });
+
   it('patternOp and clipboard', () => {
     const { a, s, engine } = setup({ song: testSong() });
     a.patternOp('bass1', 'transposeUp');

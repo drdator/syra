@@ -100,6 +100,13 @@ export interface AppState {
   canUndo: boolean;
   canRedo: boolean;
   /**
+   * Which document the song is: a number that changes when a whole other song takes its place
+   * (New, a demo, Open, a share link) and comes back when that is undone. Edits keep it. It is
+   * what a file on disk is remembered for (see ui/songFile.ts), so that Save never writes one
+   * song over the file of another.
+   */
+  doc: number;
+  /**
    * Which kind of pattern is on the clipboard, if any. Bass patterns paste into either bass, drum
    * patterns into either kit. The windows of the app share the clipboard: copying in one sets it
    * in all of them.

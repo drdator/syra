@@ -11,6 +11,7 @@ import { createFakeStore, type FakeStore } from './dev/fakeStore';
 import { closeEditorsFull, editorsFull } from './editorFull';
 import { phoneLayout, watchPhoneLayout } from './phoneLayout';
 import { showPage } from './page';
+import { forgetSongFiles, type SongFileHandle } from './songFile';
 
 let store: FakeStore;
 let root: HTMLDivElement;
@@ -245,6 +246,257 @@ describe('chord synth: mode', () => {
     expect($<HTMLOptionElement>('[data-lane-param] option[value="chord.ratio"]').textContent!.trim()).toBe('Chords Wave');
     $('[data-param="chord.fm"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect($('.ctx-menu .ctx-title').textContent).toBe('Chords Cutoff');
+  });
+});
+
+describe('the song as a file', () => {
+  /** A file on a disk that is only here: what was written to it, and how often it was asked for. */
+  class DiskFile implements SongFileHandle {
+    /** Counts every write and every refusal, of any file. */
+    static touched = 0;
+    text: string;
+    writes = 0;
+    /** Set to make the next write fail the way a browser would. */
+    fails: string | null = null;
+    constructor(
+      readonly name: string,
+      text = '',
+    ) {
+      this.text = text;
+    }
+    async getFile() {
+      return new File([this.text], this.name);
+    }
+    async createWritable() {
+      if (this.fails) {
+        DiskFile.touched++;
+        throw new DOMException('no', this.fails);
+      }
+      let pending = '';
+      return {
+        write: async (data: string) => {
+          pending += data;
+        },
+        close: async () => {
+          this.text = pending;
+          this.writes++;
+          DiskFile.touched++;
+        },
+      };
+    }
+  }
+  const win = window as unknown as Record<string, unknown>;
+  let toSave: (DiskFile | 'cancel')[] = [];
+  let toOpen: (DiskFile | 'cancel')[] = [];
+  let saveAsked: { suggestedName?: string }[] = [];
+  let downloads: string[] = [];
+
+  /** The app again, in a browser that can pick files to write to (Chrome, Edge). */
+  function withPickers() {
+    win.showSaveFilePicker = async (options: { suggestedName?: string }) => {
+      saveAsked.push(options);
+      const next = toSave.shift();
+      if (!next || next === 'cancel') throw new DOMException('closed', 'AbortError');
+      return next;
+    };
+    win.showOpenFilePicker = async () => {
+      const next = toOpen.shift();
+      if (!next || next === 'cancel') throw new DOMException('closed', 'AbortError');
+      return [next];
+    };
+    dispose();
+    dispose = render(() => <App store={store} />, root);
+  }
+  const item = (action: string) => $<HTMLButtonElement>(`.doc-items [data-action="${action}"]`);
+  const labels = () => $$('.doc-items [data-action="save"], .doc-items [data-action="save-as"], .doc-items [data-action="load"]')
+      .map((b) => Array.from(b.childNodes, (n) => n.textContent!.trim()).filter(Boolean).join(' '));
+  // Saving and opening take a few turns of the event loop: wait until nothing more happens,
+  // which is when two looks in a row, some time apart, see the same.
+  const settle = async () => {
+    let seen = '';
+    await vi.waitFor(() => {
+      const now = JSON.stringify([store.state.notice, store.state.doc, toSave.length, toOpen.length, saveAsked.length, downloads.length, DiskFile.touched]);
+      const same = now === seen;
+      seen = now;
+      expect(same).toBe(true);
+    });
+  };
+  const click = async (action: string) => {
+    item(action).click();
+    await settle();
+  };
+  const savedSong = (file: DiskFile) => JSON.parse(file.text) as { name: string; tempo: number };
+
+  beforeEach(() => {
+    toSave = [];
+    toOpen = [];
+    saveAsked = [];
+    downloads = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:x');
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+  });
+  afterEach(() => {
+    delete win.showSaveFilePicker;
+    delete win.showOpenFilePicker;
+    forgetSongFiles();
+  });
+
+  it('is a new download every time where the browser cannot write to a file', async () => {
+    expect(labels()).toEqual(['Save to file', 'Open file…']);
+    store.actions.setSongName('My Song!');
+    await click('save');
+    await click('save');
+    expect(downloads).toEqual(['My-Song.syra.json', 'My-Song.syra.json']);
+    // Ctrl or Cmd + S is Save there too, and the browser does not get to save the page.
+    const e = new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(downloads).toHaveLength(3));
+  });
+
+  it('asks once where the song goes, then writes to that file', async () => {
+    withPickers();
+    expect(labels()).toEqual(['Save choose a file', 'Save as…', 'Open file…']);
+    store.actions.setSongName('Night Drive');
+    const file = new DiskFile('night-drive.syra.json');
+    toSave = [file];
+    await click('save');
+    expect(saveAsked).toHaveLength(1);
+    expect(saveAsked[0].suggestedName).toBe('Night-Drive.syra.json');
+    expect(file.writes).toBe(1);
+    expect(savedSong(file).name).toBe('Night Drive');
+    expect(store.state.notice).toEqual({ kind: 'info', text: 'Saved night-drive.syra.json.' });
+    expect(labels()[0]).toBe('Save to night-drive.syra.json');
+
+    // From now on Save does not ask, and nothing is downloaded.
+    store.actions.setTempo(141);
+    await click('save');
+    store.actions.setTempo(142);
+    await click('save');
+    expect(saveAsked).toHaveLength(1);
+    expect(file.writes).toBe(3);
+    expect(savedSong(file).tempo).toBe(142);
+    expect(downloads).toEqual([]);
+
+    // The key does the same; in the song's name field too.
+    store.actions.setTempo(143);
+    const field = $<HTMLInputElement>('.song-name input');
+    const e = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(file.writes).toBe(4));
+    expect(savedSong(file).tempo).toBe(143);
+    // Held down, it is one save.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true, repeat: true }));
+    await settle();
+    expect(file.writes).toBe(4);
+  });
+
+  it('Save as picks another file and goes on with that one', async () => {
+    withPickers();
+    const first = new DiskFile('one.syra.json');
+    const second = new DiskFile('two.syra.json');
+    toSave = [first, second];
+    await click('save');
+    await click('save-as');
+    expect(saveAsked).toHaveLength(2);
+    expect([first.writes, second.writes]).toEqual([1, 1]);
+    expect(labels()[0]).toBe('Save to two.syra.json');
+    await click('save');
+    expect([first.writes, second.writes]).toEqual([1, 2]);
+    // Shift with the key is Save as. Closing the dialog saves nothing and keeps the file.
+    toSave = ['cancel'];
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'S', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(saveAsked).toHaveLength(3));
+    await settle();
+    expect([first.writes, second.writes]).toEqual([1, 2]);
+    expect(labels()[0]).toBe('Save to two.syra.json');
+    expect(store.state.notice?.kind).not.toBe('error');
+  });
+
+  it('an opened file is the file Save writes to', async () => {
+    withPickers();
+    const song = { ...unwrap(store.state.song), name: 'From Disk', tempo: 99 };
+    const file = new DiskFile('from-disk.syra.json', JSON.stringify(song));
+    toOpen = [file];
+    await click('load');
+    expect(store.state.song.name).toBe('From Disk');
+    expect(store.state.notice).toEqual({ kind: 'info', text: 'Loaded from-disk.syra.json.' });
+    expect(labels()[0]).toBe('Save to from-disk.syra.json');
+    store.actions.setTempo(100);
+    await click('save');
+    expect(saveAsked).toHaveLength(0);
+    expect(file.writes).toBe(1);
+    expect(savedSong(file)).toMatchObject({ name: 'From Disk', tempo: 100 });
+
+    // A file that is no song changes nothing, and closing the dialog neither.
+    toOpen = [new DiskFile('notes.json', '{"hello":1}'), 'cancel'];
+    await click('load');
+    expect(store.state.notice?.kind).toBe('error');
+    await click('load');
+    expect(store.state.song.name).toBe('From Disk');
+    expect(labels()[0]).toBe('Save to from-disk.syra.json');
+  });
+
+  it('never writes one song over the file of another', async () => {
+    withPickers();
+    const mine = new DiskFile('mine.syra.json');
+    toSave = [mine];
+    store.actions.setSongName('Mine');
+    await click('save');
+    expect(mine.writes).toBe(1);
+
+    // A new song, a demo: no file yet, so Save asks.
+    store.actions.newSong();
+    expect(labels()[0]).toBe('Save choose a file');
+    toSave = ['cancel'];
+    await click('save');
+    expect(saveAsked).toHaveLength(2);
+    expect(mine.writes).toBe(1);
+    const other = new DiskFile('other.syra.json');
+    toSave = [other];
+    store.actions.setSongName('Other');
+    await click('save');
+    expect(other.writes).toBe(1);
+    store.actions.loadDemo();
+    expect(labels()[0]).toBe('Save choose a file');
+
+    // Undo brings a song back with its file.
+    store.actions.undo();
+    expect(store.state.song.name).toBe('Other');
+    expect(labels()[0]).toBe('Save to other.syra.json');
+    store.actions.undo(); // the name
+    store.actions.undo(); // New
+    expect(store.state.song.name).toBe('Mine');
+    expect(labels()[0]).toBe('Save to mine.syra.json');
+    await click('save');
+    expect([mine.writes, other.writes]).toEqual([2, 1]);
+    expect(savedSong(mine).name).toBe('Mine');
+    expect(savedSong(other).name).toBe('Other');
+  });
+
+  it('says so when a file cannot be written, and asks again when it is gone', async () => {
+    withPickers();
+    const file = new DiskFile('song.syra.json');
+    toSave = [file];
+    await click('save');
+    store.actions.setTempo(150);
+    file.fails = 'NotAllowedError';
+    await click('save');
+    expect(store.state.notice).toEqual({ kind: 'error', text: 'Not saved: the browser was not allowed to change song.syra.json.' });
+    expect(file.writes).toBe(1);
+    expect(labels()[0]).toBe('Save to song.syra.json');
+    file.fails = 'NotFoundError';
+    await click('save');
+    expect(store.state.notice).toEqual({ kind: 'error', text: 'Not saved: song.syra.json is no longer there. Save again to choose a file.' });
+    expect(labels()[0]).toBe('Save choose a file');
+    const again = new DiskFile('again.syra.json');
+    toSave = [again];
+    await click('save');
+    expect(savedSong(again).tempo).toBe(150);
+    expect(downloads).toEqual([]);
   });
 });
 
