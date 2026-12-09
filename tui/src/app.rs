@@ -18,8 +18,10 @@ use crate::data::{data, demo_json, Kind, DEVICES, DEVICE_NAMES};
 use crate::export::render_wav;
 use crate::model::{
     pattern_name, random_pattern, safe_file_name, track_device, track_kind, Pattern, Rng, Song, Step, TrackKind,
-    CHANCES, MAX_BARS, PATTERNS, ROLLS, SLOTS, STEPS, TRACK_COUNT, T_BASS1, T_BASS2, T_CHORD, T_DRUMA, T_DRUMB, T_PCF,
+    CHANCES, MAX_BARS, PATTERNS, ROLLS, SAMPLER_KIT, SLOTS, STEPS, TRACK_COUNT, T_BASS1, T_BASS2, T_CHORD, T_DRUMA,
+    T_DRUMB, T_PCF, T_SAMPLER,
 };
+use crate::samples::{sample_from_file, PADS};
 use crate::scope::Scopes;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -29,14 +31,28 @@ pub enum Tab {
     DrumA,
     DrumB,
     Chords,
+    Sampler,
     Filter,
     Effects,
     Mixer,
     Song,
 }
 
-pub const TABS: [Tab; 9] =
-    [Tab::Bass1, Tab::Bass2, Tab::DrumA, Tab::DrumB, Tab::Chords, Tab::Filter, Tab::Effects, Tab::Mixer, Tab::Song];
+pub const TAB_COUNT: usize = 10;
+pub const TABS: [Tab; TAB_COUNT] = [
+    Tab::Bass1,
+    Tab::Bass2,
+    Tab::DrumA,
+    Tab::DrumB,
+    Tab::Chords,
+    Tab::Sampler,
+    Tab::Filter,
+    Tab::Effects,
+    Tab::Mixer,
+    Tab::Song,
+];
+/// The mixer's channels: one for each instrument.
+pub const CHANNELS: usize = DEVICES.len();
 
 impl Tab {
     pub fn index(self) -> usize {
@@ -44,7 +60,13 @@ impl Tab {
     }
 
     pub fn name(self) -> &'static str {
-        ["Bass 1", "Bass 2", "Drum A", "Drum B", "Chords", "Filter", "Effects", "Mixer", "Song"][self.index()]
+        ["Bass 1", "Bass 2", "Drum A", "Drum B", "Chords", "Sampler", "Filter", "Effects", "Mixer", "Song"]
+            [self.index()]
+    }
+
+    /// The key that shows the tab: 1 to 9, and 0 for the tenth.
+    pub fn key(self) -> char {
+        char::from_digit(((self.index() + 1) % 10) as u32, 10).unwrap_or('1')
     }
 
     /// The track whose patterns the tab edits.
@@ -55,6 +77,7 @@ impl Tab {
             Tab::DrumA => Some(T_DRUMA),
             Tab::DrumB => Some(T_DRUMB),
             Tab::Chords => Some(T_CHORD),
+            Tab::Sampler => Some(T_SAMPLER),
             Tab::Filter => Some(T_PCF),
             _ => None,
         }
@@ -87,6 +110,8 @@ pub enum Item {
     Preset(usize),
     /// Which voice of a kit the knobs below are for.
     Voice(usize),
+    /// The recording on the pad of the sampler that the knobs below are for.
+    Sample,
     Name,
     Tempo,
     Shuffle,
@@ -127,7 +152,7 @@ pub fn grid_rows(track: usize) -> Vec<Row> {
 }
 
 /// The rows of the arrangement, top to bottom, as tracks.
-pub const SONG_ROWS: [usize; TRACK_COUNT] = [T_BASS1, T_BASS2, T_DRUMA, T_DRUMB, T_CHORD, T_PCF];
+pub const SONG_ROWS: [usize; TRACK_COUNT] = [T_BASS1, T_BASS2, T_DRUMA, T_DRUMB, T_CHORD, T_SAMPLER, T_PCF];
 /// The columns of the mixer, as channel controls.
 pub const MIX_COLS: [&str; 9] = ["level", "pan", "filter", "delaySend", "reverbSend", "duck", "dist", "mute", "solo"];
 /// Controls that wait for the end of the pattern while the music plays.
@@ -141,6 +166,8 @@ pub enum PromptKind {
     Name,
     Tempo,
     Shuffle,
+    /// The path of an audio file for this pad of the sampler.
+    Sample(usize),
 }
 
 /// What was asked for while the song had unsaved changes.
@@ -241,17 +268,17 @@ pub struct App {
 
     pub tab: Tab,
     /// The pane with the keyboard, per tab.
-    pub pane: [usize; 9],
+    pub pane: [usize; TAB_COUNT],
     /// The selected line of each list of controls, per tab and pane.
-    pub sel: [[usize; 2]; 9],
+    pub sel: [[usize; 2]; TAB_COUNT],
     /// Row and step of the cursor in each pattern grid; row and column in the mixer.
-    pub cur: [(usize, usize); 9],
+    pub cur: [(usize, usize); TAB_COUNT],
     /// Row (see SONG_ROWS) and bar of the cursor in the arrangement.
     pub song_cur: (usize, usize),
     /// What the mouse holds, from the press on it until the button is let go.
     pub grab: Option<Grab>,
 
-    /// The scopes view (0): the sound of every instrument drawn as it plays, in place of the tabs.
+    /// The scopes view (w): the sound of every instrument drawn as it plays, in place of the tabs.
     pub scope_view: bool,
     /// The view shows spectra, not waves.
     pub scope_spectrum: bool,
@@ -260,8 +287,8 @@ pub struct App {
     pub sample_rate: f64,
 
     pub transport: Transport,
-    /// Peaks of the five channels and of the master's two sides, falling.
-    pub meters: [f32; 7],
+    /// Peaks of the channels and of the master's two sides, falling.
+    pub meters: [f32; CHANNELS + 2],
     /// Switches waiting for the end of the pattern, with what they will become.
     pub queued: HashMap<usize, f64>,
 
@@ -275,10 +302,18 @@ pub struct App {
     pub quit: bool,
 
     host: Arc<Host>,
+    /// The recording the engine has on each pad of the sampler, by id ("" for none): the audio
+    /// of a recording is sent once, and after that the pad is told to keep it.
+    engine_pads: [String; PADS],
     /// Nothing plays the engine: messages are applied here instead.
     host_idle: bool,
     pub audio_label: String,
     events: String,
+}
+
+/// A file of the kind songs were saved in before the sampler: the song's text, no audio.
+fn is_json(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))
 }
 
 /// A path as typed, or as a terminal types it when a file is dropped on it: in quotes, or with
@@ -309,9 +344,9 @@ impl App {
             redo: Vec::new(),
             last_edit: None,
             tab: Tab::Bass1,
-            pane: [1, 1, 1, 1, 1, 1, 0, 0, 1],
-            sel: [[0; 2]; 9],
-            cur: [(0, 0); 9],
+            pane: [1, 1, 1, 1, 1, 1, 1, 0, 0, 1],
+            sel: [[0; 2]; TAB_COUNT],
+            cur: [(0, 0); TAB_COUNT],
             song_cur: (0, 0),
             grab: None,
             scope_view: false,
@@ -327,7 +362,7 @@ impl App {
                 start_bar: 0,
                 jump: None,
             },
-            meters: [0.0; 7],
+            meters: [0.0; CHANNELS + 2],
             queued: HashMap::new(),
             overlay: None,
             status: None,
@@ -337,6 +372,7 @@ impl App {
             rng: Rng::new(seed),
             quit: false,
             host,
+            engine_pads: Default::default(),
             host_idle,
             audio_label,
             events: String::new(),
@@ -393,6 +429,15 @@ impl App {
         if a.automation != b.automation {
             ms.push(format!("{{\"t\":\"auto\",\"events\":{}}}", b.automation_json()));
         }
+        for pad in 0..PADS {
+            if a.samples[pad] != b.samples[pad] {
+                ms.push(format!(
+                    "{{\"t\":\"sample\",\"pad\":{pad},\"sample\":{}}}",
+                    b.pad_json(pad, &self.engine_pads[pad])
+                ));
+            }
+        }
+        self.engine_pads = b.pad_ids();
         if !ms.is_empty() {
             self.post(&format!("{{\"t\":\"batch\",\"ms\":[{}]}}", ms.join(",")));
             self.synced = self.song.clone();
@@ -455,15 +500,15 @@ impl App {
                     t.jump = None;
                 }
                 if was_playing && !t.playing {
-                    self.meters = [0.0; 7];
+                    self.meters = [0.0; CHANNELS + 2];
                 }
             }
             Some("meter") => {
-                for i in 0..5 {
+                for i in 0..CHANNELS {
                     self.meters[i] = self.meters[i].max(e["d"][i].as_f64().unwrap_or(0.0) as f32);
                 }
                 for i in 0..2 {
-                    self.meters[5 + i] = self.meters[5 + i].max(e["m"][i].as_f64().unwrap_or(0.0) as f32);
+                    self.meters[CHANNELS + i] = self.meters[CHANNELS + i].max(e["m"][i].as_f64().unwrap_or(0.0) as f32);
                 }
             }
             Some("pq") => {
@@ -594,8 +639,9 @@ impl App {
         let mode = if t.song_mode { "song" } else { "pattern" };
         self.post(&format!(
             "{{\"t\":\"batch\",\"ms\":[{{\"t\":\"stop\"}},{{\"t\":\"load\",\"song\":{}}},{{\"t\":\"mode\",\"mode\":\"{mode}\"}}]}}",
-            self.song.to_json()
+            self.song.engine_json(&self.engine_pads)
         ));
+        self.engine_pads = self.song.pad_ids();
     }
 
     /// Do `then` now, or ask first if the song has changes that are not saved.
@@ -631,43 +677,114 @@ impl App {
 
     pub fn open(&mut self, path: &str) {
         let path = expand(path);
-        let read = std::fs::read_to_string(&path).map_err(|e| format!("Could not read {}: {e}", path.display()));
-        match read.and_then(|text| Song::from_json(&text)) {
+        let read = std::fs::read(&path).map_err(|e| format!("Could not read {}: {e}", path.display()));
+        match read.and_then(|bytes| Song::from_file(&bytes)) {
             Ok(song) => {
-                self.say(&format!("Opened {}", path.display()));
-                self.load(song, Some(path));
+                let silent = song.silent_pads();
+                self.load(song, Some(path.clone()));
+                match silent {
+                    0 => self.say(&format!("Opened {}", path.display())),
+                    n => self.say(&format!(
+                        "Opened {}. The file has no audio for {n} pad{} of the sampler",
+                        path.display(),
+                        if n == 1 { "" } else { "s" }
+                    )),
+                }
             }
             Err(why) => self.complain(&why),
         }
     }
 
-    /// The name a song file gets when none has been given.
+    /// The name a file gets when none has been given: the song's file with this ending, or the
+    /// song's name. A song file is a .syra file; one opened from a .syra.json file, as they were
+    /// before the sampler, gets the new ending beside it.
     pub fn default_path(&self, extension: &str) -> String {
         match &self.path {
-            Some(p) if extension == "syra.json" => p.display().to_string(),
-            Some(p) => p.with_extension("").with_extension(extension).display().to_string(),
+            Some(p) => {
+                // The song's file without its ending (.syra, or .syra.json as they were), with this one.
+                let mut base = p.clone();
+                if is_json(&base) {
+                    base.set_extension("");
+                }
+                if base.extension().is_some_and(|e| e.eq_ignore_ascii_case("syra")) {
+                    base.set_extension("");
+                }
+                format!("{}.{extension}", base.display())
+            }
             None => format!("{}.{extension}", safe_file_name(&self.song.name)),
         }
     }
 
+    /// Save to the song's file. A song without one is asked where it goes; and so is one opened
+    /// from a .syra.json file, which cannot hold recordings: it goes into a .syra file from now on.
     pub fn save(&mut self) {
         match self.path.clone() {
-            Some(path) => self.save_as(&path.display().to_string()),
-            None => {
-                self.overlay = Some(Overlay::Prompt { kind: PromptKind::SaveAs, text: self.default_path("syra.json") })
-            }
+            Some(path) if !is_json(&path) => self.save_as(&path.display().to_string()),
+            _ => self.overlay = Some(Overlay::Prompt { kind: PromptKind::SaveAs, text: self.default_path("syra") }),
         }
     }
 
+    /// Write the song to a file: the song with the audio of its recordings; or, to a path that
+    /// ends in .json, the song's text alone, as files were before the sampler.
     pub fn save_as(&mut self, path: &str) {
         let path = expand(path);
-        match std::fs::write(&path, self.song.to_json()) {
+        let text_only = is_json(&path);
+        let bytes = if text_only { self.song.to_json().into_bytes() } else { self.song.to_file() };
+        match std::fs::write(&path, bytes) {
             Ok(()) => {
-                self.say(&format!("Saved {}", path.display()));
+                if text_only && self.song.samples.iter().flatten().any(|s| s.audio.is_some()) {
+                    self.say(&format!(
+                        "Saved {}, without the audio of the samples: a .syra file holds it",
+                        path.display()
+                    ));
+                } else {
+                    self.say(&format!("Saved {}", path.display()));
+                }
                 self.path = Some(path);
                 self.dirty = false;
             }
             Err(e) => self.complain(&format!("Could not save {}: {e}", path.display())),
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // The sampler's pads
+    // ------------------------------------------------------------------------------------------
+
+    /// The pad the sampler's tab is on.
+    pub fn pad(&self) -> usize {
+        self.cur[Tab::Sampler.index()].0.min(PADS - 1)
+    }
+
+    /// Put the recording of an audio file on a pad, and play it once.
+    pub fn load_sample(&mut self, pad: usize, path: &str) {
+        match sample_from_file(&expand(path)) {
+            Ok(sample) => {
+                let said =
+                    format!("Pad {}: {} ({:.2} s)", pad + 1, sample.name, sample.frames as f64 / sample.rate as f64);
+                self.edit(Tag::Once, |s| s.samples[pad] = Some(sample));
+                self.say(&said);
+                if !self.transport.playing {
+                    self.post(&format!("{{\"t\":\"drum\",\"device\":{SAMPLER_KIT},\"voice\":{pad},\"accent\":false}}"));
+                }
+            }
+            Err(why) => self.complain(&why),
+        }
+    }
+
+    /// Take the recording off a pad.
+    pub fn clear_sample(&mut self, pad: usize) {
+        if self.song.samples[pad].is_some() {
+            self.edit(Tag::Once, |s| s.samples[pad] = None);
+            self.say(&format!("Pad {}: no sample", pad + 1));
+        }
+    }
+
+    /// A pad by its number and, when it has a recording, the name of that: "3 snare".
+    pub fn pad_name(&self, pad: usize) -> String {
+        match &self.song.samples[pad] {
+            Some(s) if !s.name.is_empty() => format!("{} {}", pad + 1, s.name),
+            _ => format!("Pad {}", pad + 1),
         }
     }
 
@@ -678,7 +795,7 @@ impl App {
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let (json, pattern_mode, out, stop) =
-            (self.song.to_json(), !self.transport.song_mode, path.clone(), Arc::clone(&cancel));
+            (self.song.engine_json(&Default::default()), !self.transport.song_mode, path.clone(), Arc::clone(&cancel));
         std::thread::spawn(move || {
             let rendered = render_wav(&json, pattern_mode, |f| {
                 let _ = tx.send(ExportMsg::Progress(f));
@@ -903,10 +1020,23 @@ impl App {
                 items.push(Item::Head("Channel"));
                 items.extend(strip(device));
             }
+            (Tab::Sampler, 0) => {
+                let device = tab.device().unwrap_or(5);
+                let voice = &d.kits[SAMPLER_KIT][self.pad()];
+                items.push(Item::Voice(SAMPLER_KIT));
+                items.push(Item::Sample);
+                for name in &voice.params {
+                    items.push(p(&format!("{}.{}.{name}", DEVICES[device], voice.id)));
+                }
+                items.push(p(&format!("{}.accent", DEVICES[device])));
+                items.push(Item::Head("Channel"));
+                items.extend(strip(device));
+            }
             (Tab::Chords, 0) => {
                 items.push(Item::Preset(4));
                 // The synth's controls, then the arpeggiator: how the chords are played.
-                for name in ["mode", "ratio", "fm", "decay", "attack", "release", "detune", "accent", "arp", "arpRate"] {
+                for name in ["mode", "ratio", "fm", "decay", "attack", "release", "detune", "accent", "arp", "arpRate"]
+                {
                     items.push(p(&format!("chord.{name}")));
                 }
                 items.push(Item::Head("Channel"));
@@ -999,7 +1129,7 @@ impl App {
             Item::LoopOn => self.set_loop(Some(steps > 0), None, None),
             Item::LoopStart => self.set_loop(None, Some(self.song.arr.loop_start as i32 + steps), None),
             Item::LoopEnd => self.set_loop(None, None, Some(self.song.arr.loop_end as i32 + steps)),
-            Item::Name | Item::Head(_) => {}
+            Item::Name | Item::Sample | Item::Head(_) => {}
         }
     }
 
@@ -1016,6 +1146,9 @@ impl App {
                 Kind::Knob => {}
             },
             Item::Preset(device) => self.step_preset(device, 1),
+            Item::Sample => {
+                self.overlay = Some(Overlay::Prompt { kind: PromptKind::Sample(self.pad()), text: String::new() })
+            }
             Item::Name => self.overlay = Some(Overlay::Prompt { kind: PromptKind::Name, text: self.song.name.clone() }),
             Item::Tempo => {
                 self.overlay = Some(Overlay::Prompt { kind: PromptKind::Tempo, text: format!("{}", self.song.tempo) })
@@ -1040,6 +1173,7 @@ impl App {
             Item::Shuffle => {
                 self.edit(Tag::Once, |s| s.shuffle = 0.0);
             }
+            Item::Sample => self.clear_sample(self.pad()),
             _ => {}
         }
     }
@@ -1115,7 +1249,8 @@ impl App {
         };
         match self.pattern_clip.clone() {
             Some((kind, p)) if fits(kind) => {
-                self.edit(Tag::Once, |s| *s.pattern_mut(track) = p);
+                // Between a drum machine and the sampler the rows go by their place.
+                self.edit(Tag::Once, |s| *s.pattern_mut(track) = p.fitted(track));
                 self.say(&format!("Pasted into {}", pattern_name(self.song.selected[track])));
             }
             Some(_) => self.complain("The copied pattern is from another kind of instrument"),
@@ -1207,7 +1342,10 @@ impl App {
                 if on && !self.transport.playing {
                     self.post(&format!(
                         "{{\"t\":\"drum\",\"device\":{},\"voice\":{},\"accent\":false}}",
-                        track - T_DRUMA,
+                        match track_kind(track) {
+                            TrackKind::Drum(kit) => kit,
+                            _ => 0,
+                        },
                         v
                     ));
                 }
@@ -1448,6 +1586,7 @@ impl App {
             PromptKind::Open => self.open(text),
             PromptKind::SaveAs => self.save_as(text),
             PromptKind::Export => self.export(text),
+            PromptKind::Sample(pad) => self.load_sample(pad, text),
             PromptKind::Name => {
                 let name: String = text.chars().take(100).collect();
                 self.edit(Tag::Once, |s| s.name = name);
@@ -1474,7 +1613,7 @@ impl App {
             MenuItem::Open => self.ask(Pending::Open),
             MenuItem::Save => self.save(),
             MenuItem::SaveAs => {
-                self.overlay = Some(Overlay::Prompt { kind: PromptKind::SaveAs, text: self.default_path("syra.json") })
+                self.overlay = Some(Overlay::Prompt { kind: PromptKind::SaveAs, text: self.default_path("syra") })
             }
             MenuItem::Export => {
                 self.overlay = Some(Overlay::Prompt { kind: PromptKind::Export, text: self.default_path("wav") })

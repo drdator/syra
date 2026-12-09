@@ -15,7 +15,7 @@ export function isBassTrack(track: TrackId): track is 'bass1' | 'bass2' {
 }
 
 export function isDrumTrack(track: TrackId): track is DrumId {
-  return track === 'drumA' || track === 'drumB';
+  return track === 'drumA' || track === 'drumB' || track === 'sampler';
 }
 
 export function isChordTrack(track: TrackId): track is ChordId {
@@ -167,12 +167,29 @@ const VOICE = {
 } as const;
 
 /**
+ * Hits for the pads of the sampler. What is on a pad is anything, so no pad is a kick or a hat:
+ * about half of them play, each a figure that repeats (on the beat, off it, twice a bar, once)
+ * or a few hits at odd places.
+ */
+export function randomPadPattern(rnd: Random, length = MAX_STEPS): DrumPattern {
+  const rows: DrumHit[][] = KIT_VOICES.sampler.map(() => new Array<DrumHit>(MAX_STEPS).fill(0));
+  const figures = [[0, 4, 8, 12], [2, 6, 10, 14], [0, 8], [4, 12], [0], [0, 3, 6, 10], [0, 6, 12], [7, 15]];
+  rows.forEach((row, v) => {
+    if (!chance(rnd, v === 0 ? 0.9 : 0.45)) return;
+    const steps = chance(rnd, 0.7) ? pick(rnd, figures) : [0, 1, 2].map(() => Math.floor(rnd() * MAX_STEPS));
+    for (const i of steps) row[i] = chance(rnd, 0.25) ? 2 : 1;
+  });
+  return { length, rows };
+}
+
+/**
  * A drum beat for either kit (the voice layouts share their indices: 7 is cowbell/crash,
  * 8 cymbal/ride). Built from per-voice placement rules rather than independent coin flips, so
  * the result reads as a beat: kick on the beat with occasional syncopation, hats on off-beats
  * or 16ths, claps/snares on the backbeat, sparse percussion, rare cymbals.
  */
 export function randomDrumPattern(kit: DrumId, rnd: Random, length = MAX_STEPS): DrumPattern {
+  if (kit === 'sampler') return randomPadPattern(rnd, length);
   const rows: DrumHit[][] = KIT_VOICES[kit].map(() => new Array<DrumHit>(MAX_STEPS).fill(0));
   const set = (v: number, i: number, hit: DrumHit) => {
     if (i >= 0 && i < MAX_STEPS) rows[v][i] = hit;

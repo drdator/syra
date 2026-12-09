@@ -6,7 +6,8 @@
  */
 import { DEVICE_IDS, MAX_STEPS, type DeviceId } from '../model/ids';
 import type { Song } from '../model/types';
-import type { FromWorklet, ToWorklet } from './protocol';
+import { plainSong } from './MessageEngine';
+import type { EngineSong, FromWorklet, ToWorklet } from './protocol';
 import { WasmCore } from './wasm/api';
 import { loadWasm } from './wasm/render';
 
@@ -49,15 +50,15 @@ const db = (x: number) => (x > 0 ? Math.round(20 * Math.log10(x) * 10) / 10 : -I
  */
 export async function analyzeBars(song: Song, ranges: readonly { from: number; to: number }[], wasm?: BufferSource | WebAssembly.Module): Promise<Levels[]> {
   const module = wasm ?? (await loadWasm()).module;
-  // A copy, as the engine gets it, with the loop region off.
-  const straight = JSON.parse(JSON.stringify(song)) as Song;
+  // A copy, as the engine gets it (with the audio of its samples), with the loop region off.
+  const straight = plainSong(JSON.parse(JSON.stringify(song)) as Song);
   straight.arrangement.loop.enabled = false;
   const out: Levels[] = [];
   for (const r of ranges) out.push(await analyzeRange(module, straight, r.from, r.to));
   return out;
 }
 
-async function analyzeRange(wasm: BufferSource | WebAssembly.Module, song: Song, from: number, to: number): Promise<Levels> {
+async function analyzeRange(wasm: BufferSource | WebAssembly.Module, song: EngineSong, from: number, to: number): Promise<Levels> {
   const core = new WasmCore(wasm, RATE);
   try {
     const encoder = new TextEncoder();

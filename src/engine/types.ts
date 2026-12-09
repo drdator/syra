@@ -89,6 +89,7 @@
  *    same param and loadSong() drop a waiting value. onQueuedParam reports each applied change.
  */
 import type { BassId, DeviceId, DrumId, TrackId } from '../model/ids';
+import type { SampleRef } from '../model/samples';
 import type { ParamId } from '../model/params';
 import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoint } from '../model/types';
 
@@ -141,7 +142,7 @@ export interface Engine {
   /** True once start() has resolved. */
   readonly running: boolean;
 
-  /** Replace all engine state (params, patterns, selection, arrangement, automation, tempo, shuffle). Keeps transport and mode. */
+  /** Replace all engine state (params, patterns, selection, arrangement, automation, tempo, shuffle, samples). Keeps transport and mode. */
   loadSong(song: Song): void;
   setParam(id: ParamId, value: number): void;
   /** Set a param at the end of its track's pattern (see QUEUED PARAMS above). */
@@ -183,7 +184,14 @@ export interface Engine {
   play(fromBar?: number): void;
   stop(): void;
 
-  /** Audition a drum voice immediately, independent of the transport. */
+  /**
+   * Give a pad of the sampler the recording the song names for it, or (null) take it away. The
+   * audio is taken from sampleBank (samples.ts); a recording that is not there leaves the pad
+   * empty. loadSong() does the same for every pad.
+   */
+  setSample(pad: number, sample: SampleRef | null): void;
+
+  /** Audition a drum voice, or a pad of the sampler, immediately, independent of the transport. */
   triggerDrum(device: DrumId, voiceIndex: number, accent: boolean): void;
   /** Audition a short bass note (about a step long) immediately, independent of the transport. */
   auditionBass(device: BassId, midiNote: number, accent: boolean): void;

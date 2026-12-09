@@ -18,6 +18,7 @@ npm run test:engine   # its tests: see TESTING.md
 | `src/dsp/bass/` | the bass voice: oscillator, diode ladder filter, decimator |
 | `src/dsp/chord/` | the chord synth and its two engines (FM, virtual analog) |
 | `src/dsp/drums/kit_a/`, `kit_b/` | the drum kits, a file per voice |
+| `src/dsp/sampler.rs` | the sampler: eight pads, each playing a recording it is given |
 | `src/dsp/fx/` | distortion, compressor, limiter, delay, reverb, pattern filter |
 | `src/engine/` | the core: song state, step clock, automation, mixer and routing (`synth_core.rs`), the messages in (`message.rs`) and the reports out (`events.rs`), offline rendering (`render.rs`) |
 | `src/engine/params.rs`, `ids.rs`, `chords.rs` | what the engine needs of the app's model (`src/model/params.ts`, `ids.ts`, `chords.ts`); a test holds the param registry and the knob curves to the app's |
@@ -38,7 +39,10 @@ CARGO_TARGET_DIR=target/bass cargo test --no-default-features --features bass --
 
 In JSON text, on every platform: the messages of `src/engine/protocol.ts`, the ones the web app
 sends to its AudioWorklet. `{"t":"load","song":{...}}`, `{"t":"p","i":12,"v":0.5}`,
-`{"t":"play","bar":0}` go in; a JSON array of `pos`, `meter` and `pq` reports comes out. A host
+`{"t":"play","bar":0}` go in; a JSON array of `pos`, `meter` and `pq` reports comes out. The
+recordings on the sampler's pads go in as text too, in the song or one at a time
+(`{"t":"sample","pad":0,"sample":{"id":"…","rate":26040,"data":"…"}}`, the frames as base64 of
+16-bit numbers); a pad named a recording it already has, without `data`, keeps it. A host
 does not need to understand any of it: the web UI writes the messages and reads the reports, and
 the host carries the bytes (`syra_message` / `syra_events` inside the AudioWorklet,
 `syra_host_post` / `syra_host_poll` around an audio callback).

@@ -7,6 +7,10 @@
  * the iOS app) a page cannot write to a file, and every Save hands over a new one: a download, or
  * the share sheet.
  *
+ * The file is a song file (model/file.ts): the song and the audio of its samples, ending in
+ * .syra. The files from before there were samples (.syra.json, the song as text) still open; a
+ * song opened from one is saved to a file of the new kind, so the first Save asks where.
+ *
  * A file belongs to a document (AppState.doc), not to whatever song is on screen: after New, a
  * demo or a share link there is no file again, and undoing that brings the file back with the
  * song. So Save never writes one song over the file of another. The files are remembered for as
@@ -15,13 +19,14 @@
 import { createSignal } from 'solid-js';
 import type { AppStore } from '../app/types';
 import { nativeHost } from '../engine/native';
+import { FILE_ENDING, FILE_TYPE } from '../model/file';
 import { safeFileName, saveFile } from './format';
 
 /** The part of a FileSystemFileHandle that is used here. */
 export interface SongFileHandle {
   readonly name: string;
   getFile(): Promise<File>;
-  createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }>;
+  createWritable(): Promise<{ write(data: Uint8Array | string): Promise<void>; close(): Promise<void> }>;
 }
 
 interface PickerOptions {
@@ -35,7 +40,9 @@ interface Pickers {
   showOpenFilePicker?: (options: PickerOptions) => Promise<SongFileHandle[]>;
 }
 
-const TYPES: PickerOptions['types'] = [{ description: 'SYRA song', accept: { 'application/json': ['.json'] } }];
+const SAVE_TYPES: PickerOptions['types'] = [{ description: 'SYRA song', accept: { [FILE_TYPE]: [FILE_ENDING] } }];
+/** What can be opened: song files, and the text files from before them. */
+const OPEN_TYPES: PickerOptions['types'] = [{ description: 'SYRA song', accept: { [FILE_TYPE]: [FILE_ENDING], 'application/json': ['.json'] } }];
 
 const pickers = (): Pickers => (typeof window === 'undefined' ? {} : (window as unknown as Pickers));
 
@@ -65,7 +72,8 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 /** The user closed the picker, or said no when the browser asked: nothing to report. */
 const cancelled = (err: unknown) => errorName(err) === 'AbortError';
 
-const suggestedName = (store: AppStore) => `${safeFileName(store.state.song.name)}.syra.json`;
+const suggestedName = (store: AppStore) => `${safeFileName(store.state.song.name)}${FILE_ENDING}`;
+const fileBlob = (bytes: Uint8Array) => new Blob([bytes as Uint8Array<ArrayBuffer>], { type: FILE_TYPE });
 
 let saving = false;
 
@@ -75,9 +83,9 @@ let saving = false;
  */
 export async function saveSong(store: AppStore, as = false): Promise<void> {
   const { state, actions } = store;
-  const text = actions.exportSongText();
+  const bytes = actions.exportSongFile();
   if (!canPickFiles()) {
-    await saveFile(new Blob([text], { type: 'application/json' }), suggestedName(store));
+    await saveFile(fileBlob(bytes), suggestedName(store));
     return;
   }
   if (saving) return;
@@ -87,19 +95,19 @@ export async function saveSong(store: AppStore, as = false): Promise<void> {
   try {
     if (!handle) {
       try {
-        handle = await pickers().showSaveFilePicker!({ suggestedName: suggestedName(store), types: TYPES });
+        handle = await pickers().showSaveFilePicker!({ suggestedName: suggestedName(store), types: SAVE_TYPES });
       } catch (err) {
         if (cancelled(err)) return;
         // No picker after all (a page inside another site's frame): the download still works.
         if (errorName(err) === 'SecurityError') {
-          await saveFile(new Blob([text], { type: 'application/json' }), suggestedName(store));
+          await saveFile(fileBlob(bytes), suggestedName(store));
           return;
         }
         throw err;
       }
     }
     const out = await handle.createWritable();
-    await out.write(text);
+    await out.write(bytes);
     await out.close();
     remember(doc, handle);
     actions.notify('info', `Saved ${handle.name}.`);
@@ -132,7 +140,7 @@ export async function openSong(store: AppStore, fallback: () => void): Promise<v
   }
   let handle: SongFileHandle;
   try {
-    [handle] = await pickers().showOpenFilePicker!({ types: TYPES, multiple: false });
+    [handle] = await pickers().showOpenFilePicker!({ types: OPEN_TYPES, multiple: false });
   } catch (err) {
     if (cancelled(err)) return;
     if (errorName(err) === 'SecurityError') fallback();
@@ -141,9 +149,10 @@ export async function openSong(store: AppStore, fallback: () => void): Promise<v
   }
   if (!handle) return;
   try {
-    const text = await (await handle.getFile()).text();
-    if (!actions.importSongText(text)) return; // it has said why
-    remember(store.state.doc, handle);
+    const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    if (!actions.importSongFile(bytes)) return; // it has said why
+    // A text file from before there were samples is not written over with a file of another kind.
+    if (!/\.json$/i.test(handle.name)) remember(store.state.doc, handle);
     actions.notify('info', `Loaded ${handle.name}.`);
   } catch (err) {
     actions.notify('error', `Could not read ${handle.name}: ${errorText(err)}`);

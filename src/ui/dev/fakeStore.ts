@@ -21,6 +21,9 @@ import {
 import { appendSections, blankLiveSong, dropSections, sectionAt } from '../../model/live';
 import { randomChordPattern } from '../../model/ops';
 import { drumTable } from '../../model/rolls';
+import { PAD_COUNT, type DrumId } from '../../model/ids';
+import { songFromFile, songToFile } from '../../model/file';
+import { sampleBank, sampleRef } from '../../model/samples';
 import { PARAMS, clampParam, paramSpec, type ParamId } from '../../model/params';
 import { copySettings, pasteSettings, type SettingsClip } from '../../model/settings';
 import type { BassPattern, ChordPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
@@ -58,12 +61,13 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     audio: 'off',
     audioError: null,
     active: { ...song.selected },
-    meters: { devices: { bass1: 0, bass2: 0, drumA: 0, drumB: 0, chord: 0 }, master: [0, 0] },
+    meters: { devices: { bass1: 0, bass2: 0, drumA: 0, drumB: 0, chord: 0, sampler: 0 }, master: [0, 0] },
     automated: { 'bass1.cutoff': true, 'pcf.freq': true, 'drumB.ch.decay': true },
     queued: {},
     canUndo: false,
     canRedo: false,
     doc: 0,
+    sampleRev: 0,
     clipboard: null,
     settingsClip: null,
     exportProgress: null,
@@ -160,7 +164,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       const st = (p as BassPattern | ChordPattern).steps[s];
       return st.gate ? (st.accent ? 1 : 0.7) : 0;
     }
-    if (t === 'drumA' || t === 'drumB') {
+    if (t === 'drumA' || t === 'drumB' || t === 'sampler') {
       return Math.max(...(p as DrumPattern).rows.map((r) => r[s])) / 2;
     }
     return 0;
@@ -256,7 +260,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
   // ---------------------------------------------------------------- pattern helpers
   const selIdx = (t: TrackId) => state.song.selected[t];
   /** One value of a drum pattern's rolls or chances; a table that says nothing any more is taken away. */
-  const setDrumExtra = (key: 'rolls' | 'chance', device: 'drumA' | 'drumB', voice: number, step: number, value: number) => {
+  const setDrumExtra = (key: 'rolls' | 'chance', device: DrumId, voice: number, step: number, value: number) => {
     const plain = key === 'rolls' ? 1 : 100;
     const pat = unwrap(state.song.patterns[device][selIdx(device)]);
     const table = pat[key] ? pat[key]!.map((r) => r.slice()) : drumTable(pat.rows.length, plain);
@@ -609,6 +613,27 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
         notify('error', 'That file is not a SYRA song.');
         return false;
       }
+    },
+    exportSongFile: () => songToFile(unwrap(state.song), sampleBank.get),
+    importSongFile: (bytes) => {
+      try {
+        const opened = songFromFile(bytes);
+        for (const data of opened.audio.values()) sampleBank.add(data);
+        replace(opened.song);
+        setState('sampleRev', (n) => n + 1);
+        return true;
+      } catch {
+        notify('error', 'That file is not a SYRA song.');
+        return false;
+      }
+    },
+    setSample: (pad, sample) => {
+      snapshot();
+      const had = unwrap(state.song).samples;
+      const ref = sample ? sampleRef(sampleBank.add(sample.data), sample.name, sample.data) : null;
+      const next = Array.from({ length: PAD_COUNT }, (_, i) => (i === pad ? ref : (had?.[i] ?? null)));
+      setState('song', 'samples', next.some((s) => s !== null) ? next : undefined);
+      setState('sampleRev', (n) => n + 1);
     },
     shareUrl: async () => `${location.origin}${location.pathname}#song=${btoa(state.song.name)}`,
     exportWav: async () => {

@@ -780,10 +780,12 @@ span.audio-chip {
   gap: 12px;
 }
 
-/* The two processing panels share one cell of the rack, next to the chord synth. */
+/* The two processing panels share the last row of the rack, side by side like the instruments
+   over them (and one over the other where the rack is one column). */
 .rack-stack {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   min-width: 0;
 }
@@ -1308,6 +1310,116 @@ span.audio-chip {
   align-items: flex-end;
   gap: 3px;
   min-width: calc(var(--n, 3) * 44px + (var(--n, 3) - 1) * 3px);
+}
+
+/* --- sampler: the sample on the pad that is picked --- */
+
+.sample-slot {
+  width: 148px;
+}
+
+.sample-box {
+  position: relative;
+  width: 100%;
+  height: 28px;
+}
+
+/* The sample as a button: its shape, with its name over it. A click picks a file for the pad. */
+.sample-load {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+}
+
+.sample-load:hover {
+  border-color: var(--ink-4);
+}
+
+.sample-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.sample-shape path {
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 1;
+  opacity: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.sample-start {
+  stroke: var(--ink);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.sample-name {
+  position: absolute;
+  top: 0;
+  right: 22px;
+  left: 8px;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 26px;
+  text-align: left;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 3px var(--well), 0 0 3px var(--well), 0 0 3px var(--well);
+  white-space: nowrap;
+}
+
+.sample-slot.empty .sample-name {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+/* A sample the song names and this browser does not have the audio of. */
+.sample-slot.silent .sample-name {
+  color: var(--ink-3);
+}
+
+.sample-note {
+  position: absolute;
+  top: 0;
+  right: 22px;
+  color: var(--ink-4);
+  font-size: 10px;
+  line-height: 26px;
+}
+
+.sample-clear {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 15px;
+  line-height: 18px;
+}
+
+.sample-clear:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--ink);
+}
+
+/* A pad that makes no sound (no sample on it, or its audio is not here): its name steps back. */
+.drum-row.silent .voice-name:not([aria-pressed='true']) {
+  color: var(--ink-4);
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -3267,7 +3379,8 @@ span.audio-chip {
 }
 
 @media (max-width: 1240px) {
-  .rack-grid {
+  .rack-grid,
+  .rack-stack {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -4341,6 +4454,13 @@ span.audio-chip {
 
   .rack .module-drum .ctl-rule {
     display: none;
+  }
+
+  /* The sampler: under the pad's knobs, the sample on it, across the whole panel. */
+  .rack .module-drum .ctl-group.sound > .sample-slot {
+    grid-column: 1 / -1;
+    order: 3;
+    width: 100%;
   }
 
   /* The chords: what the tone is made of, then how it rises and falls. */

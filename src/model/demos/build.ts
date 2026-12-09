@@ -126,11 +126,15 @@ export interface DemoSpec {
     drumB?: DrumPattern[];
     pcf?: PcfPattern[];
     chord?: ChordPattern[];
+    sampler?: DrumPattern[];
   };
-  /** Bar by bar, the pattern number as on the panel (1 = A1), 0 for silence. All tracks alike in length. */
-  arrangement: Record<TrackId, string>;
+  /**
+   * Bar by bar, the pattern number as on the panel (1 = A1), 0 for silence. All tracks alike in
+   * length. A demo has no samples, so it need not mention the sampler: its track is then silent.
+   */
+  arrangement: Record<Exclude<TrackId, 'sampler'>, string> & { sampler?: string };
   /** What pattern mode plays (pattern numbers as above): the song's full groove. */
-  selected: Record<TrackId, number>;
+  selected: Record<Exclude<TrackId, 'sampler'>, number> & { sampler?: number };
   /** Automation points in any order; times in steps (see `bar`). */
   automation?: DemoEvent[];
 }
@@ -148,11 +152,15 @@ export function buildDemo(spec: DemoSpec): Song {
     list.forEach((p, i) => ((song.patterns[t] as unknown[])[i] = structuredClone(p)));
   }
 
-  const rows = TRACK_IDS.map((t) => spec.arrangement[t].split(/\s+/).filter((x) => x && x !== '|').map((x) => Number(x) - 1));
+  const rows = TRACK_IDS.map((t) => (spec.arrangement[t] ?? '').split(/\s+/).filter((x) => x && x !== '|').map((x) => Number(x) - 1));
   const length = rows[0].length;
   if (length < 1 || length > MAX_SONG_BARS) throw new Error(`${spec.name}: bad arrangement length ${length}`);
   song.arrangement.length = length;
   TRACK_IDS.forEach((t, k) => {
+    if (spec.arrangement[t] === undefined) {
+      song.arrangement.tracks[t] = new Array<number>(length).fill(-1);
+      return;
+    }
     const cells = rows[k];
     const count = (spec.patterns[t] ?? []).length;
     if (cells.length !== length || cells.some((c) => !Number.isInteger(c) || c < -1 || c >= count)) {
@@ -163,6 +171,7 @@ export function buildDemo(spec: DemoSpec): Song {
   song.arrangement.loop = { enabled: false, start: 0, end: length };
 
   for (const t of TRACK_IDS) {
+    if (spec.selected[t] === undefined) continue;
     const n = spec.selected[t] - 1;
     if (!Number.isInteger(n) || n < 0 || n >= (spec.patterns[t] ?? []).length) throw new Error(`${spec.name}: bad selection for ${t}`);
     song.selected[t] = n;

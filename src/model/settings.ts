@@ -11,7 +11,7 @@
  * arpeggiator, not its place in the mix. A channel is its strip without Mute and Solo, which say
  * what is heard right now rather than how the channel is set up.
  */
-import { DEVICE_IDS, type DeviceId } from './ids';
+import { CHANNEL_PARAMS, DEVICE_IDS, type DeviceId } from './ids';
 import { PARAM_IDS, clampParam, isParamId, type ParamId } from './params';
 import { PRESETS } from './presets';
 
@@ -24,7 +24,7 @@ export const CHANNEL_SETTINGS = ['level', 'pan', 'filter', 'delaySend', 'reverbS
 /** What can be copied: an instrument's sound, its channel, the pattern filter or an effect. */
 export type SettingsGroup = DeviceId | `${DeviceId}.channel` | Unit;
 /** Where copied settings fit: groups of the same kind have the same controls. */
-export type SettingsKind = 'bass' | 'drumA' | 'drumB' | 'chord' | 'channel' | Unit;
+export type SettingsKind = 'bass' | 'drumA' | 'drumB' | 'chord' | 'sampler' | 'channel' | Unit;
 /** Copied settings: the kind of group they came from, and the values by control name within it. */
 export interface SettingsClip {
   kind: SettingsKind;
@@ -50,7 +50,11 @@ function controls(group: SettingsGroup): [string, ParamId][] {
   if (channel) return CHANNEL_SETTINGS.map((name) => [name, `${channel}.${name}` as ParamId]);
   if ((DEVICE_IDS as readonly string[]).includes(group)) {
     // Every preset of an instrument sets the same controls: the ones that make its sound.
-    return Object.keys(PRESETS[group as DeviceId][0].values).map((name) => [name, `${group}.${name}` as ParamId]);
+    const preset = PRESETS[group as DeviceId][0];
+    if (preset) return Object.keys(preset.values).map((name) => [name, `${group}.${name}` as ParamId]);
+    // The sampler has no presets: its controls are all that are not its channel's.
+    const own = `${group}.`;
+    return PARAM_IDS.filter((id) => id.startsWith(own) && !(CHANNEL_PARAMS as readonly string[]).includes(id.slice(own.length))).map((id) => [id.slice(own.length), id]);
   }
   const prefix = `${group}.`;
   return PARAM_IDS.filter((id) => id.startsWith(prefix)).map((id) => [id.slice(prefix.length), id]);

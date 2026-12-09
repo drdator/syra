@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decaySecondsFor } from './curves';
-import { MAX_SECTION_NAME, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
+import { DEVICE_IDS, MAX_SECTION_NAME, MAX_SONG_BARS, MAX_STEPS, PATTERN_COUNT, TRACK_IDS } from './ids';
 import { PARAM_IDS, defaultParams } from './params';
 import { createEmptySong } from './factory';
 import { SongFormatError, normalizeSong, songFromJson, songProblems, songToJson } from './serialize';
@@ -187,7 +187,7 @@ describe('JSON', () => {
   it('opens songs saved before the reverb existed: the new params take their defaults', () => {
     const old = JSON.parse(songToJson(createDemoSong()));
     const reverbKeys = Object.keys(old.params).filter((k) => k.startsWith('reverb.') || k.endsWith('.reverbSend'));
-    expect(reverbKeys).toHaveLength(9);
+    expect(reverbKeys).toHaveLength(4 + DEVICE_IDS.length);
     for (const k of reverbKeys) delete old.params[k];
     const s = songFromJson(JSON.stringify(old));
     expect(songProblems(s)).toEqual([]);
@@ -249,7 +249,7 @@ describe('JSON', () => {
   it('opens songs saved before the Solo switches existed with nothing soloed', () => {
     const old = JSON.parse(songToJson(createDemoSong()));
     const soloKeys = Object.keys(old.params).filter((k) => k.endsWith('.solo'));
-    expect(soloKeys).toHaveLength(5);
+    expect(soloKeys).toHaveLength(DEVICE_IDS.length);
     for (const k of soloKeys) delete old.params[k];
     const s = songFromJson(JSON.stringify(old));
     expect(songProblems(s)).toEqual([]);
@@ -259,7 +259,7 @@ describe('JSON', () => {
   it('opens songs saved before the Duck knobs existed with nothing ducked, and keeps a duck that was saved', () => {
     const old = JSON.parse(songToJson(createDemoSong()));
     const duckKeys = Object.keys(old.params).filter((k) => k.endsWith('.duck'));
-    expect(duckKeys).toHaveLength(5);
+    expect(duckKeys).toHaveLength(DEVICE_IDS.length);
     for (const k of duckKeys) delete old.params[k];
     const s = songFromJson(JSON.stringify(old));
     expect(songProblems(s)).toEqual([]);

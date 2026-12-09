@@ -68,6 +68,31 @@ pub fn readout(param: usize, value: f64, mode: f64) -> String {
         Kind::Switch => return if value >= 0.5 { "On" } else { "Off" }.into(),
         Kind::Knob => {}
     }
+    if id.starts_with("sampler.p") {
+        // The knobs of a pad, in what they do to its sample.
+        if id.ends_with(".tune") {
+            let st = round_js((value - 0.5) * 240.0) / 10.0;
+            return if st == 0.0 {
+                "0 st".into()
+            } else {
+                format!("{}{} st", if st > 0.0 { "+" } else { "−" }, st.abs())
+            };
+        }
+        if id.ends_with(".start") {
+            return format!("{}%", round_js(value * 95.0));
+        }
+        if id.ends_with(".decay") {
+            if value >= 1.0 {
+                return "Full".into();
+            }
+            let seconds = 0.01 * 400f64.powf(value);
+            return if seconds < 0.9995 {
+                format!("{} ms", round_js(seconds * 1000.0))
+            } else {
+                format!("{} s", fixed(seconds, 1))
+            };
+        }
+    }
     if id == "reverb.decay" {
         let s = rt60_for(value);
         return if s < 9.95 { format!("{} s", fixed(s, 1)) } else { format!("{} s", round_js(s)) };

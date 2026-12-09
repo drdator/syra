@@ -3,7 +3,8 @@
  * Both directions use small plain objects tagged by `t`; everything is structured-clone data.
  *
  * Main -> worklet (ToWorklet):
- *   load    whole song (plain copy, never a store proxy)
+ *   load    whole song (plain copy, never a store proxy), with the audio of its samples
+ *   sample  { pad, sample }  the recording of one pad of the sampler (Engine.setSample)
  *   p       one param by dense index (paramIndex) -- the hot path, kept tiny
  *   pq      one param that waits for the end of its track's pattern (Engine.queueParam)
  *   pl      one param taken over by hand: automation passes it by (Engine.latchParam)
@@ -42,8 +43,22 @@ import type { AnyPattern, Arrangement, AutomationEvent, PlayMode, Song, TempoPoi
  */
 export const PROCESSOR_NAME = 'syra-engine';
 
+/**
+ * What the engine is told of the recording on a pad: `data` is its audio, as base64 of 16-bit
+ * little-endian frames at `rate` frames a second. Without `data` the pad keeps the recording it
+ * has, if that is the one `id` names, and is left empty otherwise.
+ */
+export interface PadSample {
+  id: string;
+  rate: number;
+  data?: string;
+}
+
+/** The song as the engine takes it: the document, with the audio of its samples in it. */
+export type EngineSong = Omit<Song, 'samples'> & { samples?: (PadSample | null)[] };
+
 export type ToWorklet =
-  | { t: 'load'; song: Song }
+  | { t: 'load'; song: EngineSong }
   | { t: 'p'; i: number; v: number }
   | { t: 'pq'; i: number; v: number }
   | { t: 'pl'; i: number; v: number }
@@ -68,6 +83,7 @@ export type ToWorklet =
   | { t: 'stop' }
   | { t: 'settle' }
   | { t: 'lim' }
+  | { t: 'sample'; pad: number; sample: PadSample | null }
   | { t: 'drum'; device: number; voice: number; accent: boolean }
   | { t: 'bass'; device: number; note: number; accent: boolean }
   | { t: 'chord'; note: number; type: number; accent: boolean };

@@ -94,7 +94,12 @@ impl Drop for Bytes {
 /// The song written as scenario `song`, rendered offline the way render `r` of an index says:
 /// its mode, bars, tail and sample rate. Left and right.
 fn render_offline(name: &str, r: &Value, song: &str) -> (Vec<f32>, Vec<f32>) {
-    let song = serde_json::to_vec(&common::load_json(song)).unwrap();
+    render_song(name, r, &common::load_json(song))
+}
+
+/// The same, of a song that is here.
+fn render_song(name: &str, r: &Value, song: &Value) -> (Vec<f32>, Vec<f32>) {
+    let song = serde_json::to_vec(song).unwrap();
     let bars = r["bars"].as_f64().unwrap_or(f64::NAN);
     let tail = r["tail"].as_f64().unwrap_or(f64::NAN);
     let engine = syra_new(r["sampleRate"].as_f64().unwrap());
@@ -225,6 +230,31 @@ fn rolls_are_their_hits() {
         println!("core {name}: {} frames, peak {} / {}, rms {} / {}", left.len(), l.peak, r.peak, l.rms, r.rms);
     }
     assert_eq!(rolled, [false, false, true, true, true], "every roll is played");
+}
+
+/// The sampler plays the recordings a song holds for its pads: the songs of the scenarios are
+/// what they were, and they are their recordings (without them, and with the pads' track left
+/// out of the arrangement, there is silence).
+#[test]
+fn the_sampler_plays_its_recordings() {
+    let index = common::load_json("core_samplers");
+    let index = index.as_array().unwrap();
+    assert!(index.len() >= 3, "{} sampler songs only; write the scenarios again", index.len());
+    for r in index {
+        let name = r["name"].as_str().unwrap();
+        let (left, right) = render_offline(name, r, r["song"].as_str().unwrap());
+        assert!(left.iter().chain(&right).all(|x| x.is_finite()), "{name}: not a number");
+        assert!(left.iter().any(|&x| x.abs() > 0.05), "{name}: next to silence");
+        let l = common::assert_golden(SUITE, &format!("{name}_l"), &left);
+        let g = common::assert_golden(SUITE, &format!("{name}_r"), &right);
+        println!("core {name}: {} frames, peak {} / {}, rms {} / {}", left.len(), l.peak, g.peak, l.rms, g.rms);
+
+        // The same song without its recordings: the pads are hit, and nothing is heard.
+        let mut song = common::load_json(r["song"].as_str().unwrap());
+        song.as_object_mut().unwrap().remove("samples");
+        let (left, right) = render_song(name, r, &song);
+        assert!(left.iter().chain(&right).all(|&x| x == 0.0), "{name}: a sound without a recording");
+    }
 }
 
 /// A hit with a chance plays some of the times it comes round. Which times is decided by where

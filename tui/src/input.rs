@@ -5,7 +5,8 @@ use ratatui::crossterm::event::{
 };
 
 use crate::app::{
-    grid_rows, menu_items, App, Grab, Item, Overlay, Pending, PromptKind, Row, Tab, Tag, MIX_COLS, SONG_ROWS, TABS,
+    grid_rows, menu_items, App, Grab, Item, Overlay, Pending, PromptKind, Row, Tab, Tag, CHANNELS, MIX_COLS, SONG_ROWS,
+    TABS,
 };
 use crate::data::{data, DEVICES};
 use crate::model::{Pattern, SLOTS, STEPS};
@@ -36,9 +37,10 @@ pub fn key(app: &mut App, view: &View, k: KeyEvent) {
         KeyCode::Char('y' | 'r') if ctrl => app.redo(),
         _ if ctrl => {}
         KeyCode::Char(' ') => app.toggle_play(),
-        KeyCode::Char('0') => app.toggle_scopes(),
-        KeyCode::Char(c @ '1'..='9') => {
-            app.tab = TABS[c as usize - '1' as usize];
+        KeyCode::Char('w') => app.toggle_scopes(),
+        // The tabs, by their numbers: 1 to 9, and 0 for the tenth.
+        KeyCode::Char(c @ '0'..='9') => {
+            app.tab = TABS[(c as usize - '0' as usize + 9) % 10];
             app.scope_view = false;
         }
         // In the scopes view: Tab goes between waves and spectra, Esc leaves.
@@ -159,6 +161,9 @@ fn grid_key(app: &mut App, k: KeyEvent) {
         KeyCode::Enter | KeyCode::Char('x') => app.press_cell(track, rows[r], c),
         KeyCode::Backspace | KeyCode::Delete => app.clear_cell(track, rows[r], c),
         KeyCode::Char('a') => app.accent_cell(track, rows[r], c),
+        KeyCode::Char('l') if app.tab == Tab::Sampler => {
+            app.overlay = Some(Overlay::Prompt { kind: PromptKind::Sample(r), text: String::new() })
+        }
         KeyCode::Char('*') if drums => app.roll_cell(track, rows[r], c, false),
         KeyCode::Char('%') if drums => app.roll_cell(track, rows[r], c, true),
         KeyCode::Char('s') if notes => app.press_cell(track, Row::Slide, c),
@@ -169,7 +174,7 @@ fn grid_key(app: &mut App, k: KeyEvent) {
 
 /// The control at a place in the mixer: a channel's, or the master's level.
 fn mix_param(row: usize, col: usize) -> usize {
-    if row < 5 {
+    if row < CHANNELS {
         data().param(&format!("{}.{}", DEVICES[row], MIX_COLS[col.min(MIX_COLS.len() - 1)]))
     } else {
         data().param("master.level")
@@ -185,12 +190,12 @@ fn mixer_key(app: &mut App, k: KeyEvent) {
     }
     match k.code {
         KeyCode::Up => app.cur[ti].0 = r.saturating_sub(1),
-        KeyCode::Down => app.cur[ti] = if r >= 4 { (5, 0) } else { (r + 1, c) },
+        KeyCode::Down => app.cur[ti] = if r + 1 >= CHANNELS { (CHANNELS, 0) } else { (r + 1, c) },
         KeyCode::Left => app.cur[ti].1 = c.saturating_sub(1),
-        KeyCode::Right if r < 5 => app.cur[ti].1 = (c + 1).min(MIX_COLS.len() - 1),
+        KeyCode::Right if r < CHANNELS => app.cur[ti].1 = (c + 1).min(MIX_COLS.len() - 1),
         KeyCode::Enter => app.press_item(Item::Param(p)),
         KeyCode::Backspace | KeyCode::Delete => app.reset_item(Item::Param(p)),
-        KeyCode::Char(ch @ ('m' | 's' | 'd' | 'M' | 'S' | 'D')) if r < 5 => {
+        KeyCode::Char(ch @ ('m' | 's' | 'd' | 'M' | 'S' | 'D')) if r < CHANNELS => {
             let name = match ch.to_ascii_lowercase() {
                 'm' => "mute",
                 's' => "solo",
@@ -286,8 +291,7 @@ fn overlay_key(app: &mut App, k: KeyEvent) {
                     }
                 } else {
                     // It has no file yet: ask for one, and leave the rest to be asked for again.
-                    app.overlay =
-                        Some(Overlay::Prompt { kind: PromptKind::SaveAs, text: app.default_path("syra.json") });
+                    app.overlay = Some(Overlay::Prompt { kind: PromptKind::SaveAs, text: app.default_path("syra") });
                 }
             }
             _ => app.overlay = None,

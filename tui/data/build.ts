@@ -34,7 +34,7 @@ export function buildTuiData(): Record<string, string> {
     chordTypes: CHORD_TYPES.map((c) => ({ name: c.name, short: c.short })),
     chordModes: CHORD_MODES.map((m) => ({ name: m.name, select: m.select, options: m.options, bright: m.bright })),
     kits: Object.fromEntries(
-      (['drumA', 'drumB'] as const).map((kit) => [
+      (['drumA', 'drumB', 'sampler'] as const).map((kit) => [
         kit,
         KIT_VOICES[kit].map((v) => ({
           id: v,

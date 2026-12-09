@@ -39,6 +39,7 @@ export class FakeEngine implements Engine {
     this.running = true;
   }
   loadSong(song: Song) { this.rec('loadSong', [song]); }
+  setSample(pad: number, sample: unknown) { this.rec('setSample', [pad, sample]); }
   setParam(id: string, v: number) { this.rec('setParam', [id, v]); }
   queueParam(id: string, v: number) { this.rec('queueParam', [id, v]); }
   latchParam(id: string, v: number) { this.rec('latchParam', [id, v]); }

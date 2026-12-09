@@ -52,6 +52,21 @@ export function formatParam(id: ParamId, value: number, chordMode = 0): string {
     const hz = filterHzFor(p);
     return `${p < 0 ? 'LP' : 'HP'} ${hz < 999.5 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(hz < 9950 ? 1 : 0)} kHz`}`;
   }
+  if (id.startsWith('sampler.p')) {
+    // The knobs of a pad, in what they do to its sample.
+    if (id.endsWith('.tune')) {
+      // An octave down to an octave up.
+      const st = Math.round((value - 0.5) * 240) / 10;
+      return st === 0 ? '0 st' : `${st > 0 ? '+' : '−'}${Math.abs(st)} st`;
+    }
+    if (id.endsWith('.start')) return `${Math.round(value * 95)}%`;
+    if (id.endsWith('.decay')) {
+      // The time the sample takes to fade by 60 dB; all the way up it is not faded.
+      if (value >= 1) return 'Full';
+      const seconds = 0.01 * Math.pow(400, value);
+      return seconds < 0.9995 ? `${Math.round(seconds * 1000)} ms` : `${seconds.toFixed(1)} s`;
+    }
+  }
   if (id === 'duck.release') {
     // Shown as a part of the beat.
     const b = duckReleaseBeatsFor(value);
@@ -76,6 +91,7 @@ const PREFIX: Record<string, string> = {
   drumA: 'Drum A',
   drumB: 'Drum B',
   chord: 'Chords',
+  sampler: 'Sampler',
   delay: 'Delay',
   reverb: 'Reverb',
   dist: 'Distortion',
@@ -88,6 +104,7 @@ const PREFIX: Record<string, string> = {
 const VOICE_NAMES: Record<string, string> = {
   bd: 'Bass Drum', sd: 'Snare', lt: 'Low Tom', mt: 'Mid Tom', ht: 'High Tom', rs: 'Rim Shot',
   cp: 'Clap', cb: 'Cowbell', cy: 'Cymbal', cr: 'Crash', rd: 'Ride', oh: 'Open Hat', ch: 'Closed Hat',
+  p1: 'Pad 1', p2: 'Pad 2', p3: 'Pad 3', p4: 'Pad 4', p5: 'Pad 5', p6: 'Pad 6', p7: 'Pad 7', p8: 'Pad 8',
 };
 
 /** Full accessible name of a param, e.g. "Drum A Snare Tone". For `chordMode` see paramLabel. */

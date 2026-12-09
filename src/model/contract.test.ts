@@ -60,7 +60,8 @@ describe('param registry', () => {
   it('lets the duck be set off by the beat or by the bass drum of either drum machine', () => {
     expect(DUCK_SOURCES).toEqual(['beat', 'drumA', 'drumB']);
     // After the beat come the drum machines in their own order: the engine counts on it.
-    expect(DUCK_SOURCES.slice(1)).toEqual([...DRUM_IDS]);
+    // (The sampler, the third of DRUM_IDS, has no bass drum to listen for.)
+    expect(DUCK_SOURCES.slice(1)).toEqual(DRUM_IDS.slice(0, 2));
     expect(KIT_A_VOICES[0]).toBe('bd');
     expect(KIT_B_VOICES[0]).toBe('bd');
     const spec = PARAMS[paramIndex('duck.source')];

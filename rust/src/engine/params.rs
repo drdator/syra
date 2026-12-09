@@ -12,7 +12,8 @@
 use std::collections::HashMap;
 
 use super::chords::{ARP_RATE_DEFAULT, CHORD_ARPS, CHORD_ARP_RATES};
-use super::ids::{BASS_IDS, CHORD_ID, DEVICE_IDS, DRUM_IDS, KIT_A_VOICE_PARAMS, KIT_B_VOICE_PARAMS};
+use super::ids::{BASS_IDS, CHORD_ID, DEVICE_IDS, DRUM_IDS, KIT_A_VOICE_PARAMS, KIT_B_VOICE_PARAMS, SAMPLER_ID};
+use crate::dsp::sampler::PAD_IDS;
 use crate::math;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -80,6 +81,10 @@ fn build_params() -> Vec<ParamSpec> {
     }
 
     for (k, d) in DRUM_IDS.iter().enumerate() {
+        if *d == SAMPLER_ID {
+            // The sampler's own controls come after the chord synth's: it was added later.
+            continue;
+        }
         knob(&mut list, format!("{d}.accent"), None);
         let voices: &[(&str, &[&str])] = if k == 0 { &KIT_A_VOICE_PARAMS } else { &KIT_B_VOICE_PARAMS };
         for (v, params) in voices {
@@ -115,6 +120,16 @@ fn build_params() -> Vec<ParamSpec> {
     // `chord.arpRate`: 1/4, 3/16, 1/8, 1/12, 1/16, 1/24, 1/32 (CHORD_ARP_RATES). 1/16, a note a step, is
     // what a song from before there were rates was made with.
     add(&mut list, format!("{CHORD_ID}.arpRate"), ParamKind::Select, ARP_RATE_DEFAULT as f64, CHORD_ARP_RATES.len());
+
+    // The sampler: the accent of the machine, then the knobs of each pad. At these values a pad
+    // plays its recording as it is: all of it, at its own pitch.
+    knob(&mut list, format!("{SAMPLER_ID}.accent"), None);
+    for pad in PAD_IDS {
+        knob(&mut list, format!("{SAMPLER_ID}.{pad}.level"), Some(0.8));
+        knob(&mut list, format!("{SAMPLER_ID}.{pad}.tune"), Some(0.5));
+        knob(&mut list, format!("{SAMPLER_ID}.{pad}.start"), Some(0.0));
+        knob(&mut list, format!("{SAMPLER_ID}.{pad}.decay"), Some(1.0));
+    }
 
     for d in DEVICE_IDS {
         knob(&mut list, format!("{d}.level"), None);

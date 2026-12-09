@@ -42,7 +42,7 @@ use super::routes::*;
 use super::scope::Scope;
 use super::song_state::{
     at, clamp_int, clamp_int_f64, field, num, SongState, BASS_ACCENT, BASS_GATE, BASS_SLIDE, CHORD_ACCENT, CHORD_GATE,
-    CHORD_TIE, KIT_VOICE_COUNT, TRACK_COUNT, T_CHORD, T_PCF,
+    CHORD_TIE, KIT_COUNT, KIT_TRACK, KIT_VOICE_COUNT, K_SAMPLER, TRACK_COUNT, T_CHORD, T_PCF,
 };
 use super::step_clock::{ceil_frame, StepClock};
 use crate::dsp::bass::BassVoice;
@@ -51,6 +51,7 @@ use crate::dsp::drums::kit_a::KitA;
 use crate::dsp::drums::kit_b::KitB;
 use crate::dsp::fx::limiter::LIMITER_CEILING;
 use crate::dsp::fx::{Compressor, Delay, Distortion, Limiter, PatternFilter, Reverb};
+use crate::dsp::sampler::{Sampler, PADS};
 use crate::math;
 use crate::util::smooth_coef;
 
@@ -58,9 +59,10 @@ use crate::util::smooth_coef;
 pub const BLOCK: usize = 128;
 pub const MODE_PATTERN: u8 = 0;
 pub const MODE_SONG: u8 = 1;
-/// Devices in DEVICE_IDS order: the two basses, the two kits, the chord synth.
+/// Devices in DEVICE_IDS order: the two basses, the two kits, the chord synth, the sampler.
 pub const DEVICE_COUNT: usize = DEVICE_IDS.len();
 const D_CHORD: usize = 4;
+const D_SAMPLER: usize = 5;
 /// Insert target index meaning "the master bus" (devices are 0..DEVICE_COUNT - 1).
 const MASTER_TARGET: i32 = DEVICE_COUNT as i32;
 /// The gated instruments: the two basses, then the chord synth.
@@ -71,11 +73,14 @@ const CHORD_AUDITION_STEPS: f64 = 2.0;
 /// Automation time tolerance in steps.
 const T_EPS: f64 = 1e-9;
 /// Where the bass drum sits among the voices of each kit: its hits can set off the duck.
-const BD_VOICE: [usize; 2] = [0, 0];
+/// (The sampler has none.)
+const BD_VOICE: [usize; KIT_COUNT] = [0, 0, usize::MAX];
 /// Room for the voices of a kit in the tables of the drum rolls.
 const ROLL_VOICES: usize = 16;
 /// What tells the hash of a drum hit's chance from the other uses of the same hash.
 const CHANCE_SALT: i64 = 0x2545_f491;
+/// The same for a hit of the sampler: its pads are counted like the voices of the first kit.
+const PAD_CHANCE_SALT: i64 = 0x6b43_a9b5;
 /// duck.source = 0; 1 and 2 are the kits.
 const DUCK_ON_BEAT: i32 = 0;
 /// Gain smoothing time constant.
@@ -383,6 +388,10 @@ pub struct SynthCore {
     chord: ChordSynth,
     kit_a: KitA,
     kit_b: KitB,
+    sampler: Sampler,
+    /// What tells the recording of each pad from any other (the app's name for it): a song that
+    /// names the one a pad has does not have to bring it again.
+    sample_ids: [String; PADS],
     dists: Vec<Distortion>,
     delay: Delay,
     reverb: Reverb,
@@ -420,9 +429,9 @@ pub struct SynthCore {
     /// Drum rolls: the hits a voice is still to play inside the step that fired last. A voice
     /// rolled into `roll_of` hits has played `roll_done` of them; `rolling` counts the voices
     /// with hits left (0: nothing to look for). Indexed [kit * ROLL_VOICES + voice].
-    roll_of: [u8; 2 * ROLL_VOICES],
-    roll_done: [u8; 2 * ROLL_VOICES],
-    roll_accent: [bool; 2 * ROLL_VOICES],
+    roll_of: [u8; KIT_COUNT * ROLL_VOICES],
+    roll_done: [u8; KIT_COUNT * ROLL_VOICES],
+    roll_accent: [bool; KIT_COUNT * ROLL_VOICES],
     rolling: usize,
 
     // --- automation ------------------------------------------------------------------------
@@ -543,6 +552,8 @@ impl SynthCore {
             chord: ChordSynth::new(sample_rate),
             kit_a: KitA::new(sample_rate),
             kit_b: KitB::new(sample_rate),
+            sampler: Sampler::new(sample_rate),
+            sample_ids: Default::default(),
             dists: (0..DEVICE_COUNT).map(|_| Distortion::new(sample_rate)).collect(),
             delay: Delay::new(sample_rate),
             reverb: Reverb::new(sample_rate),
@@ -565,9 +576,9 @@ impl SynthCore {
             arp_due_note: 0.0,
             arp_due_accent: false,
             arp_due_tie: false,
-            roll_of: [0; 2 * ROLL_VOICES],
-            roll_done: [0; 2 * ROLL_VOICES],
-            roll_accent: [false; 2 * ROLL_VOICES],
+            roll_of: [0; KIT_COUNT * ROLL_VOICES],
+            roll_done: [0; KIT_COUNT * ROLL_VOICES],
+            roll_accent: [false; KIT_COUNT * ROLL_VOICES],
             rolling: 0,
             auto_cursor: 0,
             chase_val: vec![0.0; n],
@@ -638,6 +649,10 @@ impl SynthCore {
             let index = clamp_int(field(sel, TRACK_IDS[t]), 0, PATTERN_COUNT as i64 - 1, 0);
             self.song.set_selected(t as i32, index as f64);
         }
+        let samples = field(song, "samples");
+        for pad in 0..PADS {
+            self.set_sample(pad as f64, at(samples, pad));
+        }
         self.song.set_arrangement(field(song, "arrangement"));
         self.song.set_automation(field(song, "automation"), &self.table);
         self.song.set_tempo_map(field(song, "tempoMap"));
@@ -658,6 +673,36 @@ impl SynthCore {
             }
         } else {
             self.refresh_idle_active();
+        }
+    }
+
+    /// Give a pad of the sampler its recording, or take it away. `sample` is what a song says of
+    /// it: `{ id, rate, data }`, where `data` is the recording as base64 of 16-bit little-endian
+    /// frames at `rate` frames a second. Without `data` the pad keeps what it has if that is the
+    /// recording `id` names, and is left empty otherwise; anything that is not such an object
+    /// leaves it empty.
+    pub fn set_sample(&mut self, pad: f64, sample: Option<&Value>) {
+        if !(pad == pad.trunc()) || pad < 0.0 || pad >= PADS as f64 {
+            return;
+        }
+        let pad = pad as usize;
+        let id = field(sample, "id").and_then(Value::as_str).unwrap_or("");
+        let data = field(sample, "data").and_then(Value::as_str);
+        if !id.is_empty() && data.is_none() && self.sample_ids[pad] == id {
+            return;
+        }
+        match data {
+            Some(text) if !id.is_empty() => {
+                let rate = num(field(sample, "rate")).unwrap_or(f64::NAN);
+                self.sampler.set_sample(pad, rate, crate::dsp::sampler::decode_pcm(text));
+                self.sample_ids[pad] = id.to_string();
+            }
+            _ => {
+                if self.sampler.frames(pad) > 0 {
+                    self.sampler.set_sample(pad, f64::NAN, Vec::new());
+                }
+                self.sample_ids[pad].clear();
+            }
         }
     }
 
@@ -944,9 +989,10 @@ impl SynthCore {
         self.emit_position();
     }
 
-    /// Audition a drum voice (`kit` 0 or 1) at once, independent of the transport.
+    /// Audition a drum voice (`kit` 0 or 1), or a pad of the sampler (`kit` 2), at once,
+    /// independent of the transport.
     pub fn trigger_drum(&mut self, kit: i32, voice_index: f64, accent: bool) {
-        if kit != 0 && kit != 1 {
+        if kit < 0 || kit >= KIT_COUNT as i32 {
             return;
         }
         let k = kit as usize;
@@ -1211,7 +1257,7 @@ impl SynthCore {
             }
         }
         if self.playing && self.rolling > 0 {
-            for i in 0..2 * ROLL_VOICES {
+            for i in 0..KIT_COUNT * ROLL_VOICES {
                 if self.roll_done[i] < self.roll_of[i] {
                     let f = self.roll_frame(i);
                     if f < next {
@@ -1273,8 +1319,10 @@ impl SynthCore {
                 } else {
                     self.kit_b.process(buf, a, b);
                 }
-            } else {
+            } else if d == D_CHORD {
                 self.chord.process(buf, a, b);
+            } else if d == D_SAMPLER {
+                self.sampler.process(buf, a, b);
             }
             insert_mono(&mut self.dists[d], &mut self.dist_slots[d], &mut m.dry_l, buf, a, b);
             if self.pcf_slot.cur == d as i32 {
@@ -1565,8 +1613,8 @@ impl SynthCore {
         // Drum kits. What a roll of the step before had left to play is not played: with a sudden
         // change of tempo the step can be over before its hits.
         self.end_rolls();
-        for k in 0..2 {
-            let t = 2 + k;
+        for k in 0..KIT_COUNT {
+            let t = KIT_TRACK[k];
             let p = self.active[t];
             if p < 0 {
                 continue;
@@ -1586,7 +1634,11 @@ impl SynthCore {
                 // every time the same thing is played from the start (a song exported twice).
                 let chance = self.song.drum_chance[k][at];
                 if chance < 100 {
-                    let place = (clock_step * 32 + (k * ROLL_VOICES + v) as i64) ^ CHANCE_SALT;
+                    let place = if k == K_SAMPLER {
+                        (clock_step * 32 + v as i64) ^ PAD_CHANCE_SALT
+                    } else {
+                        (clock_step * 32 + (k * ROLL_VOICES + v) as i64) ^ CHANCE_SALT
+                    };
                     if place_hash(place) % 100 >= chance as u32 {
                         continue;
                     }
@@ -1682,7 +1734,7 @@ impl SynthCore {
     /// Play the hits of the rolls that are due at `now`. Returns true if any was.
     fn run_rolls(&mut self, now: f64) -> bool {
         let mut any = false;
-        for i in 0..2 * ROLL_VOICES {
+        for i in 0..KIT_COUNT * ROLL_VOICES {
             if self.roll_done[i] < self.roll_of[i] && self.roll_frame(i) <= now {
                 self.kit_trigger(i / ROLL_VOICES, i % ROLL_VOICES, self.roll_accent[i]);
                 self.roll_done[i] += 1;
@@ -1705,10 +1757,10 @@ impl SynthCore {
     }
 
     fn kit_trigger(&mut self, k: usize, voice: usize, accent: bool) {
-        if k == 0 {
-            self.kit_a.trigger(voice, accent);
-        } else {
-            self.kit_b.trigger(voice, accent);
+        match k {
+            0 => self.kit_a.trigger(voice, accent),
+            1 => self.kit_b.trigger(voice, accent),
+            _ => self.sampler.trigger(voice, accent),
         }
     }
 
@@ -2129,20 +2181,16 @@ impl SynthCore {
             R_CHORD_ARP_RATE => {
                 self.arp_every = ARP_RATE_SIXTHS.get(v as usize).copied().unwrap_or(ARP_RATE_SIXTHS[ARP_RATE_DEFAULT]);
             }
-            R_KIT_ACCENT => {
-                if d == 0 {
-                    self.kit_a.set_accent(v);
-                } else {
-                    self.kit_b.set_accent(v);
-                }
-            }
-            R_KIT_VOICE => {
-                if d == 0 {
-                    self.kit_a.set_voice_param(&self.routes.voice[i], &self.routes.name[i], v);
-                } else {
-                    self.kit_b.set_voice_param(&self.routes.voice[i], &self.routes.name[i], v);
-                }
-            }
+            R_KIT_ACCENT => match d {
+                0 => self.kit_a.set_accent(v),
+                1 => self.kit_b.set_accent(v),
+                _ => self.sampler.set_accent(v),
+            },
+            R_KIT_VOICE => match d {
+                0 => self.kit_a.set_voice_param(&self.routes.voice[i], &self.routes.name[i], v),
+                1 => self.kit_b.set_voice_param(&self.routes.voice[i], &self.routes.name[i], v),
+                _ => self.sampler.set_pad_param(&self.routes.voice[i], &self.routes.name[i], v),
+            },
             R_CH_LEVEL | R_CH_MUTE => self.update_channel_gain(d),
             R_CH_SOLO => {
                 for o in 0..DEVICE_COUNT {

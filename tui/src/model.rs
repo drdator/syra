@@ -7,6 +7,7 @@ use syra_engine::engine::song_state::MAX_ROLL;
 use syra_engine::math::round_js;
 
 use crate::data::{data, DEVICES, TRACKS};
+use crate::samples::{self, Sample, PADS};
 
 pub const STEPS: usize = 16;
 pub const PATTERNS: usize = 32;
@@ -34,7 +35,11 @@ pub const T_DRUMA: usize = 2;
 pub const T_DRUMB: usize = 3;
 pub const T_PCF: usize = 4;
 pub const T_CHORD: usize = 5;
-pub const TRACK_COUNT: usize = 6;
+pub const T_SAMPLER: usize = 6;
+pub const TRACK_COUNT: usize = 7;
+
+/// The sampler among the kits.
+pub const SAMPLER_KIT: usize = 2;
 
 pub const NOTE_NAMES: [&str; 13] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "C'"];
 
@@ -46,7 +51,7 @@ pub fn pattern_name(index: usize) -> String {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrackKind {
     Bass,
-    /// Kit 0 (A) or 1 (B).
+    /// Kit 0 (A) or 1 (B), or 2: the sampler, which is played like a kit, its pads as its voices.
     Drum(usize),
     Pcf,
     Chord,
@@ -57,6 +62,7 @@ pub fn track_kind(track: usize) -> TrackKind {
         T_BASS1 | T_BASS2 => TrackKind::Bass,
         T_DRUMA => TrackKind::Drum(0),
         T_DRUMB => TrackKind::Drum(1),
+        T_SAMPLER => TrackKind::Drum(SAMPLER_KIT),
         T_PCF => TrackKind::Pcf,
         _ => TrackKind::Chord,
     }
@@ -129,6 +135,18 @@ impl Pattern {
             TrackKind::Drum(kit) => Pattern::drums(STEPS, vec![[0; STEPS]; data().kits[kit].len()]),
             TrackKind::Pcf => Pattern::Trigs { length: STEPS, steps: [false; STEPS] },
         }
+    }
+
+    /// A drum pattern as a pattern of `track`, which has another number of voices: rows go by
+    /// their place, with what belongs to their hits. Any other pattern is left as it is.
+    pub fn fitted(mut self, track: usize) -> Pattern {
+        if let (Pattern::Drums { rows, rolls, chance, .. }, TrackKind::Drum(kit)) = (&mut self, track_kind(track)) {
+            let voices = data().kits[kit].len();
+            rows.resize(voices, [0; STEPS]);
+            rolls.resize(voices, [1; STEPS]);
+            chance.resize(voices, [100; STEPS]);
+        }
+        self
     }
 
     /// A drum pattern of plain hits: none rolled, each one sure.
@@ -374,6 +392,24 @@ pub struct Song {
     pub automation: Vec<AutoEvent>,
     /// Tempo over song time: (step, bpm). Kept and played like the automation.
     pub tempo_map: Vec<(f64, f64)>,
+    /// The recording on each of the sampler's pads.
+    pub samples: [Option<Sample>; PADS],
+}
+
+/// What a song says of the recording on a pad, if it makes sense (as the web app's normSamples).
+fn read_sample(v: Option<&Value>) -> Option<Sample> {
+    let whole = |key: &str| field(v, key).and_then(Value::as_f64).filter(|x| *x == x.trunc());
+    let id = field(v, "id").and_then(Value::as_str).filter(|id| samples::is_sample_id(id))?;
+    let rate = whole("rate").filter(|r| (samples::MIN_RATE as f64..=samples::MAX_RATE as f64).contains(r))?;
+    let frames = whole("frames").filter(|f| (2.0..=samples::MAX_FRAMES as f64).contains(f))?;
+    let name = field(v, "name").and_then(Value::as_str).unwrap_or("");
+    Some(Sample {
+        id: id.into(),
+        name: name.chars().take(samples::MAX_NAME).collect(),
+        rate: rate as u32,
+        frames: frames as usize,
+        audio: None,
+    })
 }
 
 fn field<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a Value> {
@@ -428,6 +464,7 @@ impl Song {
             },
             automation: Vec::new(),
             tempo_map: Vec::new(),
+            samples: Default::default(),
         }
     }
 
@@ -470,11 +507,79 @@ impl Song {
         let end = (arr.length * STEPS) as f64;
         let automation = read_automation(o.get("automation"), &params, end);
         let tempo_map = read_tempo_map(o.get("tempoMap"), tempo, end);
-        Ok(Song { name, tempo, shuffle, params, patterns, selected, arr, automation, tempo_map })
+        let samples =
+            std::array::from_fn(|pad| read_sample(o.get("samples").and_then(Value::as_array).and_then(|a| a.get(pad))));
+        Ok(Song { name, tempo, shuffle, params, patterns, selected, arr, automation, tempo_map, samples })
     }
 
-    /// The song as the JSON of a song file (and of the engine's `load` message).
+    /// The song of a song file: its JSON, and with it the audio of its recordings if the file
+    /// is of the kind that holds them (see `samples`).
+    pub fn from_file(bytes: &[u8]) -> Result<Song, String> {
+        let (text, audio) = samples::read_file(bytes)?;
+        let mut song = Song::from_json(&text)?;
+        for sample in song.samples.iter_mut().flatten() {
+            if let Some((rate, pcm)) = audio.get(&sample.id) {
+                (sample.rate, sample.frames, sample.audio) = (*rate, pcm.len(), Some(pcm.clone()));
+            }
+        }
+        Ok(song)
+    }
+
+    /// The bytes of a song file: the song and the audio of its recordings.
+    pub fn to_file(&self) -> Vec<u8> {
+        samples::write_file(&self.to_json(), &self.samples)
+    }
+
+    /// Pads that are named a recording whose audio is not here: they are silent.
+    pub fn silent_pads(&self) -> usize {
+        self.samples.iter().flatten().filter(|s| s.audio.is_none()).count()
+    }
+
+    /// What the engine is told of a pad: its recording with its audio; or, when the engine has
+    /// that recording on the pad already (`has` is its id), the id alone, which keeps it; or
+    /// null, for a pad that is empty or has no audio.
+    pub fn pad_json(&self, pad: usize, has: &str) -> String {
+        match &self.samples[pad] {
+            Some(Sample { id, rate, audio: Some(_), .. }) if id == has => {
+                format!("{{\"id\":\"{id}\",\"rate\":{rate}}}")
+            }
+            Some(Sample { id, rate, audio: Some(pcm), .. }) => {
+                format!("{{\"id\":\"{id}\",\"rate\":{rate},\"data\":\"{}\"}}", samples::pcm_base64(pcm))
+            }
+            _ => "null".into(),
+        }
+    }
+
+    /// The song as the engine's `load` message takes it: with the audio of its recordings, but
+    /// of those the engine has on their pads already (`has`: the id on each pad).
+    pub fn engine_json(&self, has: &[String; PADS]) -> String {
+        let mut out = self.json(false);
+        out.pop();
+        out.push_str(",\"samples\":[");
+        for pad in 0..PADS {
+            if pad > 0 {
+                out.push(',');
+            }
+            out.push_str(&self.pad_json(pad, &has[pad]));
+        }
+        out.push_str("]}");
+        out
+    }
+
+    /// The ids the engine has on its pads after it was given this song.
+    pub fn pad_ids(&self) -> [String; PADS] {
+        std::array::from_fn(|pad| match &self.samples[pad] {
+            Some(Sample { id, audio: Some(_), .. }) => id.clone(),
+            _ => String::new(),
+        })
+    }
+
+    /// The song as the JSON of a song file: it names its recordings, without their audio.
     pub fn to_json(&self) -> String {
+        self.json(true)
+    }
+
+    fn json(&self, samples: bool) -> String {
         use std::fmt::Write;
         let d = data();
         let mut out = String::with_capacity(160_000);
@@ -510,6 +615,29 @@ impl Song {
         out.push_str(&self.automation_json());
         out.push_str(",\"tempoMap\":");
         out.push_str(&self.tempo_map_json());
+        // A song without recordings says nothing of them, as before there were any.
+        if samples && self.samples.iter().any(Option::is_some) {
+            out.push_str(",\"samples\":[");
+            for (pad, sample) in self.samples.iter().enumerate() {
+                if pad > 0 {
+                    out.push(',');
+                }
+                match sample {
+                    Some(s) => {
+                        let _ = write!(
+                            out,
+                            "{{\"id\":\"{}\",\"name\":{},\"rate\":{},\"frames\":{}}}",
+                            s.id,
+                            Value::String(s.name.clone()),
+                            s.rate,
+                            s.frames
+                        );
+                    }
+                    None => out.push_str("null"),
+                }
+            }
+            out.push(']');
+        }
         out.push('}');
         out
     }
@@ -844,6 +972,26 @@ pub fn random_pattern(track: usize, length: usize, rng: &mut Rng) -> Pattern {
                 s.slide = gate && rng.chance(slides);
             }
             Pattern::Notes { length, steps }
+        }
+        TrackKind::Drum(SAMPLER_KIT) => {
+            // Nothing is known of what is on the pads: the first is taken for the one that
+            // carries the beat, and the others come in here and there, the higher the fewer.
+            let mut rows = vec![[0u8; STEPS]; data().kits[SAMPLER_KIT].len()];
+            for (v, row) in rows.iter_mut().enumerate() {
+                let density = if v == 0 { 0.1 } else { 0.22 / (1.0 + v as f64 * 0.5) };
+                for (i, h) in row.iter_mut().enumerate() {
+                    let on =
+                        (v == 0 && i % 4 == 0) || rng.chance(density + if v > 0 && i % 2 == 0 { 0.04 } else { 0.0 });
+                    *h = if !on {
+                        0
+                    } else if rng.chance(0.2) {
+                        2
+                    } else {
+                        1
+                    };
+                }
+            }
+            Pattern::drums(length, rows)
         }
         TrackKind::Drum(kit) => {
             // The two kits share their voice order: 0 bass drum, 1 snare, 2-4 toms, 5 rim shot,

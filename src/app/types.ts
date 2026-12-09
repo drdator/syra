@@ -12,6 +12,7 @@
  */
 import type { MeterLevels } from '../engine/types';
 import type { BassId, DrumId, TrackId } from '../model/ids';
+import type { SampleData } from '../model/samples';
 import type { SettingsGroup, SettingsKind } from '../model/settings';
 import type { Appended, NewSection } from '../model/live';
 import type { ParamId } from '../model/params';
@@ -106,6 +107,12 @@ export interface AppState {
    * song over the file of another.
    */
   doc: number;
+  /**
+   * Goes up whenever audio of the song's samples arrives (a sample put on a pad, a file opened,
+   * the audio of the autosaved song read back): what shows whether a pad has its audio
+   * (sampleBank in model/samples.ts) reads this to know when to look again.
+   */
+  sampleRev: number;
   /**
    * Which kind of pattern is on the clipboard, if any. Bass patterns paste into either bass, drum
    * patterns into either kit. The windows of the app share the clipboard: copying in one sets it
@@ -284,6 +291,15 @@ export interface Actions {
   exportSongText(): string;
   /** Load a document from JSON text. On invalid input: leaves the song untouched, sets an error notice and returns false. */
   importSongText(text: string): boolean;
+  /** The document and the audio of its samples, as the bytes of a song file (model/file.ts). */
+  exportSongFile(): Uint8Array;
+  /** Load a song file: one with samples, or the JSON of the files from before them. Fails as importSongText does. */
+  importSongFile(bytes: Uint8Array): boolean;
+  /**
+   * Put a recording on a pad of the sampler (0..PAD_COUNT-1), or (null) take the pad's recording
+   * away. One undo step. The audio is as sampleFromAudio (model/samples.ts) makes it.
+   */
+  setSample(pad: number, sample: { name: string; data: SampleData } | null): void;
   /** A URL of the current page that contains the whole song in its fragment. */
   shareUrl(): Promise<string>;
   /** Render to WAV: the whole arrangement in song mode, `bars` bars of the selected patterns in pattern mode. Updates state.exportProgress. */

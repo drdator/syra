@@ -10,9 +10,9 @@ use super::params::Params;
 pub const R_NONE: u8 = 0;
 /// dev = bass index, name = synth param
 pub const R_BASS: u8 = 1;
-/// dev = kit index
+/// dev = kit index (DRUM_IDS order: 2 is the sampler)
 pub const R_KIT_ACCENT: u8 = 2;
-/// dev = kit index, voice, name
+/// dev = kit index, voice (a pad of the sampler), name
 pub const R_KIT_VOICE: u8 = 3;
 /// dev = device index (DEVICE_IDS order)
 pub const R_CH_LEVEL: u8 = 4;

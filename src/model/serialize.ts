@@ -42,6 +42,7 @@ import {
 } from './types';
 import { DEFAULT_SONG_BARS, DEFAULT_TEMPO } from './factory';
 import { drumPattern, tidyRolls } from './rolls';
+import { normSamples } from './samples';
 
 export class SongFormatError extends Error {
   constructor(message: string) {
@@ -151,7 +152,7 @@ function normPcfPattern(x: unknown): PcfPattern {
  */
 export function normalizePattern(track: TrackId, x: unknown): AnyPattern {
   if (track === 'bass1' || track === 'bass2') return normBassPattern(x);
-  if (track === 'drumA' || track === 'drumB') return normDrumPattern(track, x);
+  if (track === 'drumA' || track === 'drumB' || track === 'sampler') return normDrumPattern(track, x);
   return track === 'pcf' ? normPcfPattern(x) : normChordPattern(x);
 }
 
@@ -266,6 +267,7 @@ export function normalizeSong(input: unknown): Song {
     drumB: normPatternList(pIn.drumB, (x) => normDrumPattern('drumB', x)),
     pcf: normPatternList(pIn.pcf, normPcfPattern),
     chord: normPatternList(pIn.chord, normChordPattern),
+    sampler: normPatternList(pIn.sampler, (x) => normDrumPattern('sampler', x)),
   };
 
   const selIn = isObj(input.selected) ? input.selected : {};
@@ -277,7 +279,10 @@ export function normalizeSong(input: unknown): Song {
   if (heldAutomation) automation = stepsToRamps(automation);
   const tempoMap = normTempoMap(input.tempoMap, tempo, arrangement.length * STEPS_PER_BAR);
 
-  return { version: SONG_VERSION, name, tempo, shuffle, params, patterns, selected, arrangement, automation, tempoMap };
+  const song: Song = { version: SONG_VERSION, name, tempo, shuffle, params, patterns, selected, arrangement, automation, tempoMap };
+  const samples = normSamples(input.samples);
+  if (samples) song.samples = samples;
+  return song;
 }
 
 /**
@@ -326,7 +331,7 @@ export function songProblems(song: unknown): string[] {
     }
     list.forEach((p: any, i) => {
       if (!isObj(p) || !len(p.length)) return bad(`${t}[${i}].length`);
-      if (t === 'drumA' || t === 'drumB') {
+      if (t === 'drumA' || t === 'drumB' || t === 'sampler') {
         const rows = p.rows;
         if (!Array.isArray(rows) || rows.length !== KIT_VOICES[t].length) return bad(`${t}[${i}].rows`);
         for (const r of rows) {
@@ -409,6 +414,8 @@ export function songProblems(song: unknown): string[] {
       prev = p.t;
     });
   }
+  // The samples: left out, or as normSamples leaves them.
+  if ('samples' in s && JSON.stringify(s.samples) !== JSON.stringify(normSamples(s.samples))) bad('samples');
   return out;
 }
 

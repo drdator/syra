@@ -11,6 +11,7 @@ const SETS: Record<DeviceId, string> = {
   drumA: 'a kit to start from. It sets the knobs of every voice, and Accent',
   drumB: 'a kit to start from. It sets the knobs of every voice, and Accent',
   chord: 'a sound to start from. It sets the mode and the seven controls after it',
+  sampler: 'the knobs of every pad, and Accent',
 };
 
 /**

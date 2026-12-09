@@ -8,11 +8,16 @@ use ratatui::Frame;
 
 use crate::app::{
     grid_rows, menu_items, App, Item, MenuItem, Overlay, Pending, PromptKind, Row, Tab, MIX_COLS, SONG_ROWS, TABS,
+    TAB_COUNT,
 };
 use crate::data::{data, Kind, DEVICES, DEVICE_NAMES};
 use crate::format::{label, readout};
+use crate::model::SAMPLER_KIT;
 use crate::model::{pattern_name, track_kind, Pattern, TrackKind, BANKS, NOTE_NAMES, SLOTS, STEPS};
 use crate::scope::{BANDS, CHANNELS};
+
+/// The mixer's channel strips: one for each instrument (the master's row comes after them).
+const STRIPS: usize = DEVICES.len();
 
 /// Something on the screen that can be clicked.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,8 +56,8 @@ pub enum Hit {
 /// What drawing keeps between frames: how far each list is scrolled, and where things are.
 pub struct View {
     pub hits: Vec<(Rect, Hit)>,
-    scroll: [[usize; 2]; 9],
-    grid_scroll: [usize; 9],
+    scroll: [[usize; 2]; TAB_COUNT],
+    grid_scroll: [usize; TAB_COUNT],
     pub song_scroll: usize,
     /// Bars of the arrangement that fit on the screen.
     pub song_bars: usize,
@@ -64,8 +69,8 @@ impl View {
     pub fn new(truecolor: bool) -> View {
         View {
             hits: Vec::new(),
-            scroll: [[0; 2]; 9],
-            grid_scroll: [0; 9],
+            scroll: [[0; 2]; TAB_COUNT],
+            grid_scroll: [0; TAB_COUNT],
             song_scroll: 0,
             song_bars: 16,
             truecolor,
@@ -99,7 +104,8 @@ const LCD: u32 = 0xffd59a;
 const OK: u32 = 0x6fd68a;
 const REC: u32 = 0xff3b30;
 /// The colour of each tab: the instruments' own, as in the web app.
-const HUES: [u32; 9] = [0xff5a47, 0xff9838, 0xf7d046, 0xf1ead9, 0x6fd68a, 0x8ab4f0, 0x8ab4f0, 0x3dd6cc, 0xefeae0];
+const HUES: [u32; TAB_COUNT] =
+    [0xff5a47, 0xff9838, 0xf7d046, 0xf1ead9, 0x6fd68a, 0xee8fc6, 0x8ab4f0, 0x8ab4f0, 0x3dd6cc, 0xefeae0];
 
 fn mix(a: u32, b: u32, t: f64) -> u32 {
     let ch = |shift: u32| {
@@ -389,18 +395,29 @@ fn top_bar(cv: &mut Cv, app: &App, view: &mut View, area: Rect) {
 }
 
 fn tabs(cv: &mut Cv, app: &App, view: &mut View, area: Rect) {
-    const SHORT: [&str; 9] = ["B1", "B2", "DA", "DB", "Ch", "Fl", "FX", "Mx", "Sg"];
+    const SHORT: [&str; TAB_COUNT] = ["B1", "B2", "DA", "DB", "Ch", "Sm", "Fl", "FX", "Mx", "Sg"];
     let (y, end) = (area.y + 1, area.x + area.width);
-    let long = area.width >= 79;
+    // Every tab by its whole name where there is room for that. Where there is not, the tabs
+    // are named in short from the last one back, as many as it takes; never the one that shows.
+    let mut names: Vec<&str> = TABS.iter().map(|t| t.name()).collect();
+    let width = |names: &[&str]| names.iter().map(|n| n.chars().count() + 3).sum::<usize>() - 1;
+    for i in (0..TAB_COUNT).rev() {
+        if width(&names) <= area.width as usize {
+            break;
+        }
+        if app.tab != TABS[i] {
+            names[i] = SHORT[i];
+        }
+    }
     let mut x = area.x;
     for (i, tab) in TABS.iter().enumerate() {
         let selected = app.tab == *tab;
-        let name = if long || selected { tab.name() } else { SHORT[i] };
+        let name = names[i];
         let x0 = x;
         if selected {
-            x = cv.text(x, y, end, &format!("{} {name}", i + 1), cv.on(DESK, HUES[i]).add_modifier(Modifier::BOLD));
+            x = cv.text(x, y, end, &format!("{} {name}", tab.key()), cv.on(DESK, HUES[i]).add_modifier(Modifier::BOLD));
         } else {
-            x = cv.text(x, y, end, &format!("{}", i + 1), cv.fg(HUES[i]));
+            x = cv.text(x, y, end, &format!("{}", tab.key()), cv.fg(HUES[i]));
             x = cv.text(x, y, end, &format!(" {name}"), cv.fg(INK3));
         }
         view.hits.push((Rect::new(x0, y, x - x0 + 1, 1), Hit::Tab(i)));
@@ -422,13 +439,16 @@ fn footer(cv: &mut Cv, app: &App, area: Rect) {
     }
     let pane = app.pane[app.tab.index()];
     let hint = match (app.tab, pane) {
-        _ if app.scope_view => "Tab waves / spectra  0 back  Space play  p pattern / song  t tempo  1-9 a tab",
+        _ if app.scope_view => "Tab waves / spectra  w back  Space play  p pattern / song  t tempo  1-0 a tab",
         (Tab::Mixer, _) => "←↑↓→ move  - = turn  _ + far  m s d mute solo dist  ⌫ default",
         (Tab::Song, 1) => "←→ bar  - = pattern  Enter put  x silence  c v bar  [ ] length  l loop  b start  e edit",
         (Tab::Effects, _) | (_, 0) => "↑↓ choose  ←→ turn  ⇧←→ far  Enter switch  ⌫ default  Tab pane",
         (Tab::Filter, _) => "←→ step  Enter trigger  , . pattern  [ ] length  { } shift  r random  X clear",
         (Tab::DrumA | Tab::DrumB, _) => {
             "arrows  Enter hit  a accent  * roll  % chance  , . pattern  [ ] length  r random  Tab pane"
+        }
+        (Tab::Sampler, _) => {
+            "arrows  Enter hit  a accent  * roll  % chance  l load a sample  , . pattern  r random  Tab pane"
         }
         _ => "arrows  Enter note  - = pitch  a accent  s slide  o octave",
     };
@@ -446,11 +466,12 @@ fn footer(cv: &mut Cv, app: &App, area: Rect) {
 /// corner and its sound drawn in dots, after the scopes of the trackers of the nineties. A box
 /// shows the wave, as an oscilloscope does, or the spectrum.
 fn scopes(cv: &mut Cv, app: &App, r: Rect) {
-    const NAMES: [&str; CHANNELS] = ["Bass 1", "Bass 2", "Drum A", "Drum B", "Chords", "Master"];
-    const KEYS: [&str; CHANNELS] = ["1", "2", "3", "4", "5", "M"];
+    const NAMES: [&str; CHANNELS] = ["Bass 1", "Bass 2", "Drum A", "Drum B", "Chords", "Sampler", "Master"];
+    const KEYS: [&str; CHANNELS] = ["1", "2", "3", "4", "5", "6", "M"];
     const BLACK: u32 = 0x000000;
-    const COLS: usize = 3;
-    const ROWS: usize = CHANNELS / COLS;
+    // Four boxes in a row and two rows; the master's, the last, is as wide as two.
+    const COLS: usize = 4;
+    const ROWS: usize = CHANNELS.div_ceil(COLS);
     if r.width < 4 * COLS as u16 || r.height < 3 * ROWS as u16 {
         return;
     }
@@ -479,14 +500,21 @@ fn scopes(cv: &mut Cv, app: &App, r: Rect) {
                 (None, Some(_)) => "─",
                 (None, None) => continue,
             };
+            // No line through the master's box.
+            let glyph = match (col, y > ys[ROWS - 1], y == ys[ROWS]) {
+                (Some(i), true, true) if i == COLS - 1 => "─",
+                (Some(i), true, false) if i == COLS - 1 => continue,
+                _ => glyph,
+            };
             cv.text(x, y, x + 1, glyph, line);
         }
     }
     for c in 0..CHANNELS {
         let (col, row) = (c % COLS, c / COLS);
-        let inner = Rect::new(xs[col] + 1, ys[row] + 1, xs[col + 1] - xs[col] - 1, ys[row + 1] - ys[row] - 1);
+        let to = if c + 1 == CHANNELS { COLS } else { col + 1 };
+        let inner = Rect::new(xs[col] + 1, ys[row] + 1, xs[to] - xs[col] - 1, ys[row + 1] - ys[row] - 1);
         // The instruments in their own colours; the master in the pale blue of the old scopes.
-        let hue = if c < 5 { HUES[c] } else { COOL };
+        let hue = if c + 1 < CHANNELS { HUES[c] } else { COOL };
         cv.fill(inner, cv.on(hue, BLACK));
         let (w, h) = (inner.width as usize, inner.height as usize);
         let end = inner.x + inner.width;
@@ -558,9 +586,18 @@ fn item_text(app: &App, item: Item) -> (String, String) {
         Item::Preset(device) => {
             ("Preset".into(), app.preset(device).map_or("Custom".into(), |p| d.presets[device][p].name.clone()))
         }
+        Item::Voice(SAMPLER_KIT) => ("Pad".into(), app.pad_name(app.pad())),
         Item::Voice(kit) => {
             ("Voice".into(), d.kits[kit][app.cur[app.tab.index()].0.min(d.kits[kit].len() - 1)].name.clone())
         }
+        Item::Sample => (
+            "Sample".into(),
+            match &app.song.samples[app.pad()] {
+                Some(s) if s.audio.is_some() => format!("{:.2} s  Enter: another", s.frames as f64 / s.rate as f64),
+                Some(_) => "no audio  Enter: load".into(),
+                None => "none  Enter: load".into(),
+            },
+        ),
         Item::Name => ("Name".into(), app.song.name.clone()),
         Item::Tempo => ("Tempo".into(), format!("{} bpm", app.song.tempo)),
         Item::Shuffle => ("Shuffle".into(), format!("{} %", (app.song.shuffle * 100.0).round())),
@@ -790,6 +827,16 @@ fn grid(cv: &mut Cv, app: &mut App, view: &mut View, r: Rect, cw: u16) {
             Row::Oct => ("Oct".into(), INK3),
             Row::Accent => (if lw >= 7 { "Accent" } else { "Acc" }.into(), INK3),
             Row::Slide => (if chord_track { "Tie" } else { "Slide" }.into(), INK3),
+            Row::Voice(v) if kit == Some(SAMPLER_KIT) => {
+                // A pad by its number and its recording's name; dim while it makes no sound.
+                // (A long name is cut where the label ends.)
+                let heard = app.song.samples[*v].as_ref().is_some_and(|s| s.audio.is_some());
+                let named = app.song.samples[*v].as_ref().is_some_and(|s| !s.name.is_empty());
+                (
+                    if lw >= 6 || named { app.pad_name(*v) } else { format!("P{}", v + 1) },
+                    if heard { INK2 } else { INK4 },
+                )
+            }
             Row::Voice(v) => {
                 let voice = &data().kits[kit.unwrap_or(0)][*v];
                 (if lw >= 11 { voice.name.clone() } else { voice.id.to_uppercase() }, INK2)
@@ -888,26 +935,26 @@ fn mixer(cv: &mut Cv, app: &mut App, view: &mut View, r: Rect) {
     let d = data();
     let end = inner.x + inner.width;
     let cur = &mut app.cur[Tab::Mixer.index()];
-    cur.0 = cur.0.min(5);
-    cur.1 = if cur.0 == 5 { 0 } else { cur.1.min(MIX_COLS.len() - 1) };
+    cur.0 = cur.0.min(STRIPS);
+    cur.1 = if cur.0 == STRIPS { 0 } else { cur.1.min(MIX_COLS.len() - 1) };
     let (crow, ccol) = *cur;
     let (name_w, meter_w, switch_w) = (8u16, 7u16, 5u16);
     let kw = ((inner.width - name_w - meter_w - 3 * switch_w) / 6).clamp(7, 13);
     let kx = inner.x + name_w + meter_w;
     let sx = kx + 6 * kw + 1;
-    let per = if inner.height >= 19 { 3 } else { 2 };
+    let per = if inner.height as usize > 3 * (STRIPS + 1) { 3 } else { 2 };
     for (k, title) in ["Level", "Pan", "Filter", "Delay", "Reverb", "Duck"].iter().enumerate() {
         cv.text(kx + k as u16 * kw, inner.y, end, title, cv.fg(INK3));
     }
-    for row in 0..6 {
+    for row in 0..=STRIPS {
         let y = inner.y + 1 + row as u16 * per;
         if y + 1 >= inner.y + inner.height {
             break;
         }
-        let colour = if row < 5 { HUES[[0, 1, 2, 3, 4][row]] } else { INK };
-        let name = if row < 5 { DEVICE_NAMES[row] } else { "Master" };
+        let colour = if row < STRIPS { HUES[row] } else { INK };
+        let name = if row < STRIPS { DEVICE_NAMES[row] } else { "Master" };
         cv.text(inner.x, y, end, name, cv.fg(colour).add_modifier(Modifier::BOLD));
-        if row < 5 {
+        if row < STRIPS {
             let peak = app.meters[row];
             cv.bar(
                 inner.x + name_w,
@@ -920,7 +967,7 @@ fn mixer(cv: &mut Cv, app: &mut App, view: &mut View, r: Rect) {
             );
         } else {
             for side in 0..2u16 {
-                let peak = app.meters[5 + side as usize];
+                let peak = app.meters[STRIPS + side as usize];
                 cv.bar(
                     inner.x + name_w,
                     y + side,
@@ -933,10 +980,10 @@ fn mixer(cv: &mut Cv, app: &mut App, view: &mut View, r: Rect) {
             }
         }
         for (col, name) in MIX_COLS.iter().enumerate() {
-            if row == 5 && col > 0 {
+            if row == STRIPS && col > 0 {
                 break;
             }
-            let p = if row < 5 { d.param(&format!("{}.{name}", DEVICES[row])) } else { d.param("master.level") };
+            let p = if row < STRIPS { d.param(&format!("{}.{name}", DEVICES[row])) } else { d.param("master.level") };
             let here = crow == row && ccol == col;
             let v = app.song.params[p];
             if col < 6 {
@@ -1087,14 +1134,14 @@ fn arrangement(cv: &mut Cv, app: &mut App, view: &mut View, r: Rect) {
 pub const HELP: &[&str] = &[
     "EVERYWHERE",
     "  Space            play, stop",
-    "  1 … 9            the tabs: two basses, two drum machines, chords, the",
-    "                   pattern filter, effects, mixer, song",
+    "  1 … 9, 0         the tabs: two basses, two drum machines, chords, the",
+    "                   sampler, the pattern filter, effects, mixer, song",
     "  Tab              the other pane (controls, grid)",
-    "  0                the scopes: every instrument's sound drawn as it plays;",
-    "                   Tab there for the spectra, 0 or Esc to come back",
+    "  w                the scopes: every instrument's sound drawn as it plays;",
+    "                   Tab there for the spectra, w or Esc to come back",
     "  p                pattern mode / song mode",
     "  t                type a tempo (Tempo and Shuffle are controls of the Song",
-    "                   tab, 9, and are turned there)",
+    "                   tab, 0, and are turned there)",
     "  z   Z            undo, redo",
     "  f                the File menu: new, open, save, export a WAV, demo songs",
     "  Ctrl+S  Ctrl+O   save, open",
@@ -1126,6 +1173,14 @@ pub const HELP: &[&str] = &[
     "  c   v            copy the pattern, paste it",
     "  m   M            mute the instrument at the end of the bar, at once",
     "",
+    "THE SAMPLER (6)",
+    "  Eight pads, each with a recording, played from a grid like a drum",
+    "  machine's. The controls are those of the pad the grid's cursor is on.",
+    "  l                load a WAV file on the pad: type its path, or drop the",
+    "                   file on the terminal. Its first five seconds are kept,",
+    "                   in mono, at 26 kHz and 12 bits. (Enter on Sample too.)",
+    "  Backspace        on Sample: take the recording off the pad",
+    "",
     "THE MIXER",
     "  arrows           move          - =  _ +   turn",
     "  m s d            mute, solo, distortion: at the end of the bar while",
@@ -1146,7 +1201,8 @@ pub const HELP: &[&str] = &[
     "the bar; the wheel turns the control under it. The tempo and the shuffle in",
     "the top bar: drag (right or up is more), turn the wheel, or click to type.",
     "",
-    "Songs are the web app's files (.syra.json): they open in both.",
+    "Songs are the web app's files (.syra, with the sampler's recordings in",
+    "them): they open in both. The older .syra.json files open too.",
 ];
 
 fn overlay(cv: &mut Cv, app: &App, view: &mut View, area: Rect) {
@@ -1202,6 +1258,7 @@ fn overlay(cv: &mut Cv, app: &App, view: &mut View, area: Rect) {
                 PromptKind::Name => "The song's name",
                 PromptKind::Tempo => "Tempo (40 to 250 bpm)",
                 PromptKind::Shuffle => "Shuffle (0 to 100 %)",
+                PromptKind::Sample(_) => "Load a sample: the path of a WAV file",
             };
             let inner = boxed(cv, 70, 5, title);
             let room = inner.width as usize - 3;

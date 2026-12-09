@@ -9,6 +9,9 @@ import { valueAt } from './automation';
 import { PARAMS } from './params';
 import { decodeShare, encodeShare } from './share';
 
+/** The tracks a demo plays: all but the sampler, which has nothing on its pads in a song that is built in. */
+const PLAYED = TRACK_IDS.filter((t) => t !== 'sampler');
+
 describe('demo songs', () => {
   it('there are several, each with its own id, name and a few words on its style', () => {
     expect(DEMO_SONGS.length).toBeGreaterThanOrEqual(4);
@@ -51,23 +54,23 @@ describe('demo songs', () => {
         const seconds = (song.arrangement.length * 4 * 60) / song.tempo;
         expect(seconds).toBeGreaterThan(45);
         expect(seconds).toBeLessThan(120);
-        for (const t of TRACK_IDS) {
+        for (const t of PLAYED) {
           const bars = song.arrangement.tracks[t].filter((p) => p >= 0).length;
           expect(bars, t).toBeGreaterThanOrEqual(8);
         }
         // Somewhere it all plays at once, and somewhere the beat drops out.
-        const playing = (b: number) => TRACK_IDS.filter((t) => song.arrangement.tracks[t][b] >= 0).length;
+        const playing = (b: number) => PLAYED.filter((t) => song.arrangement.tracks[t][b] >= 0).length;
         const counts = Array.from({ length: song.arrangement.length }, (_, b) => playing(b));
-        expect(Math.max(...counts)).toBe(TRACK_IDS.length);
+        expect(Math.max(...counts)).toBe(PLAYED.length);
         expect(Math.min(...counts)).toBeLessThanOrEqual(4);
         // It does not start with everything: there is somewhere to go.
         expect(counts[0]).toBeLessThanOrEqual(3);
       });
 
       it('plays only patterns that have something in them, in the song and in pattern mode', () => {
-        for (const t of TRACK_IDS) {
+        for (const t of PLAYED) {
           for (const p of new Set(song.arrangement.tracks[t])) if (p >= 0) expect(isPatternEmpty(song.patterns[t][p]), `${t} ${p}`).toBe(false);
-          // Pattern mode plays the selected patterns: all six tracks have one that sounds.
+          // Pattern mode plays the selected patterns: all tracks but the sampler have one that sounds.
           expect(isPatternEmpty(song.patterns[t][song.selected[t]]), `selected ${t}`).toBe(false);
           // And no pattern was written that the song never plays.
           song.patterns[t].forEach((p, i) => {
@@ -230,15 +233,15 @@ describe('the default demo song', () => {
   });
 
   it('arrangement references only non-empty patterns and builds up', () => {
-    for (const t of TRACK_IDS) {
+    for (const t of PLAYED) {
       for (const p of song.arrangement.tracks[t]) if (p >= 0) expect(isPatternEmpty(song.patterns[t][p]), `${t} ${p}`).toBe(false);
     }
     // Intro has no second bass; peak has every track; breakdown drops the kick.
     expect(song.arrangement.tracks.bass2[0]).toBe(-1);
-    expect(TRACK_IDS.every((t) => song.arrangement.tracks[t][18] >= 0)).toBe(true);
+    expect(PLAYED.every((t) => song.arrangement.tracks[t][18] >= 0)).toBe(true);
     expect(song.arrangement.tracks.drumA[25]).toBe(-1);
     // Selected patterns (pattern mode) are not empty either.
-    for (const t of TRACK_IDS) expect(isPatternEmpty(song.patterns[t][song.selected[t]])).toBe(false);
+    for (const t of PLAYED) expect(isPatternEmpty(song.patterns[t][song.selected[t]])).toBe(false);
   });
 
   it('automates the cutoff sweep and the resonance', () => {

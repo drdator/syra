@@ -39,7 +39,7 @@ export function randomSong(rnd: () => number): Song {
         pat.steps = Array.from({ length: MAX_STEPS }, (): ChordStep => ({
           note: int(13), oct: (int(3) - 1) as ChordStep['oct'], chord: int(CHORD_COUNT), gate: rnd() < 0.5, accent: rnd() < 0.3, tie: rnd() < 0.3,
         }));
-      } else if (t === 'drumA' || t === 'drumB') {
+      } else if (t === 'drumA' || t === 'drumB' || t === 'sampler') {
         pat.rows = KIT_VOICES[t].map(() => Array.from({ length: MAX_STEPS }, () => int(3) as DrumHit));
       } else pat.steps = Array.from({ length: MAX_STEPS }, () => rnd() < 0.4);
     }

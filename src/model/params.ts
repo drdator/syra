@@ -19,6 +19,9 @@ import {
   KIT_B_VOICE_PARAMS,
   KIT_VOICE_PARAMS,
   KIT_VOICES,
+  PAD_IDS,
+  PAD_VOICE_PARAMS,
+  SAMPLER_ID,
   type BassId,
   type BassSynthParam,
   type ChannelParam,
@@ -39,7 +42,9 @@ export type DrumParamId =
   | 'drumA.accent'
   | 'drumB.accent'
   | VoiceParamIds<'drumA', typeof KIT_A_VOICE_PARAMS>
-  | VoiceParamIds<'drumB', typeof KIT_B_VOICE_PARAMS>;
+  | VoiceParamIds<'drumB', typeof KIT_B_VOICE_PARAMS>
+  | 'sampler.accent'
+  | VoiceParamIds<'sampler', typeof PAD_VOICE_PARAMS>;
 export type DelayParamId = 'delay.steps' | 'delay.triplet' | 'delay.feedback' | 'delay.pan' | 'delay.level';
 export type ReverbParamId = 'reverb.size' | 'reverb.decay' | 'reverb.damp' | 'reverb.level';
 export type DistParamId = 'dist.amount' | 'dist.shape';
@@ -137,6 +142,7 @@ const LABELS: Record<string, string> = {
   detune: 'Detune',
   arp: 'Arp',
   arpRate: 'Arp Rate',
+  start: 'Start',
 };
 
 const KNOB_DEFAULTS: Record<string, number> = {
@@ -193,6 +199,8 @@ function buildParams(): ParamSpec[] {
   }
 
   for (const d of DRUM_IDS) {
+    // The sampler's own controls come after the chord synth's: it was added later.
+    if (d === SAMPLER_ID) continue;
     knob(`${d}.accent`);
     const voiceParams = KIT_VOICE_PARAMS[d] as Record<string, readonly string[]>;
     for (const v of KIT_VOICES[d]) {
@@ -219,6 +227,16 @@ function buildParams(): ParamSpec[] {
   add(`${CHORD_ID}.arp`, 'select', 0, { options: CHORD_ARPS });
   // 1/16, a note a step: what a song from before there were rates was made with.
   add(`${CHORD_ID}.arpRate`, 'select', CHORD_ARP_RATE_DEFAULT, { options: CHORD_ARP_RATES });
+
+  // The sampler: the accent of the machine, then the knobs of each pad. At these values a pad
+  // plays its recording as it is: all of it, at its own pitch.
+  knob(`${SAMPLER_ID}.accent`);
+  for (const pad of PAD_IDS) {
+    knob(`${SAMPLER_ID}.${pad}.level`, 0.8);
+    knob(`${SAMPLER_ID}.${pad}.tune`, 0.5, { bipolar: true });
+    knob(`${SAMPLER_ID}.${pad}.start`, 0);
+    knob(`${SAMPLER_ID}.${pad}.decay`, 1);
+  }
 
   for (const d of DEVICE_IDS) {
     knob(`${d}.level`);

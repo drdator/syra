@@ -1,0 +1,224 @@
+/**
+ * The sampler through the engine as the web app runs it: the song as the app's glue hands it over
+ * (plainSong, with the audio of its samples from sampleBank), and the messages of MessageEngine.
+ */
+import { describe, expect, it } from 'vitest';
+import { PAD_COUNT } from '../model/ids';
+import { SAMPLE_RATE, sampleBank, sampleFromAudio, sampleRef, type SampleData } from '../model/samples';
+import type { Song } from '../model/types';
+import { MessageEngine, plainSong } from './MessageEngine';
+import type { ToWorklet } from './protocol';
+import { drum, song as emptySong } from './test/songs';
+import { LiveCore, peakOf } from './test/wasm';
+
+const FS = 48000;
+/** At 120 BPM a step is 6000 frames. */
+const STEP = 6000;
+
+/** A tone of `hz`, `seconds` long, as a sample. */
+function tone(hz: number, seconds: number, level = 0.8): SampleData {
+  const rate = 44100;
+  const x = new Float32Array(Math.round(seconds * rate));
+  // It starts at its top, so the first frame is not silence that is cut off.
+  for (let i = 0; i < x.length; i++) x[i] = level * Math.cos((2 * Math.PI * hz * i) / rate);
+  return sampleFromAudio([x], rate)!;
+}
+
+/** A song with samples on its pads and hits on the given steps of each. */
+function withPads(pads: { data: SampleData; steps: number[]; hit?: 1 | 2 }[]): Song {
+  const s = emptySong(120);
+  s.shuffle = 0;
+  s.samples = Array.from({ length: PAD_COUNT }, (_, i) => (pads[i] ? sampleRef(sampleBank.add(pads[i].data), `pad ${i + 1}`, pads[i].data) : null));
+  pads.forEach((p, i) => drum(s, 'sampler', 0, i, p.steps, p.hit ?? 1));
+  return s;
+}
+
+/** Render `frames` frames of the song's selected patterns going round; the left channel. */
+function play(song: Song, frames: number, edit?: (core: LiveCore) => void): Float32Array {
+  const core = new LiveCore(FS).start(plainSong(song), 'pattern');
+  edit?.(core);
+  const out = new Float32Array(frames);
+  const L = new Float32Array(128);
+  const R = new Float32Array(128);
+  for (let done = 0; done < frames; done += 128) {
+    core.process(L, R);
+    out.set(L.subarray(0, Math.min(128, frames - done)), done);
+  }
+  core.dispose();
+  return out;
+}
+
+/** The pitch of a stretch of sound, from how often it passes zero going up. */
+function pitch(x: Float32Array, from: number, to: number): number {
+  let n = 0;
+  for (let i = from + 1; i < to; i++) if (x[i - 1] <= 0 && x[i] > 0) n++;
+  return (n * FS) / (to - from);
+}
+
+describe('the sampler in the engine of the web app', () => {
+  it('a hit on a pad plays its sample: at its own pitch, for as long as it is, and nothing before or after', () => {
+    const x = play(withPads([{ data: tone(440, 0.1), steps: [4] }]), 16 * STEP);
+    expect(peakOf(x, 0, 4 * STEP)).toBe(0);
+    expect(peakOf(x, 4 * STEP, 4 * STEP + 0.1 * FS)).toBeGreaterThan(0.2);
+    expect(pitch(x, 4 * STEP, 4 * STEP + 0.09 * FS)).toBeCloseTo(440, -1);
+    // 0.1 s of sound, and the few milliseconds that the end of it takes to be let down.
+    expect(peakOf(x, 4 * STEP + 0.11 * FS, 16 * STEP)).toBe(0);
+  });
+
+  it('a pad without a sample is silent, and so is a song that names a sample whose audio is not here', () => {
+    const s = withPads([{ data: tone(440, 0.1), steps: [0] }]);
+    drum(s, 'sampler', 0, 3, [0, 4, 8]);
+    const heard = play(s, 4 * STEP);
+    // Pad 4 adds nothing to pad 1.
+    const alone = play(withPads([{ data: tone(440, 0.1), steps: [0] }]), 4 * STEP);
+    expect(Array.from(heard)).toEqual(Array.from(alone));
+    s.samples![0] = { id: '0123456789abcdef', name: 'gone', rate: SAMPLE_RATE, frames: 2000 };
+    expect(peakOf(play(s, 4 * STEP))).toBe(0);
+  });
+
+  it('Tune plays it an octave down to an octave up; Start skips its beginning; Decay fades it out', () => {
+    const base = () => withPads([{ data: tone(440, 0.2), steps: [0] }]);
+    const low = base();
+    low.params['sampler.p1.tune'] = 0;
+    const high = base();
+    high.params['sampler.p1.tune'] = 1;
+    expect(pitch(play(low, 2 * STEP), 0, 0.15 * FS)).toBeCloseTo(220, -1);
+    expect(pitch(play(high, STEP), 0, 0.09 * FS)).toBeCloseTo(880, -1);
+    // An octave up it is over in half the time.
+    expect(peakOf(play(high, 4 * STEP), 0.11 * FS)).toBe(0);
+    expect(peakOf(play(low, 16 * STEP), 0.3 * FS, 0.39 * FS)).toBeGreaterThan(0.2);
+
+    // A sample that is loud only in its second half: from the middle on it is loud at once.
+    const rate = 44100;
+    const late = new Float32Array(rate / 5);
+    for (let i = 0; i < late.length; i++) late[i] = (i < late.length / 2 ? 0.01 : 0.8) * Math.cos((2 * Math.PI * 440 * i) / rate);
+    const fromStart = withPads([{ data: sampleFromAudio([late], rate)!, steps: [0] }]);
+    const fromMiddle = structuredClone(fromStart);
+    fromMiddle.params['sampler.p1.start'] = 0.6;
+    expect(peakOf(play(fromStart, STEP), 0, 0.05 * FS)).toBeLessThan(0.02);
+    expect(peakOf(play(fromMiddle, STEP), 0, 0.05 * FS)).toBeGreaterThan(0.2);
+
+    const short = base();
+    short.params['sampler.p1.decay'] = 0;
+    const cut = play(short, 2 * STEP);
+    expect(peakOf(cut, 0, 0.005 * FS)).toBeGreaterThan(0.2);
+    expect(peakOf(cut, 0.03 * FS)).toBeLessThan(0.001);
+  });
+
+  it('an accented hit is louder, by the Accent knob; Level sets the pad', () => {
+    const at = (hit: 1 | 2, set: (s: Song) => void = () => {}) => {
+      const s = withPads([{ data: tone(440, 0.1), steps: [0], hit }]);
+      set(s);
+      return peakOf(play(s, STEP));
+    };
+    const plain = at(1);
+    expect(at(2) / plain).toBeCloseTo(1.3, 1);
+    expect(at(2, (s) => (s.params['sampler.accent'] = 0)) / plain).toBeCloseTo(1, 2);
+    expect(at(1, (s) => (s.params['sampler.p1.level'] = 0.4)) / plain).toBeCloseTo(0.25, 1);
+    expect(at(1, (s) => (s.params['sampler.p1.level'] = 0))).toBe(0);
+  });
+
+  it('pads sound together, each with its own sample, and a pad that is hit again starts over', () => {
+    const two = play(withPads([{ data: tone(220, 0.2), steps: [0] }, { data: tone(1760, 0.05), steps: [0] }]), STEP);
+    const one = play(withPads([{ data: tone(220, 0.2), steps: [0] }]), STEP);
+    // The short high one is in the first 50 ms and gone after.
+    expect(Array.from(two.subarray(0, 100))).not.toEqual(Array.from(one.subarray(0, 100)));
+    expect(Array.from(two.subarray(0.07 * FS, STEP))).toEqual(Array.from(one.subarray(0.07 * FS, STEP)));
+    // A second long tone, a step after the first: one voice, so the first is not there under it.
+    const again = play(withPads([{ data: tone(220, 0.4), steps: [0, 1] }]), 3 * STEP);
+    const once = play(withPads([{ data: tone(220, 0.4), steps: [0] }]), STEP);
+    expect(peakOf(again, STEP + 500, 2 * STEP)).toBeCloseTo(peakOf(once, 500, STEP), 2);
+  });
+
+  it('rolls and chances are those of a drum machine', () => {
+    const s = withPads([{ data: tone(1000, 0.01), steps: [0] }]);
+    s.patterns.sampler[0].rolls = s.patterns.sampler[0].rows.map((r) => r.map(() => 1));
+    s.patterns.sampler[0].rolls![0][0] = 4;
+    const x = play(s, STEP);
+    for (let k = 0; k < 4; k++) {
+      expect(peakOf(x, k * 1500, k * 1500 + 400), `hit ${k}`).toBeGreaterThan(0.2);
+      expect(peakOf(x, k * 1500 + 700, (k + 1) * 1500), `after hit ${k}`).toBe(0);
+    }
+  });
+
+  it('a sample can be put on a pad, changed and taken off while the song plays', () => {
+    const s = withPads([{ data: tone(440, 0.05), steps: [0, 4, 8, 12] }]);
+    const other = tone(880, 0.05);
+    const id = sampleBank.add(other);
+    const x = play(s, 16 * STEP, (core) => {
+      // Messages are taken at once here; what counts is what each bar of four steps plays.
+      core.send({ t: 'sample', pad: 0, sample: plainSong({ ...s, samples: [sampleRef(id, 'other', other)] }).samples![0] });
+    });
+    expect(pitch(x, 0, 0.045 * FS)).toBeCloseTo(880, -2);
+    const off = play(s, 4 * STEP, (core) => core.send({ t: 'sample', pad: 0, sample: null }));
+    expect(peakOf(off)).toBe(0);
+    // A sample named without its audio: kept if it is the one the pad has, and gone otherwise.
+    const kept = play(s, 4 * STEP, (core) => core.send({ t: 'sample', pad: 0, sample: { id: s.samples![0]!.id, rate: SAMPLE_RATE } }));
+    expect(peakOf(kept)).toBeGreaterThan(0.2);
+    const gone = play(s, 4 * STEP, (core) => core.send({ t: 'sample', pad: 0, sample: { id: 'fedcba9876543210', rate: SAMPLE_RATE } }));
+    expect(peakOf(gone)).toBe(0);
+  });
+});
+
+describe('what the app sends the engine of a sample', () => {
+  class Recorder extends MessageEngine {
+    sent: ToWorklet[] = [];
+    running = true;
+    start = async () => {};
+    renderWav = async () => new Blob();
+    dispose = () => {};
+    protected send(msg: ToWorklet) {
+      this.sent.push(msg);
+    }
+    protected suspend() {
+      return null;
+    }
+    protected resume() {}
+  }
+  const loads = (e: Recorder) => e.sent.flatMap((m) => (m.t === 'load' ? [m.song.samples] : []));
+
+  it('the audio goes with the song once: a song loaded again names what the engine has', () => {
+    const e = new Recorder();
+    const s = withPads([{ data: tone(440, 0.05), steps: [0] }, { data: tone(660, 0.05), steps: [2] }]);
+    e.loadSong(s);
+    e.loadSong(s);
+    const [first, second] = loads(e);
+    expect(first![0]!.data!.length).toBeGreaterThan(1000);
+    expect(first![1]!.data!.length).toBeGreaterThan(1000);
+    expect(first!.slice(2)).toEqual(new Array(PAD_COUNT - 2).fill(null));
+    expect(second![0]).toEqual({ id: s.samples![0]!.id, rate: SAMPLE_RATE });
+    expect(second![1]).toEqual({ id: s.samples![1]!.id, rate: SAMPLE_RATE });
+    // A pad that changed hands is sent again; a song without samples says nothing of them.
+    const swapped = { ...s, samples: [s.samples![1], s.samples![1], ...s.samples!.slice(2)] };
+    e.loadSong(swapped);
+    expect(loads(e)[2]![0]!.data).toBeDefined();
+    expect(loads(e)[2]![1]!.data).toBeUndefined();
+    e.loadSong(emptySong());
+    expect(loads(e)[3]).toBeUndefined();
+    e.loadSong(s);
+    expect(loads(e)[4]![0]!.data).toBeDefined();
+  });
+
+  it('one pad at a time: setSample', () => {
+    const e = new Recorder();
+    const s = withPads([{ data: tone(440, 0.05), steps: [0] }]);
+    e.setSample(0, s.samples![0]);
+    e.setSample(0, s.samples![0]);
+    e.setSample(0, null);
+    e.setSample(9, s.samples![0]);
+    e.setSample(1, { id: '0123456789abcdef', name: 'gone', rate: SAMPLE_RATE, frames: 9 });
+    const pads = e.sent.flatMap((m) => (m.t === 'sample' ? [m] : []));
+    expect(pads.map((m) => m.pad)).toEqual([0, 0, 0, 1]);
+    expect(pads[0].sample!.data).toBeDefined();
+    expect(pads[1].sample).toEqual({ id: s.samples![0]!.id, rate: SAMPLE_RATE });
+    expect(pads[2].sample).toBeNull();
+    // Audio that is not here cannot be sent: the pad is left empty.
+    expect(pads[3].sample).toBeNull();
+  });
+
+  it('an offline render is given all of it', () => {
+    const s = withPads([{ data: tone(440, 0.05), steps: [0] }]);
+    expect(plainSong(s).samples![0]!.data).toBeDefined();
+    expect(plainSong(emptySong()).samples).toBeUndefined();
+  });
+});

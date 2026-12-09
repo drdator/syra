@@ -9,7 +9,7 @@ export function song(tempo = 120): Song {
   return s;
 }
 
-export function drum(s: Song, kit: 'drumA' | 'drumB', pattern: number, voice: number, steps: number[], hit: 1 | 2 = 1): DrumPattern {
+export function drum(s: Song, kit: 'drumA' | 'drumB' | 'sampler', pattern: number, voice: number, steps: number[], hit: 1 | 2 = 1): DrumPattern {
   const p = s.patterns[kit][pattern];
   for (const st of steps) p.rows[voice][st] = hit;
   return p;

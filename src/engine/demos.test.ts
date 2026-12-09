@@ -36,9 +36,9 @@ function play(song: Song, mode: 'song' | 'pattern', fromBar: number, bars: numbe
   return { finite, peak, devices, left, rmsDb: 10 * Math.log10(power / frames) };
 }
 
-/** The first bar in which every track plays. */
+/** The first bar in which every track plays (but the sampler: a built-in song has nothing on its pads). */
 const fullBar = (song: Song) => {
-  for (let b = 0; b < song.arrangement.length; b++) if (TRACK_IDS.every((t) => song.arrangement.tracks[t][b] >= 0)) return b;
+  for (let b = 0; b < song.arrangement.length; b++) if (TRACK_IDS.every((t) => t === 'sampler' || song.arrangement.tracks[t][b] >= 0)) return b;
   throw new Error('no bar with every track');
 };
 
@@ -54,7 +54,8 @@ describe('the demo songs through the engine', () => {
       // About as loud as the others, so that switching between them is no jump.
       expect(out.rmsDb).toBeGreaterThan(-16.5);
       expect(out.rmsDb).toBeLessThan(-12.5);
-      out.devices.forEach((level, i) => expect(level, DEVICE_IDS[i]).toBeGreaterThan(0.03));
+      // (All but the sampler: a built-in song has nothing on its pads.)
+      out.devices.forEach((level, i) => (DEVICE_IDS[i] === 'sampler' ? expect(level).toBe(0) : expect(level, DEVICE_IDS[i]).toBeGreaterThan(0.03)));
     });
 
     it(`${d.name}: pattern mode plays the same kind of groove from the knobs as they are saved`, () => {
@@ -64,7 +65,8 @@ describe('the demo songs through the engine', () => {
       expect(out.peak).toBeLessThanOrEqual(1);
       expect(out.rmsDb).toBeGreaterThan(-16.5);
       expect(out.rmsDb).toBeLessThan(-12.5);
-      out.devices.forEach((level, i) => expect(level, DEVICE_IDS[i]).toBeGreaterThan(0.03));
+      // (All but the sampler: a built-in song has nothing on its pads.)
+      out.devices.forEach((level, i) => (DEVICE_IDS[i] === 'sampler' ? expect(level).toBe(0) : expect(level, DEVICE_IDS[i]).toBeGreaterThan(0.03)));
     });
   }
 });

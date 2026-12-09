@@ -8,6 +8,7 @@ mod export;
 mod format;
 mod input;
 mod model;
+mod samples;
 mod scope;
 #[cfg(test)]
 mod tests;
@@ -29,7 +30,7 @@ const USAGE: &str = "SYRA in a terminal: an acid groovebox.
 
   syra [SONG] [options]
 
-  SONG                 a song file (.syra.json, as the web app saves them);
+  SONG                 a song file (.syra, as the web app saves them, or an older .syra.json);
                        without one, a demo song is loaded
 
   --demo NAME          start with this demo song (see --list-demos)
@@ -96,9 +97,9 @@ fn main() -> ExitCode {
     }
 
     let song = match (&args.song, &args.demo) {
-        (Some(path), _) => std::fs::read_to_string(path)
+        (Some(path), _) => std::fs::read(path)
             .map_err(|e| format!("{}: {e}", path.display()))
-            .and_then(|text| Song::from_json(&text)),
+            .and_then(|bytes| Song::from_file(&bytes)),
         (None, demo) => {
             let demos = &data::data().demos;
             let id = demo.clone().unwrap_or_else(|| demos[0].id.clone());
@@ -116,7 +117,7 @@ fn main() -> ExitCode {
 
     if let Some(out) = &args.export {
         // The whole arrangement, as the web app's Export in song mode.
-        return match export::render_wav(&song.to_json(), false, |_| true)
+        return match export::render_wav(&song.engine_json(&Default::default()), false, |_| true)
             .and_then(|bytes| std::fs::write(out, bytes).map_err(|e| e.to_string()))
         {
             Ok(()) => {

@@ -50,7 +50,7 @@ export function emptyPcfPattern(): PcfPattern {
 
 export function emptyPattern(track: TrackId): AnyPattern {
   if (track === 'bass1' || track === 'bass2') return emptyBassPattern();
-  if (track === 'drumA' || track === 'drumB') return emptyDrumPattern(track);
+  if (track === 'drumA' || track === 'drumB' || track === 'sampler') return emptyDrumPattern(track);
   if (track === 'chord') return emptyChordPattern();
   return emptyPcfPattern();
 }
@@ -77,6 +77,7 @@ export function createEmptySong(): Song {
       drumB: many(() => emptyDrumPattern('drumB')),
       pcf: many(emptyPcfPattern),
       chord: many(emptyChordPattern),
+      sampler: many(() => emptyDrumPattern('sampler')),
     },
     selected: perTrack(() => 0),
     arrangement: {

@@ -1,7 +1,8 @@
 # SYRA
 
-A groovebox for acid, house and techno: two bass-line synths, two drum machines, a chord synth
-and a filter that is played from its own pattern, with a step sequencer, a mixer and effects.
+A groovebox for acid, house and techno: two bass-line synths, two drum machines, a chord synth,
+a sampler and a filter that is played from its own pattern, with a step sequencer, a mixer and
+effects.
 
 It runs in a browser, as an app on iPhone and iPad, and in a terminal. The three are one
 instrument: the same sound engine, written in Rust, and the same song files, so a song made in
@@ -33,6 +34,9 @@ one opens in the others and sounds the same there.
   voice with its own controls.
 - A chord synth with two engines, FM and virtual analog, a chord on every step, and an
   arpeggiator that plays the chords a note at a time.
+- A sampler with eight pads, in the manner of the samplers of the eighties: a short recording
+  on each, in mono, at 26 kHz and 12 bits, with tune, start and decay, played from a grid like a
+  drum machine's. Any audio file dropped on a pad becomes its sample.
 - A filter that is played from its own pattern, on any instrument.
 
 **The sequencer**
@@ -59,7 +63,8 @@ one opens in the others and sounds the same there.
 - Patterns arranged bar by bar into a whole track.
 - Knob moves recorded as automation, with curves to edit.
 - Live mode: play the knobs over the arrangement without changing it.
-- A WAV to export, a song file to save, or a link to copy that holds the whole song.
+- A WAV to export, a song file to save (the song and its samples in one `.syra` file), or a
+  link to copy that holds the whole song but the audio of its samples.
 
 Five demo songs show what it can do. There is no account, no ads and no tracking: songs stay on
 the device they were made on.
@@ -101,7 +106,7 @@ characters is enough.
 
 ```sh
 npm run tui                        # needs Rust and nothing else
-npm run tui -- my-song.syra.json
+npm run tui -- my-song.syra
 npm run tui -- --help
 ```
 
