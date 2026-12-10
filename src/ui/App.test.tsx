@@ -2736,31 +2736,45 @@ describe('the sampler', () => {
     expect(rowNames()[0]).toBe('Pad 1');
   });
 
-  it('Fit fits the sample on the pad to the pattern: it shows the steps, and Tune steps back', async () => {
-    const fit = () => sampler().querySelector<HTMLButtonElement>('[data-action="fit-sample"]')!;
-    const label = () => fit().parentElement!.querySelector('.ctl-label')!.textContent;
+  it('Fit fits the sample on the pad to the pattern, or a half or a quarter of it; Tune steps back', async () => {
+    const fit = () => sampler().querySelector<HTMLSelectElement>('[data-action="fit-sample"]')!;
+    const label = () => fit().closest('.ctl')!.querySelector('.ctl-label')!.textContent;
+    const options = () => Array.from(fit().options, (o) => `${o.text}${o.disabled ? ' (no)' : ''}${o.selected ? ' *' : ''}`);
+    const pick = (value: string) => {
+      fit().value = value;
+      fit().dispatchEvent(new Event('change', { bubbles: true }));
+    };
     const knobs = () => sampler().querySelector<HTMLElement>('[data-voice-knobs="p1"]')!;
     // Nothing to fit on an empty pad.
     expect(fit().disabled).toBe(true);
-    expect(label()).toBe('Length');
+    expect(label()).toBe('Fit');
     choose(wavFile('Loop.wav', 100));
     await vi.waitFor(() => expect(fit().disabled).toBe(false));
-    expect(fit().getAttribute('aria-checked')).toBe('false');
-    expect(fit().title).toContain('16 steps');
+    expect(options()).toEqual(['Off *', '1', '1/2', '1/4']);
+    expect(fit().closest('.ctl')!.getAttribute('title')).toContain('16 steps');
 
-    // To the length of the sampler's pattern.
-    store.actions.setPatternLength('sampler', 12);
-    fit().click();
-    expect(spies.setSampleFit).toHaveBeenLastCalledWith(0, 12);
-    expect(fit().getAttribute('aria-checked')).toBe('true');
-    expect(label()).toBe('12 steps');
+    // The parts of the sampler's pattern, in steps.
+    pick('0');
+    expect(spies.setSampleFit).toHaveBeenLastCalledWith(0, 16);
+    expect(label()).toBe('16 steps');
+    expect(options()).toEqual(['Off', '1 *', '1/2', '1/4']);
     expect(knobs().classList.contains('fitted')).toBe(true);
-    // Another length later does not change it; a click lets it go.
+    pick('2');
+    expect(spies.setSampleFit).toHaveBeenLastCalledWith(0, 4);
+    expect(label()).toBe('4 steps');
+    // A part that is no whole number of steps cannot be picked.
+    store.actions.setPatternLength('sampler', 6);
+    expect(options()).toEqual(['Off', '1', '1/2', '1/4 (no)', '4 steps *']);
+    pick('1');
+    expect(spies.setSampleFit).toHaveBeenLastCalledWith(0, 3);
+    // The pad keeps its steps when the pattern changes length; the menu names them.
     store.actions.setPatternLength('sampler', 16);
-    expect(label()).toBe('12 steps');
-    fit().click();
+    expect(options()).toEqual(['Off', '1', '1/2', '1/4', '3 steps *']);
+    expect(label()).toBe('3 steps');
+    pick('off');
     expect(spies.setSampleFit).toHaveBeenLastCalledWith(0, null);
-    expect(label()).toBe('Length');
+    expect(label()).toBe('Fit');
+    expect(options()).toEqual(['Off *', '1', '1/2', '1/4']);
     expect(knobs().classList.contains('fitted')).toBe(false);
   });
 

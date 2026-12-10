@@ -601,8 +601,11 @@ fn item_text(app: &App, item: Item) -> (String, String) {
         Item::Fit => (
             "Fit".into(),
             match &app.song.samples[app.pad()] {
-                Some(s) if s.fit > 0 => format!("{} steps", s.fit),
-                Some(_) => "off  Enter: to the pattern".into(),
+                Some(s) if s.fit > 0 => match app.fit_part(s.fit) {
+                    Some(part) => format!("{part}  {} steps", s.fit),
+                    None => format!("{} steps", s.fit),
+                },
+                Some(_) => "off  Enter: 1, 1/2, 1/4 of the pattern".into(),
                 None => "-".into(),
             },
         ),
@@ -1188,7 +1191,8 @@ pub const HELP: &[&str] = &[
     "                   file on the terminal. Its first five seconds are kept,",
     "                   in mono, at 26 kHz and 12 bits. (Enter on Sample too.)",
     "  Backspace        on Sample: take the recording off the pad",
-    "  Enter            on Fit: play the whole sample in the pattern's length, at any tempo",
+    "  Enter            on Fit: play the whole sample in the pattern, or a half or a",
+    "                   quarter of it, at any tempo (Off, 1, 1/2, 1/4 in turn)",
     "",
     "THE MIXER",
     "  arrows           move          - =  _ +   turn",

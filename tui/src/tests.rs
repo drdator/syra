@@ -1045,7 +1045,7 @@ fn a_sample_fitted_to_the_pattern_lasts_the_pattern() {
     assert_eq!(rig.app.selected_item(0), Some(Item::Fit));
     rig.key(KeyCode::Enter);
     assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 16);
-    assert!(rig.screen(100, 30).join("\n").contains("16 steps"));
+    assert!(rig.screen(100, 30).join("\n").contains("1  16 steps"));
     let (first, later) = heard(&mut rig);
     assert!(first > 0.1 && later > 0.1, "fitted: {first} {later}");
     // Tune does nothing to it.
@@ -1061,11 +1061,33 @@ fn a_sample_fitted_to_the_pattern_lasts_the_pattern() {
     rig.app.load_sample(0, &wav.display().to_string());
     assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 16);
 
-    // Enter again, or Backspace, lets it go; undo brings it back.
+    // Enter goes on to a half and a quarter of the pattern, then Off; undo goes back.
+    let fit = |rig: &Rig| rig.app.song.samples[0].as_ref().unwrap().fit;
     rig.key(KeyCode::Enter);
-    assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 0);
+    assert_eq!(fit(&rig), 8);
+    assert!(rig.screen(100, 30).join("\n").contains("1/2  8 steps"));
+    rig.key(KeyCode::Enter);
+    assert_eq!(fit(&rig), 4);
+    rig.key(KeyCode::Enter);
+    assert_eq!(fit(&rig), 0);
     rig.keys("z");
-    assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 16);
+    assert_eq!(fit(&rig), 4);
+    // Left and Right step through them and stop at the ends.
+    for (key, want) in
+        [(KeyCode::Right, 4), (KeyCode::Left, 8), (KeyCode::Left, 16), (KeyCode::Left, 0), (KeyCode::Left, 0)]
+    {
+        rig.key(key);
+        assert_eq!(fit(&rig), want, "{key:?}");
+    }
+    // A part that is no whole number of steps is passed over: a quarter of 6 steps.
+    rig.app.edit(Tag::Once, |s| s.pattern_mut(T_SAMPLER).set_length(6));
+    assert_eq!(rig.app.fit_choices(), [0, 6, 3]);
+    rig.app.set_fit(0, 16);
+    // Steps that are no part of the pattern any more: shown as they are, and the next is 1.
+    assert!(rig.screen(100, 30).join("\n").contains("16 steps"));
+    rig.key(KeyCode::Right);
+    assert_eq!(fit(&rig), 6);
+    rig.app.edit(Tag::Once, |s| s.pattern_mut(T_SAMPLER).set_length(16));
     rig.key(KeyCode::Backspace);
     assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 0);
     rig.key(KeyCode::Tab);

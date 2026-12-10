@@ -1417,12 +1417,16 @@ span.audio-chip {
   color: var(--ink);
 }
 
-/* Fit: a switch the height of the sample box beside it. */
-.sample-fit .tgl {
-  height: 28px;
+/* Fit: a small menu beside the sample, lit when the pad is fitted. */
+.sample-fit select {
+  min-width: 60px;
 }
 
-.sample-fit .tgl:disabled {
+.sample-fit.on select {
+  color: var(--hue);
+}
+
+.sample-fit select:disabled {
   opacity: 0.4;
   cursor: default;
 }
