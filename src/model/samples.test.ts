@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PAD_COUNT } from './ids';
 import {
+  MAX_FIT_STEPS,
   MAX_SAMPLE_FRAMES,
   MAX_SAMPLE_SECONDS,
   SAMPLE_RATE,
@@ -130,6 +131,12 @@ describe('a sample by its id', () => {
     expect(normSamples([{ ...ref, extra: 1, data: 'AAAA' }, ...new Array(20).fill(ref)])).toEqual(new Array(PAD_COUNT).fill(ref));
     for (const bad of [{ ...ref, id: 'nope' }, { ...ref, rate: 10 }, { ...ref, rate: 26040.5 }, { ...ref, frames: 0 }, { ...ref, frames: MAX_SAMPLE_FRAMES + 1 }, 'kick', 7]) {
       expect(normSamples([bad, ref]), JSON.stringify(bad)).toEqual([null, ref, null, null, null, null, null, null]);
+    }
+    // A fit is kept when it is a number of steps a sample can be fitted to, and left out otherwise.
+    expect(normSamples([{ ...ref, fit: 16 }])![0]).toEqual({ ...ref, fit: 16 });
+    expect(normSamples([{ ...ref, fit: MAX_FIT_STEPS }])![0]!.fit).toBe(MAX_FIT_STEPS);
+    for (const fit of [0, -1, 2.5, MAX_FIT_STEPS + 1, '16', null, NaN]) {
+      expect(normSamples([{ ...ref, fit }])![0], String(fit)).toEqual(ref);
     }
     expect(normSamples([{ ...ref, name: 5 }])![0]!.name).toBe('');
     expect(normSamples([{ ...ref, name: 'n'.repeat(99) }])![0]!.name).toHaveLength(40);

@@ -598,6 +598,14 @@ fn item_text(app: &App, item: Item) -> (String, String) {
                 None => "none  Enter: load".into(),
             },
         ),
+        Item::Fit => (
+            "Fit".into(),
+            match &app.song.samples[app.pad()] {
+                Some(s) if s.fit > 0 => format!("{} steps", s.fit),
+                Some(_) => "off  Enter: to the pattern".into(),
+                None => "-".into(),
+            },
+        ),
         Item::Name => ("Name".into(), app.song.name.clone()),
         Item::Tempo => ("Tempo".into(), format!("{} bpm", app.song.tempo)),
         Item::Shuffle => ("Shuffle".into(), format!("{} %", (app.song.shuffle * 100.0).round())),
@@ -1180,6 +1188,7 @@ pub const HELP: &[&str] = &[
     "                   file on the terminal. Its first five seconds are kept,",
     "                   in mono, at 26 kHz and 12 bits. (Enter on Sample too.)",
     "  Backspace        on Sample: take the recording off the pad",
+    "  Enter            on Fit: play the whole sample in the pattern's length, at any tempo",
     "",
     "THE MIXER",
     "  arrows           move          - =  _ +   turn",

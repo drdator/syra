@@ -677,15 +677,17 @@ impl SynthCore {
     }
 
     /// Give a pad of the sampler its recording, or take it away. `sample` is what a song says of
-    /// it: `{ id, rate, data }`, where `data` is the recording as base64 of 16-bit little-endian
-    /// frames at `rate` frames a second. Without `data` the pad keeps what it has if that is the
-    /// recording `id` names, and is left empty otherwise; anything that is not such an object
-    /// leaves it empty.
+    /// it: `{ id, rate, data, fit }`, where `data` is the recording as base64 of 16-bit
+    /// little-endian frames at `rate` frames a second, and `fit` (if there) the steps the whole
+    /// recording is played in. Without `data` the pad keeps what it has if that is the recording
+    /// `id` names, and is left empty otherwise; anything that is not such an object leaves it
+    /// empty.
     pub fn set_sample(&mut self, pad: f64, sample: Option<&Value>) {
         if !(pad == pad.trunc()) || pad < 0.0 || pad >= PADS as f64 {
             return;
         }
         let pad = pad as usize;
+        self.sampler.set_fit(pad, num(field(sample, "fit")).unwrap_or(0.0));
         let id = field(sample, "id").and_then(Value::as_str).unwrap_or("");
         let data = field(sample, "data").and_then(Value::as_str);
         if !id.is_empty() && data.is_none() && self.sample_ids[pad] == id {
@@ -1760,7 +1762,7 @@ impl SynthCore {
         match k {
             0 => self.kit_a.trigger(voice, accent),
             1 => self.kit_b.trigger(voice, accent),
-            _ => self.sampler.trigger(voice, accent),
+            _ => self.sampler.trigger(voice, accent, self.clock.step_samples),
         }
     }
 

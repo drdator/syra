@@ -300,6 +300,12 @@ export interface Actions {
    * away. One undo step. The audio is as sampleFromAudio (model/samples.ts) makes it.
    */
   setSample(pad: number, sample: { name: string; data: SampleData } | null): void;
+  /**
+   * Fit the recording on a pad to `steps` steps (1..MAX_FIT_STEPS: the pad plays all of it in
+   * that many, at the song's tempo), or (null) play it at the speed its Tune knob says. One undo
+   * step; a pad without a recording is left as it is.
+   */
+  setSampleFit(pad: number, steps: number | null): void;
   /** A URL of the current page that contains the whole song in its fragment. */
   shareUrl(): Promise<string>;
   /** Render to WAV: the whole arrangement in song mode, `bars` bars of the selected patterns in pattern mode. Updates state.exportProgress. */

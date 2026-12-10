@@ -10,7 +10,7 @@ import { MixGroup } from './Channel';
 import { ModuleFrame } from './Module';
 import { gridKeyNav } from './gridNav';
 import { createPainter } from './paint';
-import { SampleSlot, loadSampleFile } from './SampleSlot';
+import { SampleFit, SampleSlot, loadSampleFile } from './SampleSlot';
 import { audioFile } from '../sampleFile';
 
 const STEPS = Array.from({ length: MAX_STEPS }, (_, i) => i);
@@ -82,10 +82,19 @@ export function DrumModule(props: { device: DrumId }) {
             </label>
             <Show when={sampler}>
               <SampleSlot pad={voice()} />
+              <SampleFit pad={voice()} />
             </Show>
             <For each={voices}>
               {(v, vi) => (
-                <div class="voice-knobs" style={{ '--n': maxKnobs }} hidden={voice() !== vi()} role="group" aria-label={`${VOICE_LABELS[v]} sound`} data-voice-knobs={v}>
+                <div
+                  class="voice-knobs"
+                  classList={{ fitted: sampler && !!state.song.samples?.[vi()]?.fit }}
+                  style={{ '--n': maxKnobs }}
+                  hidden={voice() !== vi()}
+                  role="group"
+                  aria-label={`${VOICE_LABELS[v]} sound`}
+                  data-voice-knobs={v}
+                >
                   <For each={voiceParams[v]}>{(p) => <Knob id={`${d}.${v}.${p}` as ParamId} />}</For>
                 </div>
               )}

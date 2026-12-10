@@ -321,9 +321,10 @@ function padSample(ref: SampleRef | null | undefined, has: (string | null)[] | u
     if (has) has[pad] = null;
     return null;
   }
-  if (has && has[pad] === ref.id) return { id: ref.id, rate: data.rate };
+  const fit = ref.fit ? { fit: ref.fit } : {};
+  if (has && has[pad] === ref.id) return { id: ref.id, rate: data.rate, ...fit };
   if (has) has[pad] = ref.id;
-  return { id: ref.id, rate: data.rate, data: pcmToBase64(data.pcm) };
+  return { id: ref.id, rate: data.rate, data: pcmToBase64(data.pcm), ...fit };
 }
 
 /**

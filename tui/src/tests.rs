@@ -949,7 +949,7 @@ fn the_sampler_plays_a_recording_from_a_file() {
     rig.play(0.7);
     rig.keys(" ");
     rig.play(1.0);
-    assert_eq!(rig.app.items(Tab::Sampler, 0)[2], Item::Param(data().param("sampler.p3.level")));
+    assert_eq!(rig.app.items(Tab::Sampler, 0)[3], Item::Param(data().param("sampler.p3.level")));
     rig.app.set_param(data().param("sampler.p3.level"), 0.0);
     rig.play(0.2);
     rig.keys(" ");
@@ -1002,6 +1002,75 @@ fn the_sampler_plays_a_recording_from_a_file() {
     let Pattern::Drums { rows, .. } = rig.app.song.pattern(T_DRUMA) else { panic!() };
     assert_eq!(rows.len(), 11);
     assert_eq!(Song::from_json(&rig.app.song.to_json()).unwrap().patterns, rig.app.song.patterns);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_sample_fitted_to_the_pattern_lasts_the_pattern() {
+    let mut rig = Rig::new("voltage");
+    let (dir, wav) = sample_folder("fit");
+    rig.app.load_sample(0, &wav.display().to_string());
+    rig.app.edit(Tag::Once, |s| {
+        s.set_tempo(120.0);
+        let p = s.pattern_mut(T_SAMPLER);
+        p.set_length(16);
+        if let Pattern::Drums { rows, .. } = p {
+            rows.iter_mut().for_each(|r| r.fill(0));
+            rows[0][0] = 1;
+        }
+    });
+    for kit in ["drumA", "drumB", "bass1", "bass2", "chord"] {
+        rig.app.toggle(data().param(&format!("{kit}.mute")), true);
+    }
+    rig.play(0.5);
+    /// Play the pattern once from its start: how loud its first 0.4 s are, and the 0.4 s after 0.6 s.
+    fn heard(rig: &mut Rig) -> (f32, f32) {
+        rig.keys(" ");
+        let first = rig.play(0.4);
+        rig.play(0.2);
+        let later = rig.play(0.4);
+        rig.keys(" ");
+        rig.play(0.5);
+        (first, later)
+    }
+    // Half a second of sound as it is; fitted to the 16 steps of the pattern, two seconds of it.
+    let (first, later) = heard(&mut rig);
+    assert!(first > 0.1 && later < 0.001, "{first} {later}");
+
+    // On the panel: the line under Sample, and Enter on it.
+    rig.keys("6");
+    rig.key(KeyCode::Tab);
+    rig.key(KeyCode::Down);
+    rig.key(KeyCode::Down);
+    assert_eq!(rig.app.selected_item(0), Some(Item::Fit));
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 16);
+    assert!(rig.screen(100, 30).join("\n").contains("16 steps"));
+    let (first, later) = heard(&mut rig);
+    assert!(first > 0.1 && later > 0.1, "fitted: {first} {later}");
+    // Tune does nothing to it.
+    rig.app.set_param(data().param("sampler.p1.tune"), 1.0);
+    let (_, later) = heard(&mut rig);
+    assert!(later > 0.1, "fitted, with Tune up: {later}");
+    rig.app.set_param(data().param("sampler.p1.tune"), 0.5);
+
+    // The song names it, and so does the engine's copy; another sample on the pad keeps it.
+    let song = Song::from_json(&rig.app.song.to_json()).unwrap();
+    assert_eq!(song.samples[0].as_ref().unwrap().fit, 16);
+    assert!(rig.app.song.engine_json(&Default::default()).contains("\"fit\":16"));
+    rig.app.load_sample(0, &wav.display().to_string());
+    assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 16);
+
+    // Enter again, or Backspace, lets it go; undo brings it back.
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 0);
+    rig.keys("z");
+    assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 16);
+    rig.key(KeyCode::Backspace);
+    assert_eq!(rig.app.song.samples[0].as_ref().unwrap().fit, 0);
+    rig.key(KeyCode::Tab);
+    let (_, later) = heard(&mut rig);
+    assert!(later < 0.001, "let go: {later}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

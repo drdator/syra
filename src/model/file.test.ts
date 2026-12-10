@@ -29,6 +29,7 @@ describe('the song as a file', () => {
     const a = tone(440, 1001);
     const b = tone(880, 4000);
     const { song, audio } = withSamples(a, b);
+    song.samples![1]!.fit = 16;
     const bytes = songToFile(song, (id) => audio.get(id));
     expect(text(bytes, 0, 4)).toBe('SYRA');
     expect(Array.from(bytes.subarray(4, 8))).toEqual([FILE_VERSION, 0, 0, 0]);

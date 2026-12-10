@@ -408,8 +408,18 @@ fn read_sample(v: Option<&Value>) -> Option<Sample> {
         name: name.chars().take(samples::MAX_NAME).collect(),
         rate: rate as u32,
         frames: frames as usize,
+        fit: whole("fit").filter(|f| (1.0..=samples::MAX_FIT_STEPS as f64).contains(f)).unwrap_or(0.0) as usize,
         audio: None,
     })
+}
+
+/// The fit of a recording, as it follows the other fields of one in JSON: nothing when it has none.
+fn fit_json(fit: usize) -> String {
+    if fit > 0 {
+        format!(",\"fit\":{fit}")
+    } else {
+        String::new()
+    }
 }
 
 fn field<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a Value> {
@@ -540,11 +550,15 @@ impl Song {
     /// null, for a pad that is empty or has no audio.
     pub fn pad_json(&self, pad: usize, has: &str) -> String {
         match &self.samples[pad] {
-            Some(Sample { id, rate, audio: Some(_), .. }) if id == has => {
-                format!("{{\"id\":\"{id}\",\"rate\":{rate}}}")
+            Some(Sample { id, rate, fit, audio: Some(_), .. }) if id == has => {
+                format!("{{\"id\":\"{id}\",\"rate\":{rate}{}}}", fit_json(*fit))
             }
-            Some(Sample { id, rate, audio: Some(pcm), .. }) => {
-                format!("{{\"id\":\"{id}\",\"rate\":{rate},\"data\":\"{}\"}}", samples::pcm_base64(pcm))
+            Some(Sample { id, rate, fit, audio: Some(pcm), .. }) => {
+                format!(
+                    "{{\"id\":\"{id}\",\"rate\":{rate},\"data\":\"{}\"{}}}",
+                    samples::pcm_base64(pcm),
+                    fit_json(*fit)
+                )
             }
             _ => "null".into(),
         }
@@ -626,11 +640,12 @@ impl Song {
                     Some(s) => {
                         let _ = write!(
                             out,
-                            "{{\"id\":\"{}\",\"name\":{},\"rate\":{},\"frames\":{}}}",
+                            "{{\"id\":\"{}\",\"name\":{},\"rate\":{},\"frames\":{}{}}}",
                             s.id,
                             Value::String(s.name.clone()),
                             s.rate,
-                            s.frames
+                            s.frames,
+                            fit_json(s.fit)
                         );
                     }
                     None => out.push_str("null"),

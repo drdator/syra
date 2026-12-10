@@ -210,7 +210,7 @@ function toCompact(song: Song): Compact {
   }
   if (Object.keys(au).length) c.au = au;
   if (song.tempoMap.length) c.tm = song.tempoMap.slice(1).flatMap((p) => [p.t, p.bpm]);
-  if (song.samples) c.sa = song.samples.map((s) => (s ? [s.id, s.name, s.rate, s.frames] : null));
+  if (song.samples) c.sa = song.samples.map((s) => (s ? (s.fit ? [s.id, s.name, s.rate, s.frames, s.fit] : [s.id, s.name, s.rate, s.frames]) : null));
   return c;
 }
 
@@ -315,7 +315,7 @@ function fromCompact(c: unknown, version: number): unknown {
   for (let k = 0; k + 1 < tm.length; k += 2) tempoMap.push({ t: tm[k], bpm: tm[k + 1] });
   song.tempoMap = tempoMap;
   if (Array.isArray(c.sa)) {
-    song.samples = c.sa.map((s: unknown) => (Array.isArray(s) ? { id: s[0], name: s[1], rate: s[2], frames: s[3] } : null));
+    song.samples = c.sa.map((s: unknown) => (Array.isArray(s) ? { id: s[0], name: s[1], rate: s[2], frames: s[3], fit: s[4] } : null));
   }
   return song;
 }

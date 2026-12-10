@@ -2736,6 +2736,34 @@ describe('the sampler', () => {
     expect(rowNames()[0]).toBe('Pad 1');
   });
 
+  it('Fit fits the sample on the pad to the pattern: it shows the steps, and Tune steps back', async () => {
+    const fit = () => sampler().querySelector<HTMLButtonElement>('[data-action="fit-sample"]')!;
+    const label = () => fit().parentElement!.querySelector('.ctl-label')!.textContent;
+    const knobs = () => sampler().querySelector<HTMLElement>('[data-voice-knobs="p1"]')!;
+    // Nothing to fit on an empty pad.
+    expect(fit().disabled).toBe(true);
+    expect(label()).toBe('Length');
+    choose(wavFile('Loop.wav', 100));
+    await vi.waitFor(() => expect(fit().disabled).toBe(false));
+    expect(fit().getAttribute('aria-checked')).toBe('false');
+    expect(fit().title).toContain('16 steps');
+
+    // To the length of the sampler's pattern.
+    store.actions.setPatternLength('sampler', 12);
+    fit().click();
+    expect(spies.setSampleFit).toHaveBeenLastCalledWith(0, 12);
+    expect(fit().getAttribute('aria-checked')).toBe('true');
+    expect(label()).toBe('12 steps');
+    expect(knobs().classList.contains('fitted')).toBe(true);
+    // Another length later does not change it; a click lets it go.
+    store.actions.setPatternLength('sampler', 16);
+    expect(label()).toBe('12 steps');
+    fit().click();
+    expect(spies.setSampleFit).toHaveBeenLastCalledWith(0, null);
+    expect(label()).toBe('Length');
+    expect(knobs().classList.contains('fitted')).toBe(false);
+  });
+
   it('the slot is the picked pad\'s; a file dropped on a pad\'s row lands on that pad and picks it', async () => {
     sampler().querySelector<HTMLElement>('[data-audition="4"]')!.click();
     expect(slot().dataset.samplePad).toBe('4');

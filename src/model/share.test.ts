@@ -39,6 +39,13 @@ describe('share codec', () => {
     expect(await decodeShare(await encodeShare(s))).toEqual(s);
   });
 
+  it('names the samples of the song, and how each is fitted', async () => {
+    const s = createEmptySong();
+    const ref = { id: '0123456789abcdef', name: 'loop', rate: 26040, frames: 52080 };
+    s.samples = [{ ...ref, fit: 16 }, null, ref, null, null, null, null, null];
+    expect(await decodeShare(await encodeShare(s))).toEqual(s);
+  });
+
   it('is compact', async () => {
     const empty = await encodeShare(createEmptySong());
     const demo = await encodeShare(createDemoSong());

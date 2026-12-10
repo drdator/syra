@@ -112,6 +112,8 @@ pub enum Item {
     Voice(usize),
     /// The recording on the pad of the sampler that the knobs below are for.
     Sample,
+    /// Whether that recording is fitted to the length of the sampler's pattern.
+    Fit,
     Name,
     Tempo,
     Shuffle,
@@ -759,9 +761,11 @@ impl App {
     /// Put the recording of an audio file on a pad, and play it once.
     pub fn load_sample(&mut self, pad: usize, path: &str) {
         match sample_from_file(&expand(path)) {
-            Ok(sample) => {
+            Ok(mut sample) => {
                 let said =
                     format!("Pad {}: {} ({:.2} s)", pad + 1, sample.name, sample.frames as f64 / sample.rate as f64);
+                // Another recording on a fitted pad is fitted the same.
+                sample.fit = self.song.samples[pad].as_ref().map_or(0, |s| s.fit);
                 self.edit(Tag::Once, |s| s.samples[pad] = Some(sample));
                 self.say(&said);
                 if !self.transport.playing {
@@ -778,6 +782,26 @@ impl App {
             self.edit(Tag::Once, |s| s.samples[pad] = None);
             self.say(&format!("Pad {}: no sample", pad + 1));
         }
+    }
+
+    /// Fit the recording on a pad to the length of the sampler's pattern (it plays all of it in
+    /// those steps, at any tempo), or (`on` false) let its Tune set its speed again.
+    pub fn fit_sample(&mut self, pad: usize, on: bool) {
+        let Some(had) = &self.song.samples[pad] else { return };
+        let steps = if on { self.song.patterns[T_SAMPLER][self.song.selected[T_SAMPLER]].length() } else { 0 };
+        if had.fit == steps || (on && had.fit > 0) {
+            return;
+        }
+        self.edit(Tag::Once, |s| {
+            if let Some(sample) = s.samples[pad].as_mut() {
+                sample.fit = steps;
+            }
+        });
+        self.say(&if on {
+            format!("Pad {}: fitted to {steps} steps; Tune does nothing", pad + 1)
+        } else {
+            format!("Pad {}: not fitted; Tune sets its speed", pad + 1)
+        });
     }
 
     /// A pad by its number and, when it has a recording, the name of that: "3 snare".
@@ -1025,6 +1049,7 @@ impl App {
                 let voice = &d.kits[SAMPLER_KIT][self.pad()];
                 items.push(Item::Voice(SAMPLER_KIT));
                 items.push(Item::Sample);
+                items.push(Item::Fit);
                 for name in &voice.params {
                     items.push(p(&format!("{}.{}.{name}", DEVICES[device], voice.id)));
                 }
@@ -1129,6 +1154,7 @@ impl App {
             Item::LoopOn => self.set_loop(Some(steps > 0), None, None),
             Item::LoopStart => self.set_loop(None, Some(self.song.arr.loop_start as i32 + steps), None),
             Item::LoopEnd => self.set_loop(None, None, Some(self.song.arr.loop_end as i32 + steps)),
+            Item::Fit => self.fit_sample(self.pad(), steps > 0),
             Item::Name | Item::Sample | Item::Head(_) => {}
         }
     }
@@ -1148,6 +1174,10 @@ impl App {
             Item::Preset(device) => self.step_preset(device, 1),
             Item::Sample => {
                 self.overlay = Some(Overlay::Prompt { kind: PromptKind::Sample(self.pad()), text: String::new() })
+            }
+            Item::Fit => {
+                let on = self.song.samples[self.pad()].as_ref().is_some_and(|s| s.fit == 0);
+                self.fit_sample(self.pad(), on)
             }
             Item::Name => self.overlay = Some(Overlay::Prompt { kind: PromptKind::Name, text: self.song.name.clone() }),
             Item::Tempo => {
@@ -1174,6 +1204,7 @@ impl App {
                 self.edit(Tag::Once, |s| s.shuffle = 0.0);
             }
             Item::Sample => self.clear_sample(self.pad()),
+            Item::Fit => self.fit_sample(self.pad(), false),
             _ => {}
         }
     }

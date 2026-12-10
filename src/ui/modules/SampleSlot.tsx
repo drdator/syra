@@ -124,3 +124,45 @@ export function SampleSlot(props: { pad: number }) {
     </div>
   );
 }
+
+/**
+ * Fit: the pad plays its whole sample in the length of the sampler's pattern, at whatever tempo
+ * the song is at, so a loop lasts the pattern. Its Tune knob does nothing then. A click on a
+ * fitted pad lets Tune set its speed again.
+ */
+export function SampleFit(props: { pad: number }) {
+  const { state, actions } = useStore();
+  const ref = () => state.song.samples?.[props.pad] ?? null;
+  const fit = () => ref()?.fit ?? null;
+  /** The length of the sampler's pattern in the editor, in steps. */
+  const steps = () => state.song.patterns.sampler[state.song.selected.sampler]?.length ?? 16;
+  const plural = (n: number) => `${n} step${n === 1 ? '' : 's'}`;
+  const title = () => {
+    if (!ref()) return `Pad ${props.pad + 1} has no sample to fit.`;
+    const f = fit();
+    if (f) return `Fitted: the sample plays in ${plural(f)} at any tempo, and Tune does nothing. Click to let Tune set its speed again.`;
+    return `Fit the sample to the pattern: it plays in ${plural(steps())} at any tempo, so a loop lasts the pattern. Tune does nothing then.`;
+  };
+  return (
+    <span class="ctl sample-fit">
+      <button
+        type="button"
+        class="tgl"
+        classList={{ on: !!fit() }}
+        role="switch"
+        aria-checked={!!fit()}
+        aria-label={`Fit the sample on pad ${props.pad + 1} to the pattern`}
+        data-action="fit-sample"
+        disabled={!ref()}
+        title={title()}
+        onClick={() => actions.setSampleFit(props.pad, fit() ? null : steps())}
+      >
+        <span class="lamp" aria-hidden="true" />
+        <span class="tgl-name">Fit</span>
+      </button>
+      <span class="ctl-label" aria-hidden="true">
+        {fit() ? plural(fit()!) : 'Length'}
+      </span>
+    </span>
+  );
+}
