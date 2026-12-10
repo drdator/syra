@@ -141,6 +141,36 @@ describe('the sampler in the engine of the web app', () => {
     }
   });
 
+  it('a fitted pad plays its whole sample in its steps, at the tempo of the song, whatever Tune says', () => {
+    /** Where the sound of one hit at step 0 ends, in frames. */
+    const end = (bpm: number, fit?: number, tune = 0.5) => {
+      const s = withPads([{ data: tone(440, 0.5), steps: [0] }]);
+      s.tempo = bpm;
+      s.patterns.sampler[0].length = 16;
+      if (fit) s.samples![0]!.fit = fit;
+      s.params['sampler.p1.tune'] = tune;
+      const x = play(s, 12 * STEP);
+      let last = 0;
+      for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > 0.01) last = i;
+      return last;
+    };
+    // As it is: half a second.
+    expect(end(120) / FS).toBeCloseTo(0.5, 2);
+    // Fitted to 8 steps: a second at 120 BPM (a step is 1/8 s), 0.8 s at 150, the same with Tune up.
+    expect(end(120, 8) / FS).toBeCloseTo(1, 2);
+    expect(end(150, 8) / FS).toBeCloseTo(0.8, 2);
+    expect(end(120, 8, 1) / FS).toBeCloseTo(1, 2);
+    // Fitted, the pitch follows the length: twice as long is an octave down.
+    const s = withPads([{ data: tone(440, 0.5), steps: [0] }]);
+    s.samples![0]!.fit = 8;
+    expect(pitch(play(s, 4 * STEP), 0, 0.5 * FS)).toBeCloseTo(220, -1);
+    // Fitted while it plays, from a message that names the sample the pad has.
+    const live = play(withPads([{ data: tone(440, 0.5), steps: [0] }]), 4 * STEP, (core) =>
+      core.send({ t: 'sample', pad: 0, sample: { id: s.samples![0]!.id, rate: SAMPLE_RATE, fit: 8 } }),
+    );
+    expect(pitch(live, 0, 0.5 * FS)).toBeCloseTo(220, -1);
+  });
+
   it('a sample can be put on a pad, changed and taken off while the song plays', () => {
     const s = withPads([{ data: tone(440, 0.05), steps: [0, 4, 8, 12] }]);
     const other = tone(880, 0.05);
@@ -207,8 +237,11 @@ describe('what the app sends the engine of a sample', () => {
     e.setSample(0, null);
     e.setSample(9, s.samples![0]);
     e.setSample(1, { id: '0123456789abcdef', name: 'gone', rate: SAMPLE_RATE, frames: 9 });
+    e.setSample(0, { ...s.samples![0]!, fit: 16 });
     const pads = e.sent.flatMap((m) => (m.t === 'sample' ? [m] : []));
-    expect(pads.map((m) => m.pad)).toEqual([0, 0, 0, 1]);
+    expect(pads.map((m) => m.pad)).toEqual([0, 0, 0, 1, 0]);
+    // A fitted pad says so, with its audio or without.
+    expect(pads[4].sample).toMatchObject({ id: s.samples![0]!.id, fit: 16 });
     expect(pads[0].sample!.data).toBeDefined();
     expect(pads[1].sample).toEqual({ id: s.samples![0]!.id, rate: SAMPLE_RATE });
     expect(pads[2].sample).toBeNull();

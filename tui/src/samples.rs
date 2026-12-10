@@ -28,6 +28,8 @@ pub const MAX_FRAMES: usize = MAX_SECONDS * SAMPLE_RATE as usize;
 pub const MIN_RATE: u32 = 4_000;
 pub const MAX_RATE: u32 = 96_000;
 pub const MAX_NAME: usize = 40;
+/// The most steps a recording can be fitted to (see [`Sample::fit`]).
+pub const MAX_FIT_STEPS: usize = 64;
 const FILE_VERSION: u8 = 1;
 const BITS: u8 = 12;
 /// Zero crossings of the resampling filter on each side of a frame.
@@ -43,6 +45,9 @@ pub struct Sample {
     pub name: String,
     pub rate: u32,
     pub frames: usize,
+    /// Fitted: the pad plays the whole recording in this many steps (1..MAX_FIT_STEPS) at any
+    /// tempo, and its Tune does nothing. 0: Tune sets its speed.
+    pub fit: usize,
     pub audio: Option<Arc<Vec<i16>>>,
 }
 
@@ -54,6 +59,7 @@ impl Sample {
             name: name.chars().take(MAX_NAME).collect(),
             rate,
             frames: pcm.len(),
+            fit: 0,
             audio: Some(Arc::new(pcm)),
         }
     }

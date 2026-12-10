@@ -635,6 +635,13 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       setState('song', 'samples', next.some((s) => s !== null) ? next : undefined);
       setState('sampleRev', (n) => n + 1);
     },
+    setSampleFit: (pad, steps) => {
+      const had = unwrap(state.song).samples?.[pad];
+      if (!had) return;
+      snapshot();
+      const ref = { id: had.id, name: had.name, rate: had.rate, frames: had.frames, ...(steps ? { fit: steps } : {}) };
+      setState('song', 'samples', (list) => list!.map((s, i) => (i === pad ? ref : s)));
+    },
     shareUrl: async () => `${location.origin}${location.pathname}#song=${btoa(state.song.name)}`,
     exportWav: async () => {
       for (let i = 0; i <= 20; i++) {

@@ -23,6 +23,8 @@ export const MAX_SAMPLE_NAME = 40;
 /** Rates a recording from a file may have (the engine plays any of them). */
 export const MIN_SAMPLE_RATE = 4000;
 export const MAX_SAMPLE_RATE = 96000;
+/** The most steps a sample can be fitted to (see SampleRef.fit): four patterns of the longest kind. */
+export const MAX_FIT_STEPS = 64;
 
 /** What the song says of the recording on a pad. */
 export interface SampleRef {
@@ -34,6 +36,12 @@ export interface SampleRef {
   rate: number;
   /** How many frames long it is. */
   frames: number;
+  /**
+   * Fitted: the pad plays the whole recording in this many steps, 1..MAX_FIT_STEPS, at whatever
+   * tempo the song is at when it is hit, so a loop lasts a pattern. Its Tune knob does nothing
+   * then. Left out: the pad plays at the speed Tune says.
+   */
+  fit?: number;
 }
 
 /** The audio of a recording: SAMPLE_BITS-bit frames in the high bits of 16-bit ones. */
@@ -109,14 +117,19 @@ export function normSamples(x: unknown): (SampleRef | null)[] | undefined {
       Number.isInteger(o.frames) &&
       (o.frames as number) >= 2 &&
       (o.frames as number) <= MAX_SAMPLE_FRAMES;
-    out.push(
-      ok
-        ? { id: o.id as string, name: typeof o.name === 'string' ? o.name.slice(0, MAX_SAMPLE_NAME) : '', rate: o.rate as number, frames: o.frames as number }
-        : null,
-    );
+    if (!ok) {
+      out.push(null);
+      continue;
+    }
+    const ref: SampleRef = { id: o.id as string, name: typeof o.name === 'string' ? o.name.slice(0, MAX_SAMPLE_NAME) : '', rate: o.rate as number, frames: o.frames as number };
+    if (isFitSteps(o.fit)) ref.fit = o.fit;
+    out.push(ref);
   }
   return out.some((s) => s !== null) ? out : undefined;
 }
+
+/** Whether `x` is a number of steps a sample can be fitted to. */
+export const isFitSteps = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 1 && (x as number) <= MAX_FIT_STEPS;
 
 /** The recording a song names for a pad, or null. */
 export function sampleAt(song: { samples?: (SampleRef | null)[] }, pad: number): SampleRef | null {

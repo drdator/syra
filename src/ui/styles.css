@@ -1417,6 +1417,25 @@ span.audio-chip {
   color: var(--ink);
 }
 
+/* Fit: a small menu beside the sample, lit when the pad is fitted. */
+.sample-fit select {
+  min-width: 60px;
+}
+
+.sample-fit.on select {
+  color: var(--hue);
+}
+
+.sample-fit select:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* A fitted pad's Tune knob does nothing: it steps back. */
+.voice-knobs.fitted .knob[data-param$='.tune'] {
+  opacity: 0.35;
+}
+
 /* A pad that makes no sound (no sample on it, or its audio is not here): its name steps back. */
 .drum-row.silent .voice-name:not([aria-pressed='true']) {
   color: var(--ink-4);
@@ -4456,11 +4475,16 @@ span.audio-chip {
     display: none;
   }
 
-  /* The sampler: under the pad's knobs, the sample on it, across the whole panel. */
+  /* The sampler: under the pad's knobs, the sample on it across the panel, and Fit at its end. */
   .rack .module-drum .ctl-group.sound > .sample-slot {
-    grid-column: 1 / -1;
+    grid-column: 1 / -2;
     order: 3;
     width: 100%;
+  }
+
+  .rack .module-drum .ctl-group.sound > .sample-fit {
+    grid-column: -2 / -1;
+    order: 3;
   }
 
   /* The chords: what the tone is made of, then how it rises and falls. */

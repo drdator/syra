@@ -90,7 +90,7 @@ import type { AppState, AppStore, Actions, Notice, PatternOp } from './types';
 import { fallenMeters } from './meters';
 import { browserSampleStore, type SampleStore } from './sampleStore';
 import { songFromFile, songToFile } from '../model/file';
-import { MAX_SAMPLE_FRAMES, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, sampleBank, sampleRef, type SampleData, type SampleRef } from '../model/samples';
+import { MAX_SAMPLE_FRAMES, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, isFitSteps, sampleBank, sampleRef, type SampleData, type SampleRef } from '../model/samples';
 
 export * from './types';
 
@@ -1655,6 +1655,9 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
       if (!(pcm instanceof Int16Array) || pcm.length < 2 || pcm.length > MAX_SAMPLE_FRAMES) return;
       if (!Number.isInteger(rate) || rate < MIN_SAMPLE_RATE || rate > MAX_SAMPLE_RATE) return;
       ref = sampleRef(sampleBank.add(sample.data), String(sample.name ?? ''), sample.data);
+      // Another recording on a fitted pad is fitted the same.
+      const fit = had?.[pad]?.fit;
+      if (fit) ref.fit = fit;
     } else if (!had?.[pad]) return;
     checkpoint();
     closeGroup();
@@ -1662,6 +1665,22 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     // A song without samples says nothing of them.
     setState('song', 'samples', next.some((s) => s !== null) ? next : undefined);
     setState('sampleRev', (n) => n + 1);
+    engine.setSample(pad, ref);
+  }
+
+  /** Fit the recording on a pad to a number of steps, or (null) let Tune set its speed. One undo step. */
+  function setSampleFit(pad: number, steps: number | null) {
+    if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    if (steps !== null && !isFitSteps(steps)) return;
+    const list = unwrap(state.song).samples;
+    const had = list?.[pad];
+    if (!had || (had.fit ?? null) === steps) return;
+    checkpoint();
+    closeGroup();
+    const ref: SampleRef = { id: had.id, name: had.name, rate: had.rate, frames: had.frames };
+    if (steps !== null) ref.fit = steps;
+    // A new list: the store would merge a new object into the old one, and keep a fit let go.
+    setState('song', 'samples', list!.map((s, i) => (i === pad ? ref : s ? { ...s } : null)));
     engine.setSample(pad, ref);
   }
 
@@ -1879,6 +1898,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     exportSongFile,
     importSongFile,
     setSample,
+    setSampleFit,
     shareUrl,
     exportWav,
     undo,

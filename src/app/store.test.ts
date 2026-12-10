@@ -2389,6 +2389,44 @@ describe('the sampler', () => {
     expect('samples' in unwrap(s.song)).toBe(false);
   });
 
+  it('a sample is fitted to a number of steps and let go again, each as one undo step', () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    const loop = tone(300);
+    a.setSampleFit(0, 16); // no sample there: nothing to fit
+    expect(s.song.samples).toBeUndefined();
+    a.setSample(0, { name: 'loop', data: loop });
+    const ref = { id: sampleId(loop), name: 'loop', rate: SAMPLE_RATE, frames: 800 };
+    a.setSampleFit(0, 16);
+    expect(s.song.samples![0]).toEqual({ ...ref, fit: 16 });
+    expect(engine.callsOf('setSample').at(-1)).toEqual([0, { ...ref, fit: 16 }]);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+    // What is not a number of steps it can be fitted to changes nothing; nor does the same again.
+    const sent = engine.callsOf('setSample').length;
+    for (const bad of [0, 65, 2.5, -1, NaN]) a.setSampleFit(0, bad);
+    a.setSampleFit(0, 16);
+    a.setSampleFit(9, 16);
+    expect(s.song.samples![0]!.fit).toBe(16);
+    expect(engine.callsOf('setSample').length).toBe(sent);
+
+    // Another sample on a fitted pad is fitted the same; taken off, the pad is not fitted.
+    a.setSample(0, { name: 'other', data: tone(400) });
+    expect(s.song.samples![0]!.fit).toBe(16);
+    a.setSample(0, null);
+    a.setSample(0, { name: 'loop', data: loop });
+    expect(s.song.samples![0]).toEqual(ref);
+
+    a.setSampleFit(0, 8);
+    a.setSampleFit(0, null);
+    expect(s.song.samples![0]).toEqual(ref);
+    expect(engine.callsOf('setSample').at(-1)).toEqual([0, ref]);
+    a.undo();
+    expect(s.song.samples![0]!.fit).toBe(8);
+    a.undo();
+    expect(s.song.samples![0]).toEqual(ref);
+    a.redo();
+    expect(s.song.samples![0]!.fit).toBe(8);
+  });
+
   it('takes only what is a sample, on a pad there is', () => {
     const { a, s, engine } = setup({ song: createEmptySong() });
     const good = tone(200);

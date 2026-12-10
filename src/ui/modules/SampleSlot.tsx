@@ -124,3 +124,72 @@ export function SampleSlot(props: { pad: number }) {
     </div>
   );
 }
+
+/** The parts of the pattern a sample can be fitted to: all of it, half, a quarter. */
+export const FIT_PARTS = [
+  { name: '1', of: 1 },
+  { name: '1/2', of: 2 },
+  { name: '1/4', of: 4 },
+] as const;
+
+/**
+ * Fit: the pad plays its whole sample in the length of the sampler's pattern, or a half or a
+ * quarter of it, at whatever tempo the song is at, so a loop lasts the pattern (or plays twice or
+ * four times in it). Its Tune knob does nothing then. A part that is not a whole number of steps
+ * (a quarter of a 6-step pattern) cannot be picked. The pad keeps the steps it was fitted to: a
+ * pattern made longer later is not followed, and the menu then names those steps.
+ */
+export function SampleFit(props: { pad: number }) {
+  const { state, actions } = useStore();
+  const ref = () => state.song.samples?.[props.pad] ?? null;
+  const fit = () => ref()?.fit ?? null;
+  /** The length of the sampler's pattern in the editor, in steps. */
+  const length = () => state.song.patterns.sampler[state.song.selected.sampler]?.length ?? 16;
+  const plural = (n: number) => `${n} step${n === 1 ? '' : 's'}`;
+  /** The steps of each part of the pattern; null where that is not a whole number. */
+  const parts = () => FIT_PARTS.map((p) => ({ ...p, steps: length() % p.of === 0 ? length() / p.of : null }));
+  /** The part the pad is fitted to, or -1: not fitted; -2: fitted to steps that are none of them. */
+  const picked = () => {
+    const f = fit();
+    if (!f) return -1;
+    const i = parts().findIndex((p) => p.steps === f);
+    return i >= 0 ? i : -2;
+  };
+  const title = () => {
+    if (!ref()) return `Pad ${props.pad + 1} has no sample to fit.`;
+    const f = fit();
+    const lead = f ? `Fitted: the sample plays in ${plural(f)} at any tempo, and Tune does nothing.` : 'Not fitted: Tune sets the speed of the sample.';
+    return `${lead}\nFit plays the whole sample in the pattern (${plural(length())}), or a half or a quarter of it, so a loop keeps time at any tempo.`;
+  };
+  return (
+    <label class="ctl pselect sample-fit" classList={{ on: !!fit() }} title={title()}>
+      <span class="pselect-box">
+        <select
+          aria-label={`Fit the sample on pad ${props.pad + 1} to the pattern`}
+          data-action="fit-sample"
+          disabled={!ref()}
+          onChange={(e) => {
+            const v = e.currentTarget.value;
+            if (v === 'off') actions.setSampleFit(props.pad, null);
+            else if (v !== 'kept') actions.setSampleFit(props.pad, parts()[Number(v)].steps);
+          }}
+        >
+          <option value="off" selected={picked() === -1}>
+            Off
+          </option>
+          {parts().map((p, i) => (
+            <option value={String(i)} disabled={p.steps === null} selected={picked() === i}>
+              {p.name}
+            </option>
+          ))}
+          {picked() === -2 && (
+            <option value="kept" selected>
+              {plural(fit()!)}
+            </option>
+          )}
+        </select>
+      </span>
+      <span class="ctl-label">{fit() ? plural(fit()!) : 'Fit'}</span>
+    </label>
+  );
+}
