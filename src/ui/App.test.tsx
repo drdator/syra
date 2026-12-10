@@ -2716,7 +2716,9 @@ describe('the sampler', () => {
     expect(sample.data.rate).toBe(26040);
     expect(sample.data.pcm.length).toBe(2604);
     expect(spies.auditionDrum).toHaveBeenLastCalledWith('sampler', 0);
-    expect(slot().querySelector('[data-sample-name]')!.textContent).toBe('Kick 01');
+    // The shape is drawn without the name over it: the name is on the row and in the tooltip.
+    expect(slot().querySelector('[data-sample-name]')).toBeNull();
+    expect(slot().title).toContain('Kick 01');
     expect(slot().classList.contains('empty')).toBe(false);
     expect(slot().querySelector('.sample-shape path')!.getAttribute('d')).toMatch(/^M/);
     expect(slot().title).toContain('0.10 s');

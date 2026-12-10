@@ -1324,7 +1324,7 @@ span.audio-chip {
   height: 28px;
 }
 
-/* The sample as a button: its shape, with its name over it. A click picks a file for the pad. */
+/* The sample as a button: its shape, or a word when there is none to draw. A click picks a file for the pad. */
 .sample-load {
   position: absolute;
   inset: 0;

@@ -27,7 +27,8 @@ export async function loadSampleFile(store: AppStore, pad: number, file: File): 
 }
 
 /**
- * The recording on the pad that is picked: its name over its shape. A click on it picks an audio
+ * The recording on the pad that is picked: its shape, or its name when this page has no audio to
+ * draw (the pad's name is on its row in the grid and in the tooltip). A click on it picks an audio
  * file for the pad; the cross takes the sample off again. A file dropped here, or on the pad's
  * row in the grid, lands on the pad too.
  */
@@ -93,9 +94,11 @@ export function SampleSlot(props: { pad: number }) {
               <line class="sample-start" x1={startX()} x2={startX()} y1="0" y2={H} />
             </Show>
           </svg>
-          <span class="sample-name" data-sample-name="">
-            {ref() ? ref()!.name || 'Sample' : 'Load sample…'}
-          </span>
+          <Show when={!data()}>
+            <span class="sample-name" data-sample-name="">
+              {ref() ? ref()!.name || 'Sample' : 'Load sample…'}
+            </span>
+          </Show>
           <Show when={ref() && !data()}>
             <span class="sample-note">no audio</span>
           </Show>
