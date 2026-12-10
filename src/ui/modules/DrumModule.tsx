@@ -1,4 +1,4 @@
-import { For, Index, Show, createSignal } from 'solid-js';
+import { For, Index, createSignal } from 'solid-js';
 import { KIT_VOICE_PARAMS, KIT_VOICES, MAX_STEPS, VOICE_LABELS, type DrumId } from '../../model/ids';
 import type { ParamId } from '../../model/params';
 import { sampleBank } from '../../model/samples';
@@ -63,6 +63,16 @@ export function DrumModule(props: { device: DrumId }) {
   /** The widest voice sets the width of the knob area, so the panel does not shift between voices. */
   const maxKnobs = Math.max(...voices.map((v) => voiceParams[v].length));
   const voiceAutomated = (v: string) => voiceParams[v].some((p) => state.automated[`${d}.${v}.${p}` as ParamId]);
+  const pick = (
+    <label class="ctl pselect voice-pick" title={`Which ${sampler ? 'pad' : 'voice'} the knobs beside it shape. Clicking a ${sampler ? 'pad' : 'voice name'} in the grid picks it too.`}>
+      <span class="pselect-box">
+        <select aria-label={`${TRACK_LABELS[d]} ${sampler ? 'pad' : 'voice'} to edit`} onChange={(e) => setVoice(e.currentTarget.selectedIndex)}>
+          <For each={voices}>{(_, vi) => <option selected={voice() === vi()}>{name(vi())}</option>}</For>
+        </select>
+      </span>
+      {!sampler && <span class="ctl-label">Voice</span>}
+    </label>
+  );
 
   return (
     <ModuleFrame
@@ -72,18 +82,18 @@ export function DrumModule(props: { device: DrumId }) {
       controls={
         <>
           <div class="ctl-group sound" role="group" aria-label={`${TRACK_LABELS[d]} sound`}>
-            <label class="ctl pselect voice-pick" title={`Which ${sampler ? 'pad' : 'voice'} the knobs beside it shape. Clicking a ${sampler ? 'pad' : 'voice name'} in the grid picks it too.`}>
-              <span class="pselect-box">
-                <select aria-label={`${TRACK_LABELS[d]} ${sampler ? 'pad' : 'voice'} to edit`} onChange={(e) => setVoice(e.currentTarget.selectedIndex)}>
-                  <For each={voices}>{(_, vi) => <option selected={voice() === vi()}>{name(vi())}</option>}</For>
-                </select>
-              </span>
-              <span class="ctl-label">{sampler ? 'Pad' : 'Voice'}</span>
-            </label>
-            <Show when={sampler}>
-              <SampleSlot pad={voice()} />
-              <SampleFit pad={voice()} />
-            </Show>
+            {sampler ? (
+              <>
+                {/* The pad and the sample on it, one over the other: as wide as a drum machine's voice menu. */}
+                <div class="pad-stack">
+                  {pick}
+                  <SampleSlot pad={voice()} />
+                </div>
+                <SampleFit pad={voice()} />
+              </>
+            ) : (
+              pick
+            )}
             <For each={voices}>
               {(v, vi) => (
                 <div
