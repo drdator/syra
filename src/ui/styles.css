@@ -3574,13 +3574,21 @@ span.audio-chip {
     --mix-knob: 34px;
     --key-h: 22px;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr)) max-content;
+    /* A strip for each instrument, and the master's, as narrow as it is, at the end of the row. */
+    grid-template-columns: repeat(6, minmax(0, 1fr)) max-content;
     gap: 8px;
     padding: 0 8px 8px;
   }
 
-  /* Three strips across where six no longer fit, then two. */
-  @media (max-width: 1100px) {
+  /* Where seven strips are no longer each about 175 px wide (as narrow as one is and still
+     reads), four across (the master's last on the second line), then three, then two. */
+  @media (max-width: 1250px) {
+    .mixer-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 780px) {
     .mixer-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
