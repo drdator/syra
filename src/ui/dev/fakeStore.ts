@@ -23,7 +23,7 @@ import { randomChordPattern } from '../../model/ops';
 import { drumTable } from '../../model/rolls';
 import { PAD_COUNT, type DrumId } from '../../model/ids';
 import { songFromFile, songToFile } from '../../model/file';
-import { sampleBank, sampleRef } from '../../model/samples';
+import { chopSample, sampleBank, sampleRef, sampleRefWith } from '../../model/samples';
 import { PARAMS, clampParam, paramSpec, type ParamId } from '../../model/params';
 import { copySettings, pasteSettings, type SettingsClip } from '../../model/settings';
 import type { BassPattern, ChordPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
@@ -635,12 +635,26 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       setState('song', 'samples', next.some((s) => s !== null) ? next : undefined);
       setState('sampleRev', (n) => n + 1);
     },
-    setSampleFit: (pad, steps) => {
+    setSampleFit: (pad, steps) => actions.editSample(pad, { fit: steps }),
+    editSample: (pad, change) => {
       const had = unwrap(state.song).samples?.[pad];
       if (!had) return;
       snapshot();
-      const ref = { id: had.id, name: had.name, rate: had.rate, frames: had.frames, ...(steps ? { fit: steps } : {}) };
+      const merged: Record<string, unknown> = { ...had };
+      for (const [k, v] of Object.entries(change)) {
+        if (v === null) delete merged[k];
+        else merged[k] = v;
+      }
+      const ref = sampleRefWith(had, merged);
       setState('song', 'samples', (list) => list!.map((s, i) => (i === pad ? ref : s)));
+    },
+    chopSample: (pad, slices) => {
+      const had = unwrap(state.song).samples?.[pad];
+      const parts = had && pad + slices <= PAD_COUNT ? chopSample(had, slices) : null;
+      if (!had || !parts) return;
+      snapshot();
+      setState('song', 'samples', (list) => list!.map((s, i) => (i >= pad && i < pad + slices ? { ...parts[i - pad], name: `${had.name} ${i - pad + 1}` } : s)));
+      setState('sampleRev', (n) => n + 1);
     },
     shareUrl: async () => `${location.origin}${location.pathname}#song=${btoa(state.song.name)}`,
     exportWav: async () => {

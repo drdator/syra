@@ -44,6 +44,7 @@ import {
 } from './types';
 import { SongFormatError, normalizeSong } from './serialize';
 import { isPatternEmpty } from './ops';
+import type { SampleRef } from './samples';
 import { chanceAt, drumTable, rollAt } from './rolls';
 
 export const SHARE_FORMAT = '3';
@@ -210,7 +211,7 @@ function toCompact(song: Song): Compact {
   }
   if (Object.keys(au).length) c.au = au;
   if (song.tempoMap.length) c.tm = song.tempoMap.slice(1).flatMap((p) => [p.t, p.bpm]);
-  if (song.samples) c.sa = song.samples.map((s) => (s ? (s.fit ? [s.id, s.name, s.rate, s.frames, s.fit] : [s.id, s.name, s.rate, s.frames]) : null));
+  if (song.samples) c.sa = song.samples.map((s) => (s ? sampleTuple(s) : null));
   return c;
 }
 
@@ -315,9 +316,24 @@ function fromCompact(c: unknown, version: number): unknown {
   for (let k = 0; k + 1 < tm.length; k += 2) tempoMap.push({ t: tm[k], bpm: tm[k + 1] });
   song.tempoMap = tempoMap;
   if (Array.isArray(c.sa)) {
-    song.samples = c.sa.map((s: unknown) => (Array.isArray(s) ? { id: s[0], name: s[1], rate: s[2], frames: s[3], fit: s[4] } : null));
+    song.samples = c.sa.map((s: unknown) =>
+      Array.isArray(s)
+        ? { id: s[0], name: s[1], rate: s[2], frames: s[3], fit: s[4], in: s[5], out: s[6], reverse: s[7] === 1, fadeIn: s[8], fadeOut: s[9] }
+        : null,
+    );
   }
   return song;
+}
+
+/**
+ * A sample in a link: [id, name, rate, frames, fit, in, out, reverse, fadeIn, fadeOut], with what is
+ * as it would be anyway left off the end (a sample played as it is: the first four alone).
+ */
+function sampleTuple(s: SampleRef): (string | number)[] {
+  const t = [s.id, s.name, s.rate, s.frames, s.fit ?? 0, s.in ?? 0, s.out ?? s.frames, s.reverse ? 1 : 0, s.fadeIn ?? 0, s.fadeOut ?? 0];
+  const plain = [0, 0, s.frames, 0, 0, 0];
+  while (t.length > 4 && t[t.length - 1] === plain[t.length - 5]) t.pop();
+  return t;
 }
 
 // --- bytes & base64url -----------------------------------------------------------------------

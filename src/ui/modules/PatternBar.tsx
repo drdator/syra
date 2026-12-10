@@ -132,7 +132,7 @@ export function PatternStatus(props: { track: TrackId }) {
  * Length and editing tools for the selected pattern of one track. `extra` are the track's own:
  * they lead the tools at the right, so that those are in the same place on every track.
  */
-export function PatternTools(props: { track: TrackId; extra?: JSX.Element }) {
+export function PatternTools(props: { track: TrackId; lead?: JSX.Element; extra?: JSX.Element }) {
   const { state, actions } = useStore();
   const track = props.track;
   const pattern = () => state.song.patterns[track][state.song.selected[track]];
@@ -156,6 +156,7 @@ export function PatternTools(props: { track: TrackId; extra?: JSX.Element }) {
 
   return (
     <div class="pattern-tools" role="group" aria-label={`${TRACK_LABELS[track]} pattern tools`}>
+      {props.lead}
       <Stepper
         value={pattern().length}
         min={1}

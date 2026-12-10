@@ -90,7 +90,21 @@ import type { AppState, AppStore, Actions, Notice, PatternOp } from './types';
 import { fallenMeters } from './meters';
 import { browserSampleStore, type SampleStore } from './sampleStore';
 import { songFromFile, songToFile } from '../model/file';
-import { MAX_SAMPLE_FRAMES, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, isFitSteps, sampleBank, sampleRef, type SampleData, type SampleRef } from '../model/samples';
+import {
+  MAX_SAMPLE_FRAMES,
+  MAX_SAMPLE_NAME,
+  MAX_SAMPLE_RATE,
+  MIN_SAMPLE_RATE,
+  SAMPLE_EDIT_KEYS,
+  chopSample as chopModel,
+  isFitSteps,
+  sampleBank,
+  sampleRef,
+  sampleRefWith,
+  type SampleData,
+  type SampleEdit,
+  type SampleRef,
+} from '../model/samples';
 
 export * from './types';
 
@@ -1670,18 +1684,64 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
 
   /** Fit the recording on a pad to a number of steps, or (null) let Tune set its speed. One undo step. */
   function setSampleFit(pad: number, steps: number | null) {
-    if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
     if (steps !== null && !isFitSteps(steps)) return;
+    editSample(pad, { fit: steps });
+  }
+
+  /** Put new SampleRefs on pads (by pad), as one change of the song's list, and tell the engine. */
+  function putSamples(refs: Map<number, SampleRef | null>) {
     const list = unwrap(state.song).samples;
-    const had = list?.[pad];
-    if (!had || (had.fit ?? null) === steps) return;
+    // A new list: the store would merge a new object into the old one, and keep what was let go.
+    const next = Array.from({ length: PAD_COUNT }, (_, i) => (refs.has(i) ? refs.get(i)! : list?.[i] ? { ...list[i]! } : null));
+    setState('song', 'samples', next.some((s) => s !== null) ? next : undefined);
+    for (const [pad, ref] of refs) engine.setSample(pad, ref);
+  }
+
+  /**
+   * Change how a pad plays its recording: each field given is set, null puts it back as it is
+   * plainly. What makes no sense for the recording is brought inside it (sampleRefWith). Changes
+   * of the same marks or fades of a pad in a quick run (a drag) are one undo step; a change of
+   * the fit or the direction is a step of its own.
+   */
+  function editSample(pad: number, change: { [K in keyof SampleEdit]?: SampleEdit[K] | null }) {
+    if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    const had = unwrap(state.song).samples?.[pad];
+    if (!had || !change || typeof change !== 'object') return;
+    const merged: Record<string, unknown> = { ...had };
+    for (const [k, v] of Object.entries(change)) {
+      if (!SAMPLE_EDIT_KEYS.includes(k as keyof SampleEdit)) continue;
+      if (v === null) delete merged[k];
+      else merged[k] = v;
+    }
+    const ref = sampleRefWith(had, merged);
+    if (JSON.stringify(ref) === JSON.stringify(had)) return;
+    // A mark or a fade is dragged: one step for the drag. A fit or the direction is picked: a
+    // step of its own each time.
+    const picked = 'fit' in change || 'reverse' in change;
+    if (picked) closeGroup();
+    checkpoint(picked ? undefined : `sample:${pad}:${Object.keys(change).sort().join()}`);
+    if (picked) closeGroup();
+    putSamples(new Map([[pad, ref]]));
+  }
+
+  /**
+   * Cut the part of a pad's recording that it plays into `slices` (2..MAX_CHOP) of the same
+   * length, and put them on this pad and the ones after it, in the order they play (model
+   * chopSample). The pads must be there; what was on them is replaced. One undo step.
+   */
+  function chopSample(pad: number, slices: number) {
+    if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    const had = unwrap(state.song).samples?.[pad];
+    if (!had || pad + slices > PAD_COUNT) return;
+    const parts = chopModel(had, slices);
+    if (!parts) return;
     checkpoint();
     closeGroup();
-    const ref: SampleRef = { id: had.id, name: had.name, rate: had.rate, frames: had.frames };
-    if (steps !== null) ref.fit = steps;
-    // A new list: the store would merge a new object into the old one, and keep a fit let go.
-    setState('song', 'samples', list!.map((s, i) => (i === pad ? ref : s ? { ...s } : null)));
-    engine.setSample(pad, ref);
+    const width = String(slices).length;
+    putSamples(
+      new Map(parts.map((ref, k) => [pad + k, { ...ref, name: `${had.name.slice(0, MAX_SAMPLE_NAME - width - 1)} ${k + 1}` }] as const)),
+    );
+    setState('sampleRev', (n) => n + 1);
   }
 
   /** The song and the audio of its samples, as the bytes of a song file (model/file.ts). */
@@ -1899,6 +1959,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     importSongFile,
     setSample,
     setSampleFit,
+    editSample,
+    chopSample,
     shareUrl,
     exportWav,
     undo,

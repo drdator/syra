@@ -57,7 +57,7 @@ between the waves and the spectra; **w** or Esc comes back.
 |---|---|
 | Controls | ↑ ↓ choose, ← → turn (Shift: ten times as far), Enter flips a switch, Backspace is the default |
 | A pattern | arrows move, Enter puts a note or a hit, `-` `=` move the note, `a` accent, `s` slide, `o` octave; on a drum hit `*` rolls it (2, 3 or 4 times in its step) and `%` gives it a chance (75, 50, 25 in a hundred) |
-| The sampler | a grid like a drum machine's, a row for each of its eight pads; `l` loads a WAV file on the pad under the cursor (type its path, or drop the file on the terminal), Backspace on the Sample line takes it off; Enter on the Fit line fits the sample to the length of the pattern, or a half or a quarter of it, at any tempo (for loops) |
+| The sampler | a grid like a drum machine's, a row for each of its eight pads; `l` loads a WAV file on the pad under the cursor (type its path, or drop the file on the terminal), Backspace on the Sample line takes it off; Enter on the Fit line fits the sample to the length of the pattern, or a half or a quarter of it, at any tempo (for loops); the lines under it set the In and Out marks, Reverse and the fades, and Chop cuts the sample into slices across the pads |
 | Patterns | `,` `.` the one before and after, `<` `>` the bank, `[` `]` its length, `{` `}` shift, `J` `K` transpose, `r` random, `X` clear, `c` `v` copy and paste |
 | The mixer | arrows move, `-` `=` turn, `m` `s` `d` mute, solo, distortion |
 | The song | `-` `=` the pattern in a bar, Enter puts the chosen one, `x` silence, `[` `]` length, `l` `(` `)` the loop, `b` where Play starts, `e` edit the pattern |

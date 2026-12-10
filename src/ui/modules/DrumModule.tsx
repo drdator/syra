@@ -11,6 +11,7 @@ import { ModuleFrame } from './Module';
 import { gridKeyNav } from './gridNav';
 import { createPainter } from './paint';
 import { SampleFit, SampleSlot, loadSampleFile } from './SampleSlot';
+import { SampleView } from './SampleView';
 import { audioFile } from '../sampleFile';
 
 const STEPS = Array.from({ length: MAX_STEPS }, (_, i) => i);
@@ -60,6 +61,25 @@ export function DrumModule(props: { device: DrumId }) {
    * document (hidden), so each param always has exactly one control.
    */
   const [voice, setVoice] = createSignal(0);
+  /** The sampler's window: its pattern (Steps), or the sample on the picked pad drawn large (Sample). */
+  const [view, setView] = createSignal<'steps' | 'sample'>('steps');
+  const viewSwitch = () => (
+    <span class="tool-group view-switch" role="group" aria-label="Sampler view">
+      <button type="button" class="tool" aria-pressed={view() === 'steps'} data-view="steps" title="The sampler's pattern" onClick={() => setView('steps')}>
+        Steps
+      </button>
+      <button
+        type="button"
+        class="tool"
+        aria-pressed={view() === 'sample'}
+        data-view="sample"
+        title="The sample on the picked pad, large: where it is played from and to, its fades, reverse, and chopping it across pads"
+        onClick={() => setView('sample')}
+      >
+        Sample
+      </button>
+    </span>
+  );
   /** The widest voice sets the width of the knob area, so the panel does not shift between voices. */
   const maxKnobs = Math.max(...voices.map((v) => voiceParams[v].length));
   const voiceAutomated = (v: string) => voiceParams[v].some((p) => state.automated[`${d}.${v}.${p}` as ParamId]);
@@ -79,6 +99,8 @@ export function DrumModule(props: { device: DrumId }) {
       track={d}
       kind="drum"
       title={TRACK_LABELS[d]}
+      lead={sampler ? viewSwitch : undefined}
+      alt={sampler ? { shown: () => view() === 'sample', body: () => <SampleView pad={voice()} lead={viewSwitch()} /> } : undefined}
       controls={
         <>
           <div class="ctl-group sound" role="group" aria-label={`${TRACK_LABELS[d]} sound`}>
@@ -87,7 +109,7 @@ export function DrumModule(props: { device: DrumId }) {
                 {/* The pad and the sample on it, one over the other: as wide as a drum machine's voice menu. */}
                 <div class="pad-stack">
                   {pick}
-                  <SampleSlot pad={voice()} />
+                  <SampleSlot pad={voice()} onOpen={() => setView('sample')} />
                 </div>
                 <SampleFit pad={voice()} />
               </>

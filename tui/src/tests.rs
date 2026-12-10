@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use syra_engine::host::Host;
 
-use crate::app::{App, Item, Overlay, PromptKind, Tab, Tag, CHANNELS, TABS};
+use crate::app::{App, Item, Overlay, Play, PromptKind, Tab, Tag, CHANNELS, TABS};
 use crate::audio::Audio;
 use crate::data::{data, demo_json};
 use crate::input;
@@ -949,7 +949,7 @@ fn the_sampler_plays_a_recording_from_a_file() {
     rig.play(0.7);
     rig.keys(" ");
     rig.play(1.0);
-    assert_eq!(rig.app.items(Tab::Sampler, 0)[3], Item::Param(data().param("sampler.p3.level")));
+    assert_eq!(rig.app.items(Tab::Sampler, 0)[9], Item::Param(data().param("sampler.p3.level")));
     rig.app.set_param(data().param("sampler.p3.level"), 0.0);
     rig.play(0.2);
     rig.keys(" ");
@@ -1002,6 +1002,108 @@ fn the_sampler_plays_a_recording_from_a_file() {
     let Pattern::Drums { rows, .. } = rig.app.song.pattern(T_DRUMA) else { panic!() };
     assert_eq!(rows.len(), 11);
     assert_eq!(Song::from_json(&rig.app.song.to_json()).unwrap().patterns, rig.app.song.patterns);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_marks_reverse_fades_and_chop_of_a_sample() {
+    let mut rig = Rig::new("voltage");
+    let (dir, wav) = sample_folder("marks");
+    rig.app.load_sample(0, &wav.display().to_string());
+    let s = |rig: &Rig, pad: usize| rig.app.song.samples[pad].clone().unwrap();
+    assert_eq!((s(&rig, 0).mark_in, s(&rig, 0).mark_out), (0, 13_020));
+    // The lines under Fit, on the sampler's panel.
+    rig.keys("6");
+    rig.key(KeyCode::Tab);
+    for _ in 0..3 {
+        rig.key(KeyCode::Down);
+    }
+    assert_eq!(rig.app.selected_item(0), Some(Item::Play(Play::In)));
+    // In: 10 ms a turn (260 frames at 26 kHz), 100 ms coarse; a run of turns is one undo step.
+    rig.keys("==");
+    rig.keys("+");
+    assert_eq!(s(&rig, 0).mark_in, 520 + 2600);
+    assert!(rig.screen(100, 40).join("\n").contains("0.120 s"));
+    rig.keys("z");
+    assert_eq!(s(&rig, 0).mark_in, 0);
+    rig.keys("Z");
+    // Out, the other way; it keeps two frames after In.
+    rig.key(KeyCode::Down);
+    rig.keys("-");
+    assert_eq!(s(&rig, 0).mark_out, 13_020 - 260);
+    for _ in 0..20 {
+        rig.keys("_");
+    }
+    assert_eq!(s(&rig, 0).mark_out, 3120 + 2);
+    rig.key(KeyCode::Backspace);
+    assert_eq!(s(&rig, 0).mark_out, 13_020);
+    // Reverse, and the fades (a millisecond is 26 frames).
+    rig.key(KeyCode::Down);
+    rig.key(KeyCode::Enter);
+    assert!(s(&rig, 0).reverse);
+    rig.key(KeyCode::Down);
+    rig.keys("=+");
+    assert_eq!(s(&rig, 0).fade_in, 26 + 260);
+    rig.key(KeyCode::Down);
+    rig.keys("=");
+    assert_eq!(s(&rig, 0).fade_out, 26);
+    let screen = rig.screen(100, 40).join("\n");
+    assert!(screen.contains("11 ms") && screen.contains("1 ms"), "{screen}");
+
+    // The song says it as the web app does, and the engine is told.
+    let json = rig.app.song.to_json();
+    assert!(json.contains("\"frames\":13020,\"in\":3120,\"reverse\":true,\"fadeIn\":286,\"fadeOut\":26}"), "{json}");
+    assert_eq!(
+        Song::from_json(&json).unwrap().samples[0].as_ref().map(|x| x.play_json()),
+        Some(s(&rig, 0).play_json())
+    );
+    assert!(rig.app.song.engine_json(&Default::default()).contains("\"in\":3120,\"reverse\":true"));
+    // A song from elsewhere with marks that make no sense: brought inside the recording.
+    let odd = json.replace("\"in\":3120", "\"in\":13019,\"out\":99999").replace("\"fadeIn\":286", "\"fadeIn\":20000");
+    let read = Song::from_json(&odd).unwrap().samples[0].clone().unwrap();
+    assert_eq!((read.mark_in, read.mark_out, read.fade_in, read.fade_out), (0, 13_020, 13_020, 0));
+
+    // Played backwards: the end of the tone comes first, so it starts where the plain one ends.
+    for kit in ["drumA", "drumB", "bass1", "bass2", "chord"] {
+        rig.app.toggle(data().param(&format!("{kit}.mute")), true);
+    }
+    rig.key(KeyCode::Tab);
+    rig.app.edit(Tag::Once, |song| {
+        if let Pattern::Drums { rows, .. } = song.pattern_mut(T_SAMPLER) {
+            rows.iter_mut().for_each(|r| r.fill(0));
+            rows[0][0] = 1;
+        }
+    });
+    rig.keys(" ");
+    assert!(rig.play(0.3) > 0.05, "the reversed pad is heard");
+    rig.keys(" ");
+    rig.play(0.5);
+
+    // Chop: four slices of what it plays, on pads 1 to 4, in the order they play.
+    rig.key(KeyCode::Tab);
+    rig.key(KeyCode::Down);
+    assert_eq!(rig.app.selected_item(0), Some(Item::Play(Play::Chop)));
+    rig.keys("-");
+    assert_eq!(rig.app.chop_slices, 2);
+    rig.keys("==");
+    assert_eq!(rig.app.chop_slices, 8);
+    rig.keys("-");
+    rig.key(KeyCode::Enter);
+    let names: Vec<_> = (0..5).map(|p| rig.app.pad_name(p)).collect();
+    assert_eq!(names, ["1 My Tone 1", "2 My Tone 2", "3 My Tone 3", "4 My Tone 4", "Pad 5"]);
+    // Reversed, the first slice is the one at the end.
+    assert_eq!((s(&rig, 0).mark_in, s(&rig, 0).mark_out), (10_545, 13_020));
+    assert_eq!((s(&rig, 3).mark_in, s(&rig, 3).mark_out), (3120, 5595));
+    assert_eq!((s(&rig, 0).fade_in, s(&rig, 0).fade_out, s(&rig, 3).fade_out), (286, 26, 26));
+    // As the web app chops it.
+    assert_eq!(s(&rig, 1).play_json(), ",\"in\":8070,\"out\":10545,\"reverse\":true,\"fadeIn\":26,\"fadeOut\":26");
+    rig.keys("z");
+    assert!(rig.app.song.samples[1].is_none());
+    // From pad 6, four slices do not fit.
+    rig.app.load_sample(5, &wav.display().to_string());
+    rig.app.chop(5, 4);
+    assert!(rig.app.status.as_ref().unwrap().1);
+    assert!(rig.app.song.samples[6].is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

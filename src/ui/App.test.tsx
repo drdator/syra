@@ -2778,6 +2778,105 @@ describe('the sampler', () => {
     expect(knobs().classList.contains('fitted')).toBe(false);
   });
 
+  it('the Sample view: the picked pad\'s sample drawn large, with its marks, its fades, reverse and chop', async () => {
+    const view = () => sampler().querySelector<HTMLElement>('.sample-view');
+    const switchTo = (v: 'steps' | 'sample') => sampler().querySelector<HTMLElement>(`[data-view="${v}"]`)!.click();
+    const mark = (m: string) => view()!.querySelector<HTMLElement>(`[data-mark="${m}"]`)!;
+    const key = (el: HTMLElement, k: string, mods: KeyboardEventInit = {}) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
+    // Steps first; the switch shows the view in its place, and back.
+    expect(view()).toBeNull();
+    expect(sampler().querySelector('[data-view="steps"]')!.getAttribute('aria-pressed')).toBe('true');
+    switchTo('sample');
+    expect(view()).not.toBeNull();
+    expect(sampler().querySelector('.drum-row')).toBeNull();
+    // An empty pad says how to put a sample on it.
+    expect(view()!.querySelector('.sample-view-empty')!.textContent).toContain('Pad 1 has no sample');
+    switchTo('steps');
+    expect(view()).toBeNull();
+    expect(sampler().querySelector('.drum-row')).not.toBeNull();
+
+    // With a sample on the pad, a click on its shape on the panel opens the view.
+    choose(wavFile('Loop.wav', 100, 1));
+    await vi.waitFor(() => expect(slot().classList.contains('empty')).toBe(false));
+    const opened = vi.spyOn(slot().querySelector<HTMLInputElement>('[data-sample-input]')!, 'click').mockImplementation(() => {});
+    slot().querySelector<HTMLElement>('[data-action="load-sample"]')!.click();
+    expect(opened).not.toHaveBeenCalled();
+    expect(view()).not.toBeNull();
+    expect(view()!.querySelector('.sample-title')!.textContent).toBe('Pad 1: Loop');
+    expect(view()!.querySelector('.sample-wave-shape')!.getAttribute('d')).toMatch(/^M/);
+    expect(view()!.querySelector('.sample-readouts')!.textContent).toContain('Length 1.000 s');
+
+    // The marks move with the keys: a millisecond (26 frames here), ten with Shift, a frame with Alt.
+    key(mark('in'), 'ArrowRight');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: 26 });
+    key(mark('in'), 'ArrowRight', { shiftKey: true });
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: 26 + 260 });
+    key(mark('out'), 'ArrowLeft', { altKey: true });
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { out: 26039 });
+    expect(view()!.querySelector('.sample-readouts')!.textContent).toContain('In 0.011 s');
+    expect(mark('in').getAttribute('aria-valuenow')).toBe('286');
+    // The marks keep out of each other's way: In no later than two frames before Out.
+    key(mark('in'), 'End');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: 26037 });
+    key(mark('in'), 'Home');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: null });
+    key(mark('out'), 'End');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { out: null });
+    // The fades grow inwards from the ends of what is played.
+    key(mark('fadeIn'), 'ArrowRight');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { fadeIn: 26 });
+    key(mark('fadeOut'), 'ArrowLeft');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { fadeOut: 26 });
+    expect(view()!.querySelectorAll('.sample-fade')).toHaveLength(4);
+
+    // Reversed: the sound starts at the Out mark, so the fade in grows leftwards from there.
+    view()!.querySelector<HTMLElement>('[data-action="reverse-sample"]')!.click();
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { reverse: true });
+    expect(view()!.querySelector('.sample-readouts')!.textContent).toContain('Reversed');
+    key(mark('fadeIn'), 'ArrowLeft');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { fadeIn: 52 });
+    view()!.querySelector<HTMLElement>('[data-action="reverse-sample"]')!.click();
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { reverse: null });
+
+    // Zoom: in, out, all of it, and to the part played.
+    const all = view()!.querySelector<HTMLButtonElement>('[data-action="zoom-all"]')!;
+    expect(all.disabled).toBe(true);
+    view()!.querySelector<HTMLElement>('[data-action="zoom-in"]')!.click();
+    expect(all.disabled).toBe(false);
+    expect(view()!.querySelector('.sample-bar')!.classList.contains('none')).toBe(false);
+    all.click();
+    expect(all.disabled).toBe(true);
+
+    // Chop: across this pad and the ones after it, as far as there are pads.
+    const chop = view()!.querySelector<HTMLSelectElement>('[data-action="chop-sample"]')!;
+    expect(Array.from(chop.options, (o) => `${o.text}${o.disabled ? ' (no)' : ''}`)).toEqual(['Chop…', '2 slices', '4 slices', '8 slices']);
+    chop.value = '4';
+    chop.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(spies.chopSample).toHaveBeenLastCalledWith(0, 4);
+    expect(chop.value).toBe('');
+    const padMenu = sampler().querySelector<HTMLSelectElement>('.voice-pick select')!;
+    expect(Array.from(padMenu.options, (o) => o.text).slice(0, 5)).toEqual(['1 Loop 1', '2 Loop 2', '3 Loop 3', '4 Loop 4', 'Pad 5']);
+    const pickPad = (i: number) => {
+      padMenu.selectedIndex = i;
+      padMenu.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    pickPad(4);
+    expect(view()!.querySelector('.sample-title')!.textContent).toBe('Pad 5');
+    expect(view()!.querySelector('.sample-view-empty')).not.toBeNull();
+    pickPad(3);
+    expect(Array.from(view()!.querySelector<HTMLSelectElement>('[data-action="chop-sample"]')!.options, (o) => o.disabled)).toEqual([false, false, false, true]);
+
+    // A file dropped on the view lands on the pad.
+    const e = new Event('drop', { bubbles: true, cancelable: true }) as Event & { dataTransfer?: unknown };
+    e.dataTransfer = { files: [wavFile('Other.wav', 200)] };
+    view()!.dispatchEvent(e);
+    await vi.waitFor(() => expect(spies.setSample).toHaveBeenLastCalledWith(3, expect.objectContaining({ name: 'Other' })));
+    // The eraser takes it off.
+    view()!.querySelector<HTMLElement>('[data-action="view-clear-sample"]')!.click();
+    expect(spies.setSample).toHaveBeenLastCalledWith(3, null);
+  });
+
   it('the slot is the picked pad\'s; a file dropped on a pad\'s row lands on that pad and picks it', async () => {
     sampler().querySelector<HTMLElement>('[data-audition="4"]')!.click();
     expect(slot().dataset.samplePad).toBe('4');

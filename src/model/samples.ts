@@ -37,11 +37,96 @@ export interface SampleRef {
   /** How many frames long it is. */
   frames: number;
   /**
-   * Fitted: the pad plays the whole recording in this many steps, 1..MAX_FIT_STEPS, at whatever
-   * tempo the song is at when it is hit, so a loop lasts a pattern. Its Tune knob does nothing
-   * then. Left out: the pad plays at the speed Tune says.
+   * Fitted: the pad plays the part of the recording between its In and Out marks in this many
+   * steps, 1..MAX_FIT_STEPS, at whatever tempo the song is at when it is hit, so a loop lasts a
+   * pattern. Its Tune knob does nothing then. Left out: the pad plays at the speed Tune says.
    */
   fit?: number;
+  /** The In mark: the first frame the pad plays, 0..frames - 2. Left out: 0, the start. */
+  in?: number;
+  /** The Out mark: the frame after the last one the pad plays, in + 2..frames. Left out: the end. */
+  out?: number;
+  /** Played backwards: from the Out mark to the In mark. Left out: forwards. */
+  reverse?: boolean;
+  /**
+   * Frames of the recording over which the sound rises from silence where it starts playing, and
+   * falls to silence where it stops, in the order it plays (reversed, the fade in is at the Out
+   * mark). Together at most out - in. Left out: none.
+   */
+  fadeIn?: number;
+  fadeOut?: number;
+}
+
+/** What of a SampleRef is the recording itself; the rest is how the pad plays it. */
+export type SampleBase = Pick<SampleRef, 'id' | 'name' | 'rate' | 'frames'>;
+
+/** How a pad plays its recording: the parts of a SampleRef that can be edited. */
+export type SampleEdit = Partial<Pick<SampleRef, 'fit' | 'in' | 'out' | 'reverse' | 'fadeIn' | 'fadeOut'>>;
+export const SAMPLE_EDIT_KEYS: readonly (keyof SampleEdit)[] = ['fit', 'in', 'out', 'reverse', 'fadeIn', 'fadeOut'];
+
+const wholeIn = (x: unknown, min: number, max: number): number | null =>
+  Number.isInteger(x) && (x as number) >= min && (x as number) <= max ? (x as number) : null;
+
+/**
+ * A SampleRef in the one form a song keeps it in: the recording `base` names, played as `edit`
+ * says, with what makes no sense for that recording left out (a mark outside it, a fade longer
+ * than what is played) and what is as it would be anyway left out too, its keys in one order.
+ */
+export function sampleRefWith(base: SampleBase, edit: SampleEdit | Record<string, unknown> = {}): SampleRef {
+  const x = edit as Record<string, unknown>;
+  const { frames } = base;
+  const ref: SampleRef = { id: base.id, name: base.name, rate: base.rate, frames };
+  if (isFitSteps(x.fit)) ref.fit = x.fit;
+  const from = wholeIn(x.in, 0, frames - 2) ?? 0;
+  const to = wholeIn(x.out, from + 2, frames) ?? frames;
+  if (from > 0) ref.in = from;
+  if (to < frames) ref.out = to;
+  if (x.reverse === true) ref.reverse = true;
+  const length = to - from;
+  const fadeIn = Math.min(wholeIn(x.fadeIn, 0, MAX_SAMPLE_FRAMES) ?? 0, length);
+  const fadeOut = Math.min(wholeIn(x.fadeOut, 0, MAX_SAMPLE_FRAMES) ?? 0, length - fadeIn);
+  if (fadeIn > 0) ref.fadeIn = fadeIn;
+  if (fadeOut > 0) ref.fadeOut = fadeOut;
+  return ref;
+}
+
+/** The part of its recording a pad plays: from the In mark to the Out mark (not included). */
+export function sampleRegion(ref: SampleRef): { from: number; to: number } {
+  return { from: ref.in ?? 0, to: ref.out ?? ref.frames };
+}
+
+/** The most pads a sample can be chopped across. */
+export const MAX_CHOP = 8;
+
+/**
+ * The part of a recording a pad plays, cut into `slices` of the same length, in the order they
+ * play: a SampleRef for each, or null if the part is too short to cut so. Each slice keeps the
+ * recording, its direction and, where it divides, its fit; the fades of the whole stay at its
+ * ends, and every cut gets a fade of a millisecond each side, so a slice does not click in.
+ */
+export function chopSample(ref: SampleRef, slices: number): SampleRef[] | null {
+  if (!Number.isInteger(slices) || slices < 2 || slices > MAX_CHOP) return null;
+  const { from, to } = sampleRegion(ref);
+  if (to - from < slices * 2) return null;
+  const cut = Math.max(1, Math.round(ref.rate / 1000));
+  const fit = ref.fit && ref.fit % slices === 0 ? ref.fit / slices : undefined;
+  const edges = Array.from({ length: slices + 1 }, (_, k) => from + Math.round(((to - from) * k) / slices));
+  const out: SampleRef[] = [];
+  for (let k = 0; k < slices; k++) {
+    // In the order they play: reversed, the first slice is the one at the Out mark.
+    const i = ref.reverse ? slices - 1 - k : k;
+    out.push(
+      sampleRefWith(ref, {
+        fit,
+        in: edges[i],
+        out: edges[i + 1],
+        reverse: ref.reverse,
+        fadeIn: k === 0 ? (ref.fadeIn ?? 0) : cut,
+        fadeOut: k === slices - 1 ? (ref.fadeOut ?? 0) : cut,
+      }),
+    );
+  }
+  return out;
 }
 
 /** The audio of a recording: SAMPLE_BITS-bit frames in the high bits of 16-bit ones. */
@@ -121,9 +206,8 @@ export function normSamples(x: unknown): (SampleRef | null)[] | undefined {
       out.push(null);
       continue;
     }
-    const ref: SampleRef = { id: o.id as string, name: typeof o.name === 'string' ? o.name.slice(0, MAX_SAMPLE_NAME) : '', rate: o.rate as number, frames: o.frames as number };
-    if (isFitSteps(o.fit)) ref.fit = o.fit;
-    out.push(ref);
+    const base = { id: o.id as string, name: typeof o.name === 'string' ? o.name.slice(0, MAX_SAMPLE_NAME) : '', rate: o.rate as number, frames: o.frames as number };
+    out.push(sampleRefWith(base, o));
   }
   return out.some((s) => s !== null) ? out : undefined;
 }
@@ -313,6 +397,31 @@ export function audioFromWav(bytes: Uint8Array): { channels: Float32Array[]; rat
 }
 
 /** How loud a recording is along its length: `columns` numbers, 0..1, each the peak of its part. */
+/**
+ * The shape of frames `from`..`to` of a recording, drawn in `columns`: the lowest and the highest
+ * value in each column, -1..1. A column narrower than a frame shows the frame it is on.
+ */
+export function sampleColumns(pcm: Int16Array, from: number, to: number, columns: number): { lo: Float32Array; hi: Float32Array } {
+  const lo = new Float32Array(columns);
+  const hi = new Float32Array(columns);
+  const span = Math.max(0, to - from);
+  for (let c = 0; c < columns && span > 0; c++) {
+    const a = from + Math.floor((c * span) / columns);
+    const b = Math.max(a + 1, from + Math.floor(((c + 1) * span) / columns));
+    let min = Infinity;
+    let max = -Infinity;
+    for (let i = a; i < b && i < pcm.length; i++) {
+      const v = pcm[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    if (min === Infinity) continue;
+    lo[c] = min / 32768;
+    hi[c] = max / 32768;
+  }
+  return { lo, hi };
+}
+
 export function samplePeaks(data: SampleData, columns: number): number[] {
   const out = new Array<number>(columns).fill(0);
   const n = data.pcm.length;

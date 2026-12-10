@@ -2427,6 +2427,69 @@ describe('the sampler', () => {
     expect(s.song.samples![0]!.fit).toBe(8);
   });
 
+  it('how a pad plays its sample is changed field by field; a drag of one mark is one undo step', () => {
+    vi.useFakeTimers();
+    try {
+      const { a, s, engine } = setup({ song: createEmptySong() });
+      const loop = tone(300);
+      a.editSample(0, { in: 10 }); // no sample there
+      expect(s.song.samples).toBeUndefined();
+      a.setSample(0, { name: 'loop', data: loop });
+      const ref = { id: sampleId(loop), name: 'loop', rate: SAMPLE_RATE, frames: 800 };
+      // A drag: many changes of the In mark in a quick run.
+      for (const f of [10, 40, 80, 120]) a.editSample(0, { in: f });
+      expect(s.song.samples![0]).toEqual({ ...ref, in: 120 });
+      expect(engine.callsOf('setSample').at(-1)).toEqual([0, { ...ref, in: 120 }]);
+      vi.advanceTimersByTime(1000);
+      a.editSample(0, { out: 700, reverse: true, fadeIn: 30 });
+      vi.advanceTimersByTime(1000);
+      a.editSample(0, { fadeOut: 900 }); // more than is played: cut to what is left
+      expect(s.song.samples![0]).toEqual({ ...ref, in: 120, out: 700, reverse: true, fadeIn: 30, fadeOut: 550 });
+      expect(songProblems(unwrap(s.song))).toEqual([]);
+      // Null puts a field back as it is plainly; what is not one of them is passed by.
+      vi.advanceTimersByTime(1000);
+      a.editSample(0, { reverse: null, fadeOut: null, name: 'x' } as never);
+      expect(s.song.samples![0]).toEqual({ ...ref, in: 120, out: 700, fadeIn: 30 });
+      a.undo();
+      expect(s.song.samples![0]!.reverse).toBe(true);
+      a.undo();
+      a.undo();
+      expect(s.song.samples![0]).toEqual({ ...ref, in: 120 });
+      a.undo();
+      expect(s.song.samples![0]).toEqual(ref);
+      // Another recording on the pad is played plainly (only a fit stays).
+      a.editSample(0, { in: 50, fit: 4 });
+      a.setSample(0, { name: 'other', data: tone(500) });
+      expect(s.song.samples![0]).toMatchObject({ name: 'other', fit: 4 });
+      expect(s.song.samples![0]!.in).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a sample is chopped across the pads from its own on, as one undo step', () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    const loop = tone(300, 8000);
+    a.setSample(6, { name: 'loop', data: loop });
+    a.chopSample(6, 4); // pads 7 to 10: there are not so many
+    a.chopSample(6, 1);
+    expect(s.song.samples!.filter(Boolean)).toHaveLength(1);
+    a.setSample(2, { name: 'break', data: loop });
+    a.setSample(4, { name: 'kept', data: tone(900) });
+    a.editSample(2, { in: 800 });
+    const rev = s.sampleRev;
+    engine.calls.length = 0;
+    a.chopSample(2, 4);
+    const pads = s.song.samples!;
+    expect(pads.map((p) => p?.name ?? null)).toEqual([null, null, 'break 1', 'break 2', 'break 3', 'break 4', 'loop', null]);
+    expect(pads.slice(2, 6).map((p) => [p!.in, p!.out])).toEqual([[800, 2600], [2600, 4400], [4400, 6200], [6200, undefined]]);
+    expect(engine.callsOf('setSample').map(([pad]) => pad)).toEqual([2, 3, 4, 5]);
+    expect(s.sampleRev).toBe(rev + 1);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+    a.undo();
+    expect(s.song.samples!.map((p) => p?.name ?? null)).toEqual([null, null, 'break', null, 'kept', null, 'loop', null]);
+  });
+
   it('takes only what is a sample, on a pad there is', () => {
     const { a, s, engine } = setup({ song: createEmptySong() });
     const good = tone(200);

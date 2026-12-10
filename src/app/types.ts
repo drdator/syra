@@ -12,7 +12,7 @@
  */
 import type { MeterLevels } from '../engine/types';
 import type { BassId, DrumId, TrackId } from '../model/ids';
-import type { SampleData } from '../model/samples';
+import type { SampleData, SampleEdit } from '../model/samples';
 import type { SettingsGroup, SettingsKind } from '../model/settings';
 import type { Appended, NewSection } from '../model/live';
 import type { ParamId } from '../model/params';
@@ -306,6 +306,19 @@ export interface Actions {
    * step; a pad without a recording is left as it is.
    */
   setSampleFit(pad: number, steps: number | null): void;
+  /**
+   * Change how a pad plays its recording: its In and Out marks (frames), its direction and its
+   * fades (frames, in the order it plays), and its fit. Each field given is set; null puts it
+   * back as it is plainly. Changes of the same fields of a pad in a quick run (a drag) are one
+   * undo step; a pad without a recording is left as it is.
+   */
+  editSample(pad: number, change: { [K in keyof SampleEdit]?: SampleEdit[K] | null }): void;
+  /**
+   * Cut the part a pad plays into `slices` (2..MAX_CHOP) of the same length, put on this pad and
+   * the ones after it in the order they play, each named by its number. One undo step; nothing
+   * happens if there are not as many pads from this one on.
+   */
+  chopSample(pad: number, slices: number): void;
   /** A URL of the current page that contains the whole song in its fragment. */
   shareUrl(): Promise<string>;
   /** Render to WAV: the whole arrangement in song mode, `bars` bars of the selected patterns in pattern mode. Updates state.exportProgress. */

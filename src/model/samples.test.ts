@@ -5,18 +5,23 @@ import {
   MAX_SAMPLE_FRAMES,
   MAX_SAMPLE_SECONDS,
   SAMPLE_RATE,
+  MAX_CHOP,
   audioFromWav,
+  chopSample,
   isSampleId,
   normSamples,
   packFrames,
   packedLength,
   pcmToBase64,
   sampleBank,
+  sampleColumns,
   sampleFromAudio,
   sampleId,
   sampleName,
   samplePeaks,
   sampleRef,
+  sampleRefWith,
+  sampleRegion,
   toBase64,
   unpackFrames,
 } from './samples';
@@ -238,5 +243,61 @@ describe('a WAV file read here', () => {
     expect(audioFromWav(wav(1, 16, 22050, frames).subarray(0, 36))).toBeNull();
     // A file that ends before its frames do is read as far as it goes.
     expect(audioFromWav(wav(1, 16, 22050, frames).subarray(0, 44 + 8))!.channels[0]).toHaveLength(2);
+  });
+});
+
+describe('how a pad plays its sample', () => {
+  const base = { id: '0123456789abcdef', name: 'loop', rate: SAMPLE_RATE, frames: 1000 };
+
+  it('is kept in one form: what makes no sense is brought inside the recording, what is plain left out', () => {
+    expect(sampleRefWith(base)).toEqual(base);
+    expect(Object.keys(sampleRefWith(base, { fadeOut: 5, reverse: true, out: 900, in: 100, fit: 8, fadeIn: 4 }))).toEqual([
+      'id', 'name', 'rate', 'frames', 'fit', 'in', 'out', 'reverse', 'fadeIn', 'fadeOut',
+    ]);
+    // Marks that are where they would be anyway are left out.
+    expect(sampleRefWith(base, { in: 0, out: 1000, reverse: false, fadeIn: 0, fadeOut: 0 })).toEqual(base);
+    // A mark outside the recording, or not after the In mark by two frames, is not a mark.
+    expect(sampleRefWith(base, { in: 999 }).in).toBeUndefined();
+    expect(sampleRefWith(base, { in: 998 }).in).toBe(998);
+    expect(sampleRefWith(base, { in: 500, out: 501 })).toEqual({ ...base, in: 500 });
+    expect(sampleRefWith(base, { in: 2.5, out: 1001 })).toEqual(base);
+    expect(sampleRefWith(base, { reverse: 'yes' })).toEqual(base);
+    // Fades longer than the part played are cut to it: the fade in first.
+    expect(sampleRefWith(base, { in: 100, out: 300, fadeIn: 150, fadeOut: 150 })).toEqual({ ...base, in: 100, out: 300, fadeIn: 150, fadeOut: 50 });
+    expect(sampleRefWith(base, { fadeIn: 5000 })).toEqual({ ...base, fadeIn: 1000 });
+    expect(sampleRegion(sampleRefWith(base, { in: 100 }))).toEqual({ from: 100, to: 1000 });
+    expect(sampleRegion(base)).toEqual({ from: 0, to: 1000 });
+    // A song keeps it so: normSamples brings any ref to this form.
+    expect(normSamples([{ ...base, out: 400, in: -5, fadeIn: '3' }])![0]).toEqual({ ...base, out: 400 });
+  });
+
+  it('chops the part it plays into slices of the same length, in the order they play', () => {
+    const ref = sampleRefWith(base, { in: 100, out: 900, fit: 16, fadeIn: 10, fadeOut: 20 });
+    const four = chopSample(ref, 4)!;
+    expect(four.map((s) => [s.in, s.out])).toEqual([[100, 300], [300, 500], [500, 700], [700, 900]]);
+    // Each slice is fitted to its part of the fit; the fades of the whole stay at its ends, and
+    // every cut gets a millisecond.
+    expect(four.map((s) => s.fit)).toEqual([4, 4, 4, 4]);
+    expect(four.map((s) => [s.fadeIn, s.fadeOut])).toEqual([[10, 26], [26, 26], [26, 26], [26, 20]]);
+    expect(four.every((s) => s.id === base.id && s.name === 'loop')).toBe(true);
+    // A fit that does not divide is let go; reversed, the first slice is the one at the Out mark.
+    const back = chopSample({ ...ref, fit: 5, reverse: true }, 2)!;
+    expect(back.map((s) => [s.in, s.out, s.reverse, s.fit])).toEqual([[500, 900, true, undefined], [100, 500, true, undefined]]);
+    expect(back[0].fadeIn).toBe(10);
+    // Not into one, more than MAX_CHOP, or slices of less than two frames.
+    expect(chopSample(ref, 1)).toBeNull();
+    expect(chopSample(ref, MAX_CHOP + 1)).toBeNull();
+    expect(chopSample(sampleRefWith(base, { in: 0, out: 15 }), 8)).toBeNull();
+    expect(chopSample(sampleRefWith(base, { in: 0, out: 16 }), 8)).toHaveLength(8);
+  });
+
+  it('is drawn as the lowest and highest frame of each column, zoomed in to a frame', () => {
+    const pcm = Int16Array.from([0, 16384, -16384, 8192, 0, 0, 0, -32768]);
+    const { lo, hi } = sampleColumns(pcm, 0, 8, 2);
+    expect(Array.from(lo)).toEqual([-0.5, -1]);
+    expect(Array.from(hi)).toEqual([0.5, 0]);
+    // More columns than frames: each shows the frame it is on.
+    const near = sampleColumns(pcm, 1, 3, 4);
+    expect(Array.from(near.hi)).toEqual([0.5, 0.5, -0.5, -0.5]);
   });
 });

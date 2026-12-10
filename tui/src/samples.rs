@@ -45,9 +45,19 @@ pub struct Sample {
     pub name: String,
     pub rate: u32,
     pub frames: usize,
-    /// Fitted: the pad plays the whole recording in this many steps (1..MAX_FIT_STEPS) at any
-    /// tempo, and its Tune does nothing. 0: Tune sets its speed.
+    /// Fitted: the pad plays the part between its marks in this many steps (1..MAX_FIT_STEPS) at
+    /// any tempo, and its Tune does nothing. 0: Tune sets its speed.
     pub fit: usize,
+    /// The In and Out marks: the frames the pad plays, from `mark_in` up to `mark_out` (not
+    /// included; `frames` is the end).
+    pub mark_in: usize,
+    pub mark_out: usize,
+    /// Played backwards, from the Out mark to the In mark.
+    pub reverse: bool,
+    /// Frames over which the sound rises from silence where it starts playing and falls to it
+    /// where it stops, in the order it plays.
+    pub fade_in: usize,
+    pub fade_out: usize,
     pub audio: Option<Arc<Vec<i16>>>,
 }
 
@@ -60,8 +70,88 @@ impl Sample {
             rate,
             frames: pcm.len(),
             fit: 0,
+            mark_in: 0,
+            mark_out: pcm.len(),
+            reverse: false,
+            fade_in: 0,
+            fade_out: 0,
             audio: Some(Arc::new(pcm)),
         }
+    }
+
+    /// How it is played brought inside the recording, as the web app's sampleRefWith does: a
+    /// mark outside it, or Out not two frames after In, put back where it is plainly; the fades
+    /// cut to what is played, the fade in first.
+    pub fn normalized(mut self) -> Sample {
+        if self.fit > MAX_FIT_STEPS {
+            self.fit = 0;
+        }
+        if self.mark_in > self.frames.saturating_sub(2) {
+            self.mark_in = 0;
+        }
+        if self.mark_out < self.mark_in + 2 || self.mark_out > self.frames {
+            self.mark_out = self.frames;
+        }
+        let length = self.mark_out - self.mark_in;
+        self.fade_in = self.fade_in.min(length);
+        self.fade_out = self.fade_out.min(length - self.fade_in);
+        self
+    }
+
+    /// How it is played, as the fields that follow `frames` in a song's JSON of it (and the
+    /// engine's), each left out where it is plain; in the web app's order.
+    pub fn play_json(&self) -> String {
+        let mut out = String::new();
+        let mut put = |key: &str, v: String| out.push_str(&format!(",\"{key}\":{v}"));
+        if self.fit > 0 {
+            put("fit", self.fit.to_string());
+        }
+        if self.mark_in > 0 {
+            put("in", self.mark_in.to_string());
+        }
+        if self.mark_out < self.frames {
+            put("out", self.mark_out.to_string());
+        }
+        if self.reverse {
+            put("reverse", "true".into());
+        }
+        if self.fade_in > 0 {
+            put("fadeIn", self.fade_in.to_string());
+        }
+        if self.fade_out > 0 {
+            put("fadeOut", self.fade_out.to_string());
+        }
+        out
+    }
+
+    /// The part between the marks cut into `slices` of the same length, in the order they play,
+    /// as the web app's chopSample does: each keeps the recording, its direction and, where it
+    /// divides, its fit; the fades of the whole stay at its ends, and every cut gets a fade of a
+    /// millisecond each side. None if that is not 2..=8 slices of two frames or more.
+    pub fn chopped(&self, slices: usize) -> Option<Vec<Sample>> {
+        let length = self.mark_out - self.mark_in;
+        if !(2..=8).contains(&slices) || length < slices * 2 {
+            return None;
+        }
+        let cut = ((self.rate as f64 / 1000.0).round() as usize).max(1);
+        let fit = if self.fit > 0 && self.fit.is_multiple_of(slices) { self.fit / slices } else { 0 };
+        let edge = |k: usize| self.mark_in + ((length * k) as f64 / slices as f64).round() as usize;
+        Some(
+            (0..slices)
+                .map(|k| {
+                    let i = if self.reverse { slices - 1 - k } else { k };
+                    Sample {
+                        fit,
+                        mark_in: edge(i),
+                        mark_out: edge(i + 1),
+                        fade_in: if k == 0 { self.fade_in } else { cut },
+                        fade_out: if k == slices - 1 { self.fade_out } else { cut },
+                        ..self.clone()
+                    }
+                    .normalized()
+                })
+                .collect(),
+        )
     }
 }
 

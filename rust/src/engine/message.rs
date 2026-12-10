@@ -28,9 +28,9 @@
 //!   drum    {device, voice, accent} audition a drum voice
 //!   bass    {device, note, accent}  audition a bass note
 //!   chord   {note, type, accent}    audition a chord (MIDI root, chord type)
-//!   sample  {pad, sample}           give a pad of the sampler its recording: {id, rate, data, fit}
-//!                                   (data: base64 of 16-bit little-endian frames; fit: steps the
-//!                                   recording is played in, if it is fitted), or none
+//!   sample  {pad, sample}           give a pad of the sampler its recording: {id, rate, data, fit,
+//!                                   in, out, reverse, fadeIn, fadeOut} (data: base64 of 16-bit
+//!                                   little-endian frames; the rest how the pad plays it), or none
 //! ```
 //!
 //! A bad message is ignored (unknown tags, wrong types): nothing here can fail.

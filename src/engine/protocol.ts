@@ -52,8 +52,13 @@ export interface PadSample {
   id: string;
   rate: number;
   data?: string;
-  /** Steps the whole recording is played in (SampleRef.fit); left out, the pad's Tune sets the speed. */
+  /** How the pad plays it: as SampleRef says (each left out where the song leaves it out). */
   fit?: number;
+  in?: number;
+  out?: number;
+  reverse?: boolean;
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 /** The song as the engine takes it: the document, with the audio of its samples in it. */

@@ -1,4 +1,4 @@
-import type { JSX } from 'solid-js';
+import { Show, type JSX } from 'solid-js';
 import type { TrackId } from '../../model/ids';
 import { HScrollbar } from '../controls/HScrollbar';
 import { editorsFull } from '../editorFull';
@@ -25,8 +25,13 @@ export function ModuleFrame(props: {
   label?: string;
   controls: JSX.Element;
   tools?: JSX.Element;
+  /** First in the window's tools, in whichever view it shows (the sampler's Steps / Sample switch). */
+  lead?: () => JSX.Element;
+  /** Another view of the window, with tools of its own, shown in place of the pattern while `shown`. */
+  alt?: { shown: () => boolean; body: () => JSX.Element };
   children: JSX.Element;
 }) {
+  const altShown = () => !!props.alt?.shown();
   let win: HTMLDivElement | undefined;
   const track = props.track;
   return (
@@ -51,9 +56,12 @@ export function ModuleFrame(props: {
       </div>
       {/* The thin scrollbar lies over the box's bottom padding, so it sits outside the scroll box. */}
       <div class="mod-window-wrap">
-        <div ref={win} class="mod-window">
-          <PatternTools track={props.track} extra={props.tools} />
-          {props.children}
+        <div ref={win} class="mod-window" classList={{ 'alt-view': altShown() }}>
+          <Show when={!altShown()}>
+            <PatternTools track={props.track} lead={props.lead?.()} extra={props.tools} />
+            {props.children}
+          </Show>
+          <Show when={altShown()}>{props.alt!.body()}</Show>
         </div>
         <HScrollbar target={() => win} />
       </div>

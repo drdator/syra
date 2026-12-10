@@ -7,13 +7,14 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::Frame;
 
 use crate::app::{
-    grid_rows, menu_items, App, Item, MenuItem, Overlay, Pending, PromptKind, Row, Tab, MIX_COLS, SONG_ROWS, TABS,
-    TAB_COUNT,
+    grid_rows, menu_items, App, Item, MenuItem, Overlay, Pending, Play, PromptKind, Row, Tab, MIX_COLS, SONG_ROWS,
+    TABS, TAB_COUNT,
 };
 use crate::data::{data, Kind, DEVICES, DEVICE_NAMES};
 use crate::format::{label, readout};
 use crate::model::SAMPLER_KIT;
 use crate::model::{pattern_name, track_kind, Pattern, TrackKind, BANKS, NOTE_NAMES, SLOTS, STEPS};
+use crate::samples::PADS;
 use crate::scope::{BANDS, CHANNELS};
 
 /// The mixer's channel strips: one for each instrument (the master's row comes after them).
@@ -609,6 +610,31 @@ fn item_text(app: &App, item: Item) -> (String, String) {
                 None => "-".into(),
             },
         ),
+        Item::Play(what) => {
+            let s = app.song.samples[app.pad()].as_ref();
+            let secs = |f: usize| s.map_or("-".into(), |s| format!("{:.3} s", f as f64 / s.rate as f64));
+            let ms = |f: usize| s.map_or("-".into(), |s| format!("{} ms", (1000.0 * f as f64 / s.rate as f64).round()));
+            match what {
+                Play::In => ("In".into(), secs(s.map_or(0, |s| s.mark_in))),
+                Play::Out => ("Out".into(), secs(s.map_or(0, |s| s.mark_out))),
+                Play::Reverse => ("Reverse".into(), if s.is_some_and(|s| s.reverse) { "On" } else { "Off" }.into()),
+                Play::FadeIn => ("Fade in".into(), ms(s.map_or(0, |s| s.fade_in))),
+                Play::FadeOut => ("Fade out".into(), ms(s.map_or(0, |s| s.fade_out))),
+                Play::Chop => (
+                    "Chop".into(),
+                    match s {
+                        Some(_) if app.pad() + app.chop_slices <= PADS => format!(
+                            "{} slices  Enter: pads {}-{}",
+                            app.chop_slices,
+                            app.pad() + 1,
+                            app.pad() + app.chop_slices
+                        ),
+                        Some(_) => format!("{} slices: too few pads", app.chop_slices),
+                        None => "-".into(),
+                    },
+                ),
+            }
+        }
         Item::Name => ("Name".into(), app.song.name.clone()),
         Item::Tempo => ("Tempo".into(), format!("{} bpm", app.song.tempo)),
         Item::Shuffle => ("Shuffle".into(), format!("{} %", (app.song.shuffle * 100.0).round())),
@@ -1193,6 +1219,11 @@ pub const HELP: &[&str] = &[
     "  Backspace        on Sample: take the recording off the pad",
     "  Enter            on Fit: play the whole sample in the pattern, or a half or a",
     "                   quarter of it, at any tempo (Off, 1, 1/2, 1/4 in turn)",
+    "  - =  _ +         on In and Out: move the part of the sample the pad plays",
+    "                   (10 ms; 100 ms with _ +); on the fades, a millisecond (10)",
+    "  Enter            on Reverse: play it backwards; on Chop: cut what the pad",
+    "                   plays into slices (- = for 2, 4 or 8), on this pad and on",
+    "                   the ones after it. Backspace puts a line back as it was.",
     "",
     "THE MIXER",
     "  arrows           move          - =  _ +   turn",

@@ -1476,6 +1476,279 @@ span.audio-chip {
   opacity: 0.35;
 }
 
+/* Outside the part a pad plays (before its In mark, after its Out mark): stepped back. */
+.sample-outside {
+  fill: rgba(15, 16, 17, 0.6);
+}
+
+/* --- sampler: the Sample view, in the sampler's window --- */
+
+/* Steps or Sample: which of the two the sampler's window shows. */
+.view-switch {
+  padding: 1px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 5px;
+}
+
+.view-switch .tool[aria-pressed='true'] {
+  background: var(--panel-hi);
+  box-shadow: var(--bevel);
+  color: var(--ink);
+}
+
+.mod-window.alt-view {
+  overflow-x: hidden;
+}
+
+.sample-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 236px;
+}
+
+.sample-tools {
+  min-width: 0;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.sample-title {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sample-title b {
+  color: var(--hue);
+  font-weight: 700;
+}
+
+.sample-chop select {
+  width: 86px;
+  min-width: 0;
+  height: 24px;
+  padding-left: 8px;
+  font-size: 11.5px;
+}
+
+.sample-chop .pselect-box::after {
+  top: 7px;
+}
+
+.sample-tools .tgl {
+  height: 24px;
+}
+
+/* The recording, drawn large. */
+.sample-wave {
+  position: relative;
+  flex: 1;
+  min-height: 150px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.sample-wave-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sample-wave-shape {
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 1;
+}
+
+.sample-zero {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+/* What a fade takes off, over the ramp it makes. */
+.sample-fade {
+  fill: rgba(15, 16, 17, 0.45);
+}
+
+.sample-fade-line {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+
+.sample-start-line {
+  stroke: var(--ink);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+/* A mark: a line across the recording, taken by a band wider than it, with a tab at the top. */
+.sample-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  margin-left: -7px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.sample-mark::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 6px;
+  width: 2px;
+  background: var(--ink);
+}
+
+.sample-mark:focus-visible {
+  outline: none;
+}
+
+.sample-mark:focus-visible::before {
+  background: var(--hue);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
+.mark-grip {
+  position: absolute;
+  top: 0;
+  padding: 1px 5px;
+  background: var(--ink);
+  border-radius: 0 0 4px 0;
+  color: var(--well);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+.mark-in .mark-grip {
+  left: 6px;
+}
+
+.mark-out .mark-grip {
+  right: 6px;
+  border-radius: 0 0 0 4px;
+}
+
+/* A fade's handle: a small diamond under the tabs, where the fade ends; no line, and taken only
+   there, so a mark it lies on (a fade of nothing) is still taken everywhere else. */
+.mark-fadeIn,
+.mark-fadeOut {
+  top: 16px;
+  bottom: auto;
+  height: 18px;
+}
+
+.mark-fadeIn::before,
+.mark-fadeOut::before {
+  display: none;
+}
+
+.mark-fadeIn .mark-grip,
+.mark-fadeOut .mark-grip {
+  top: 4px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  background: var(--ink-2);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+.mark-fadeIn:focus-visible .mark-grip,
+.mark-fadeOut:focus-visible .mark-grip {
+  background: var(--hue);
+}
+
+/* Where the view is in the whole recording, and the part played; dragged to move along. */
+.sample-bar {
+  position: relative;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.sample-bar.none {
+  visibility: hidden;
+}
+
+.sample-bar-part {
+  position: absolute;
+  top: 3px;
+  height: 2px;
+  background: var(--hue);
+  opacity: 0.6;
+}
+
+.sample-bar-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+
+.sample-readouts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.sample-readouts b {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sample-reversed {
+  color: var(--hue);
+  font-weight: 700;
+}
+
+.sample-view-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  border: 1px dashed var(--line-2);
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+.sample-view-empty p {
+  max-width: 420px;
+  margin: 0;
+}
+
+.sample-view-empty .tool {
+  border: 1px solid var(--line-2);
+}
+
 /* A pad that makes no sound (no sample on it, or its audio is not here): its name steps back. */
 .drum-row.silent .voice-name:not([aria-pressed='true']) {
   color: var(--ink-4);
