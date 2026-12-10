@@ -951,8 +951,8 @@ span.audio-chip {
   margin-right: 4px;
 }
 
-/* Six knobs and three switches: kept narrow enough for a drum panel to hold its sound controls
-   and its mixer on one line in a 1440 px window. */
+/* Six knobs and three switches, kept narrow: an instrument's mixer controls fit beside its sound
+   controls in a panel 727 px wide or more (see the container query for .mod-controls). */
 .ctl-group.mix .knob-sm {
   width: 35px;
 }
@@ -1313,6 +1313,46 @@ span.audio-chip {
 }
 
 /* --- sampler: the sample on the pad that is picked --- */
+
+/* The pad menu over the sample on the pad: the width of a drum machine's voice menu, so the
+   sampler's controls are a drum machine's and Fit. The sample is a low strip, so the two are no
+   taller than the knobs beside them, and its foot is level with theirs. (On a phone the two are
+   in the panel's grid on their own; see there.) */
+@media not all and (orientation: landscape) and (max-height: 500px) {
+  .pad-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 112px;
+    margin-bottom: 15px;
+  }
+
+  .pad-stack > .sample-slot {
+    width: 100%;
+  }
+
+  .pad-stack .sample-box {
+    height: 20px;
+  }
+
+  .pad-stack .sample-load {
+    border-radius: 5px;
+  }
+
+  .pad-stack :is(.sample-name, .sample-note) {
+    line-height: 18px;
+  }
+
+  .pad-stack .sample-clear {
+    top: 1px;
+    height: 18px;
+    line-height: 16px;
+  }
+}
+
+.sample-slot.empty .sample-name {
+  right: 8px;
+}
 
 .sample-slot {
   width: 148px;
@@ -3584,6 +3624,26 @@ span.audio-chip {
    Pan, Filter, the two sends and Duck on the right; Dist, Mute and Solo across its foot. The
    master's strip is the last one, and only as wide as its fader and meters. */
 @media not all and (orientation: landscape) and (max-height: 500px) {
+  /* The mixer controls are in the same place on every instrument: beside the sound controls,
+     top right, where the widest set of them (the sampler's, 418 px) has room beside them (301
+     px and the gap), and on a line of their own below them on every instrument where it has
+     not. Every panel of the rack is as wide, so one width decides it for all. */
+  .module > .mod-controls {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 726px) {
+    .mod-controls > .ctl-group.mix {
+      flex-basis: 100%;
+    }
+
+    /* As tall as the tallest (a large knob and its name), so the mixer line and the grid under
+       it start at the same height on every instrument. */
+    .mod-controls:has(> .ctl-group.mix) > .ctl-group.sound {
+      min-height: 66px;
+    }
+  }
+
   /* Closed until its name is clicked, like the arrangement over it. */
   .mixer:not(.open) .mixer-grid {
     display: none;
@@ -4374,7 +4434,7 @@ span.audio-chip {
   }
 
   /* A switch or a list fills the cells it takes. */
-  .rack .module .ctl-group.sound > .ctl {
+  .rack .module :is(.ctl-group.sound, .ctl-group.sound > .pad-stack) > .ctl {
     align-items: stretch;
     align-self: stretch;
     justify-content: flex-end;
@@ -4384,7 +4444,7 @@ span.audio-chip {
   }
 
   /* Level with the knobs beside it, whatever their size. */
-  .rack .module .ctl-group.sound > .ctl > :is(.choice, .pselect-box) {
+  .rack .module :is(.ctl-group.sound, .ctl-group.sound > .pad-stack) > .ctl > :is(.choice, .pselect-box) {
     margin-top: auto;
     margin-bottom: auto;
   }
@@ -4476,7 +4536,11 @@ span.audio-chip {
   }
 
   /* The sampler: under the pad's knobs, the sample on it across the panel, and Fit at its end. */
-  .rack .module-drum .ctl-group.sound > .sample-slot {
+  .rack .module-drum .pad-stack {
+    display: contents;
+  }
+
+  .rack .module-drum .ctl-group.sound .sample-slot {
     grid-column: 1 / -2;
     order: 3;
     width: 100%;

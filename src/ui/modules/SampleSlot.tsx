@@ -120,7 +120,6 @@ export function SampleSlot(props: { pad: number }) {
           e.currentTarget.value = '';
         }}
       />
-      <span class="ctl-label">Sample</span>
     </div>
   );
 }
