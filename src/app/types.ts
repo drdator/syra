@@ -119,6 +119,8 @@ export interface AppState {
    * in all of them.
    */
   clipboard: 'bass' | 'drum' | 'pcf' | 'chord' | null;
+  /** The name of the sample of the pad copied last (copyPad), if any: what a paste puts on a pad. */
+  padClip: string | null;
   /**
    * Which kind of settings were copied last, if any (see model/settings.ts): the sound of an
    * instrument, a mixer channel, the filter or an effect. Shared by the windows of the app, like
@@ -314,11 +316,12 @@ export interface Actions {
    */
   editSample(pad: number, change: { [K in keyof SampleEdit]?: SampleEdit[K] | null }): void;
   /**
-   * Cut the part a pad plays into `slices` (2..MAX_CHOP) of the same length, put on this pad and
-   * the ones after it in the order they play, each named by its number. One undo step; nothing
-   * happens if there are not as many pads from this one on.
+   * Copy a pad: its recording, how it plays it (marks, fit, direction, fades) and its knobs.
+   * Nothing happens on a pad without a recording that is here. In this window only.
    */
-  chopSample(pad: number, slices: number): void;
+  copyPad(pad: number): void;
+  /** Put the copied pad on a pad, in place of its recording and its knobs: one undo step. */
+  pastePad(pad: number): void;
   /** A URL of the current page that contains the whole song in its fragment. */
   shareUrl(): Promise<string>;
   /** Render to WAV: the whole arrangement in song mode, `bars` bars of the selected patterns in pattern mode. Updates state.exportProgress. */

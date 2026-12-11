@@ -23,7 +23,7 @@ import { randomChordPattern } from '../../model/ops';
 import { drumTable } from '../../model/rolls';
 import { PAD_COUNT, type DrumId } from '../../model/ids';
 import { songFromFile, songToFile } from '../../model/file';
-import { chopSample, sampleBank, sampleRef, sampleRefWith } from '../../model/samples';
+import { sampleBank, sampleRef, sampleRefWith, type SampleRef } from '../../model/samples';
 import { PARAMS, clampParam, paramSpec, type ParamId } from '../../model/params';
 import { copySettings, pasteSettings, type SettingsClip } from '../../model/settings';
 import type { BassPattern, ChordPattern, DrumHit, DrumPattern, PcfPattern, Song } from '../../model/types';
@@ -69,6 +69,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     doc: 0,
     sampleRev: 0,
     clipboard: null,
+    padClip: null,
     settingsClip: null,
     exportProgress: null,
     notice: null,
@@ -258,6 +259,8 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
   }
 
   // ---------------------------------------------------------------- pattern helpers
+  /** The pad copied last: its recording's ref and its four knobs. */
+  let padClip: { ref: SampleRef; knobs: number[] } | null = null;
   const selIdx = (t: TrackId) => state.song.selected[t];
   /** One value of a drum pattern's rolls or chances; a table that says nothing any more is taken away. */
   const setDrumExtra = (key: 'rolls' | 'chance', device: DrumId, voice: number, step: number, value: number) => {
@@ -648,12 +651,19 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       const ref = sampleRefWith(had, merged);
       setState('song', 'samples', (list) => list!.map((s, i) => (i === pad ? ref : s)));
     },
-    chopSample: (pad, slices) => {
-      const had = unwrap(state.song).samples?.[pad];
-      const parts = had && pad + slices <= PAD_COUNT ? chopSample(had, slices) : null;
-      if (!had || !parts) return;
+    copyPad: (pad) => {
+      const ref = unwrap(state.song).samples?.[pad];
+      if (!ref) return;
+      const knobs = ['level', 'tune', 'start', 'decay'].map((k) => state.song.params[`sampler.p${pad + 1}.${k}` as ParamId]);
+      padClip = { ref: { ...ref }, knobs };
+      setState('padClip', ref.name || 'Sample');
+    },
+    pastePad: (pad) => {
+      if (!padClip) return;
       snapshot();
-      setState('song', 'samples', (list) => list!.map((s, i) => (i >= pad && i < pad + slices ? { ...parts[i - pad], name: `${had.name} ${i - pad + 1}` } : s)));
+      const clip = padClip;
+      setState('song', 'samples', (list) => Array.from({ length: PAD_COUNT }, (_, i) => (i === pad ? { ...clip.ref } : (list?.[i] ?? null))));
+      ['level', 'tune', 'start', 'decay'].forEach((k, i) => setState('song', 'params', `sampler.p${pad + 1}.${k}` as ParamId, clip.knobs[i]));
       setState('sampleRev', (n) => n + 1);
     },
     shareUrl: async () => `${location.origin}${location.pathname}#song=${btoa(state.song.name)}`,

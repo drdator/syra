@@ -949,7 +949,7 @@ fn the_sampler_plays_a_recording_from_a_file() {
     rig.play(0.7);
     rig.keys(" ");
     rig.play(1.0);
-    assert_eq!(rig.app.items(Tab::Sampler, 0)[9], Item::Param(data().param("sampler.p3.level")));
+    assert_eq!(rig.app.items(Tab::Sampler, 0)[10], Item::Param(data().param("sampler.p3.level")));
     rig.app.set_param(data().param("sampler.p3.level"), 0.0);
     rig.play(0.2);
     rig.keys(" ");
@@ -1006,7 +1006,7 @@ fn the_sampler_plays_a_recording_from_a_file() {
 }
 
 #[test]
-fn the_marks_reverse_fades_and_chop_of_a_sample() {
+fn the_marks_reverse_fades_and_copy_of_a_pad() {
     let mut rig = Rig::new("voltage");
     let (dir, wav) = sample_folder("marks");
     rig.app.load_sample(0, &wav.display().to_string());
@@ -1079,31 +1079,32 @@ fn the_marks_reverse_fades_and_chop_of_a_sample() {
     rig.keys(" ");
     rig.play(0.5);
 
-    // Chop: four slices of what it plays, on pads 1 to 4, in the order they play.
+    // Copy pad and Paste pad: the sample, how it plays it and its knobs, onto another pad.
     rig.key(KeyCode::Tab);
     rig.key(KeyCode::Down);
-    assert_eq!(rig.app.selected_item(0), Some(Item::Play(Play::Chop)));
-    rig.keys("-");
-    assert_eq!(rig.app.chop_slices, 2);
-    rig.keys("==");
-    assert_eq!(rig.app.chop_slices, 8);
-    rig.keys("-");
+    assert_eq!(rig.app.selected_item(0), Some(Item::Play(Play::Copy)));
+    rig.app.edit(Tag::Once, |song| song.set_param(data().param("sampler.p1.tune"), 0.8));
     rig.key(KeyCode::Enter);
-    let names: Vec<_> = (0..5).map(|p| rig.app.pad_name(p)).collect();
-    assert_eq!(names, ["1 My Tone 1", "2 My Tone 2", "3 My Tone 3", "4 My Tone 4", "Pad 5"]);
-    // Reversed, the first slice is the one at the end.
-    assert_eq!((s(&rig, 0).mark_in, s(&rig, 0).mark_out), (10_545, 13_020));
-    assert_eq!((s(&rig, 3).mark_in, s(&rig, 3).mark_out), (3120, 5595));
-    assert_eq!((s(&rig, 0).fade_in, s(&rig, 0).fade_out, s(&rig, 3).fade_out), (286, 26, 26));
-    // As the web app chops it.
-    assert_eq!(s(&rig, 1).play_json(), ",\"in\":8070,\"out\":10545,\"reverse\":true,\"fadeIn\":26,\"fadeOut\":26");
+    assert_eq!(rig.app.status.as_ref().unwrap().0, "Copied pad 1: My Tone");
+    let copied = s(&rig, 0);
+    rig.app.paste_pad(3);
+    assert_eq!(s(&rig, 3), copied);
+    assert_eq!(rig.app.param("sampler.p4.tune"), 0.8);
+    assert_eq!(rig.app.pad_name(3), "4 My Tone");
+    assert!(rig.app.song.to_json().contains("\"in\":3120,\"reverse\":true"));
+    // One undo step takes it all back.
     rig.keys("z");
-    assert!(rig.app.song.samples[1].is_none());
-    // From pad 6, four slices do not fit.
-    rig.app.load_sample(5, &wav.display().to_string());
-    rig.app.chop(5, 4);
-    assert!(rig.app.status.as_ref().unwrap().1);
-    assert!(rig.app.song.samples[6].is_none());
+    assert!(rig.app.song.samples[3].is_none());
+    assert_eq!(rig.app.param("sampler.p4.tune"), 0.5);
+    // Enter on Paste pad puts it on the pad under the cursor.
+    rig.key(KeyCode::Down);
+    assert_eq!(rig.app.selected_item(0), Some(Item::Play(Play::Paste)));
+    assert!(rig.screen(100, 40).join("\n").contains("Enter: My Tone"));
+    rig.key(KeyCode::Enter);
+    assert_eq!(rig.app.status.as_ref().unwrap().0, "Pasted My Tone on pad 1");
+    // A pad without a sample is not copied.
+    rig.app.copy_pad(6);
+    assert_eq!(rig.app.pad_clip.as_ref().map(|c| c.0.name.as_str()), Some("My Tone"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

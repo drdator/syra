@@ -73,7 +73,7 @@ export function DrumModule(props: { device: DrumId }) {
         class="tool"
         aria-pressed={view() === 'sample'}
         data-view="sample"
-        title="The sample on the picked pad, large: where it is played from and to, its fades, reverse, and chopping it across pads"
+        title="The sample on the picked pad, large: where it is played from and to, its fades and reverse, and copying it to another pad"
         onClick={() => setView('sample')}
       >
         Sample

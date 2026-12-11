@@ -5,9 +5,7 @@ import {
   MAX_SAMPLE_FRAMES,
   MAX_SAMPLE_SECONDS,
   SAMPLE_RATE,
-  MAX_CHOP,
   audioFromWav,
-  chopSample,
   isSampleId,
   normSamples,
   packFrames,
@@ -269,26 +267,6 @@ describe('how a pad plays its sample', () => {
     expect(sampleRegion(base)).toEqual({ from: 0, to: 1000 });
     // A song keeps it so: normSamples brings any ref to this form.
     expect(normSamples([{ ...base, out: 400, in: -5, fadeIn: '3' }])![0]).toEqual({ ...base, out: 400 });
-  });
-
-  it('chops the part it plays into slices of the same length, in the order they play', () => {
-    const ref = sampleRefWith(base, { in: 100, out: 900, fit: 16, fadeIn: 10, fadeOut: 20 });
-    const four = chopSample(ref, 4)!;
-    expect(four.map((s) => [s.in, s.out])).toEqual([[100, 300], [300, 500], [500, 700], [700, 900]]);
-    // Each slice is fitted to its part of the fit; the fades of the whole stay at its ends, and
-    // every cut gets a millisecond.
-    expect(four.map((s) => s.fit)).toEqual([4, 4, 4, 4]);
-    expect(four.map((s) => [s.fadeIn, s.fadeOut])).toEqual([[10, 26], [26, 26], [26, 26], [26, 20]]);
-    expect(four.every((s) => s.id === base.id && s.name === 'loop')).toBe(true);
-    // A fit that does not divide is let go; reversed, the first slice is the one at the Out mark.
-    const back = chopSample({ ...ref, fit: 5, reverse: true }, 2)!;
-    expect(back.map((s) => [s.in, s.out, s.reverse, s.fit])).toEqual([[500, 900, true, undefined], [100, 500, true, undefined]]);
-    expect(back[0].fadeIn).toBe(10);
-    // Not into one, more than MAX_CHOP, or slices of less than two frames.
-    expect(chopSample(ref, 1)).toBeNull();
-    expect(chopSample(ref, MAX_CHOP + 1)).toBeNull();
-    expect(chopSample(sampleRefWith(base, { in: 0, out: 15 }), 8)).toBeNull();
-    expect(chopSample(sampleRefWith(base, { in: 0, out: 16 }), 8)).toHaveLength(8);
   });
 
   it('is drawn as the lowest and highest frame of each column, zoomed in to a frame', () => {

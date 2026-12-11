@@ -2848,15 +2848,14 @@ describe('the sampler', () => {
     all.click();
     expect(all.disabled).toBe(true);
 
-    // Chop: across this pad and the ones after it, as far as there are pads.
-    const chop = view()!.querySelector<HTMLSelectElement>('[data-action="chop-sample"]')!;
-    expect(Array.from(chop.options, (o) => `${o.text}${o.disabled ? ' (no)' : ''}`)).toEqual(['Chop…', '2 slices', '4 slices', '8 slices']);
-    chop.value = '4';
-    chop.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(spies.chopSample).toHaveBeenLastCalledWith(0, 4);
-    expect(chop.value).toBe('');
+    // Copy and paste: the pad, with how it plays and its knobs, onto another.
+    const copyBtn = () => view()!.querySelector<HTMLButtonElement>('[data-action="copy-pad"]')!;
+    const pasteBtn = () => view()!.querySelector<HTMLButtonElement>('[data-action="paste-pad"]')!;
+    expect(pasteBtn().disabled).toBe(true);
+    copyBtn().click();
+    expect(spies.copyPad).toHaveBeenLastCalledWith(0);
+    expect(spies.notify).toHaveBeenLastCalledWith('info', 'Copied pad 1: Loop.');
     const padMenu = sampler().querySelector<HTMLSelectElement>('.voice-pick select')!;
-    expect(Array.from(padMenu.options, (o) => o.text).slice(0, 5)).toEqual(['1 Loop 1', '2 Loop 2', '3 Loop 3', '4 Loop 4', 'Pad 5']);
     const pickPad = (i: number) => {
       padMenu.selectedIndex = i;
       padMenu.dispatchEvent(new Event('change', { bubbles: true }));
@@ -2864,8 +2863,24 @@ describe('the sampler', () => {
     pickPad(4);
     expect(view()!.querySelector('.sample-title')!.textContent).toBe('Pad 5');
     expect(view()!.querySelector('.sample-view-empty')).not.toBeNull();
+    expect(copyBtn().disabled).toBe(true);
+    expect(pasteBtn().disabled).toBe(false);
+    expect(pasteBtn().title).toContain('Paste Loop on pad 5');
+    pasteBtn().click();
+    expect(spies.pastePad).toHaveBeenLastCalledWith(4);
+    expect(spies.notify).toHaveBeenLastCalledWith('info', 'Pasted Loop on pad 5.');
+    expect(Array.from(padMenu.options, (o) => o.text).slice(0, 5)).toEqual(['1 Loop', 'Pad 2', 'Pad 3', 'Pad 4', '5 Loop']);
+    expect(store.state.song.samples![4]).toEqual(store.state.song.samples![0]);
+    // Over the view, Ctrl or Cmd + C and V do the same.
     pickPad(3);
-    expect(Array.from(view()!.querySelector<HTMLSelectElement>('[data-action="chop-sample"]')!.options, (o) => o.disabled)).toEqual([false, false, false, true]);
+    const view4 = view()!;
+    pointer('pointerenter', view4);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', metaKey: true, bubbles: true, cancelable: true }));
+    expect(spies.pastePad).toHaveBeenLastCalledWith(3);
+    pointer('pointerleave', view4);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(spies.pastePad).toHaveBeenCalledTimes(2);
+    expect(Array.from(padMenu.options, (o) => o.text).slice(0, 5)).toEqual(['1 Loop', 'Pad 2', 'Pad 3', '4 Loop', '5 Loop']);
 
     // A file dropped on the view lands on the pad.
     const e = new Event('drop', { bubbles: true, cancelable: true }) as Event & { dataTransfer?: unknown };

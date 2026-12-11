@@ -1,9 +1,10 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from 'solid-js';
-import { MAX_CHOP, chopSample, sampleBank, sampleColumns, sampleRegion, type SampleRef } from '../../model/samples';
-import { PAD_COUNT, PAD_IDS } from '../../model/ids';
+import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from 'solid-js';
+import { sampleBank, sampleColumns, sampleRegion, type SampleRef } from '../../model/samples';
+import { PAD_IDS } from '../../model/ids';
 import type { ParamId } from '../../model/params';
 import { useStore } from '../ctx';
-import { Eraser, FolderIcon, Minus, Plus } from '../icons';
+import { isTyping } from '../format';
+import { CopyIcon, Eraser, FolderIcon, Minus, Plus, PasteIcon } from '../icons';
 import { audioFile } from '../sampleFile';
 import { loadSampleFile } from './SampleSlot';
 
@@ -268,10 +269,45 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     </Show>
   );
 
+  // Copy and paste of the pad, by the buttons or, over the view, Ctrl or Cmd + C and V.
+  const copy = () => {
+    if (!data()) return;
+    actions.copyPad(props.pad);
+    actions.notify('info', `Copied pad ${props.pad + 1}: ${ref()!.name || 'its sample'}.`);
+  };
+  const paste = () => {
+    const name = state.padClip;
+    if (!name) {
+      actions.notify('info', 'Nothing to paste here: copy a pad first.');
+      return;
+    }
+    actions.pastePad(props.pad);
+    actions.notify('info', `Pasted ${name} on pad ${props.pad + 1}.`);
+  };
+  let viewEl!: HTMLDivElement;
+  let over = false;
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented) return;
+      const key = e.key.toLowerCase();
+      if ((key !== 'c' && key !== 'v') || isTyping(e)) return;
+      if (key === 'c' && window.getSelection()?.toString()) return;
+      if (!over && !viewEl.contains(document.activeElement)) return;
+      e.preventDefault();
+      if (key === 'c') copy();
+      else paste();
+    };
+    window.addEventListener('keydown', onKey);
+    onCleanup(() => window.removeEventListener('keydown', onKey));
+  });
+
   return (
     <div
+      ref={viewEl}
       class="sample-view"
       data-sample-view={props.pad}
+      onPointerEnter={() => (over = true)}
+      onPointerLeave={() => (over = false)}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -315,31 +351,35 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
             <span class="lamp" aria-hidden="true" />
             <span class="tgl-name">Reverse</span>
           </button>
-          <label class="pselect sample-chop" title="Cut the part the pad plays into slices of the same length, and put them on this pad and the ones after it, in the order they play">
-            <span class="pselect-box">
-              <select
-                aria-label={`Chop the sample on pad ${props.pad + 1} across pads`}
-                data-action="chop-sample"
-                onChange={(e) => {
-                  const n = Number(e.currentTarget.value);
-                  e.currentTarget.value = '';
-                  if (n) actions.chopSample(props.pad, n);
-                }}
-              >
-                <option value="" selected>
-                  Chop…
-                </option>
-                <For each={[2, 4, 8].filter((n) => n <= MAX_CHOP)}>
-                  {(n) => (
-                    <option value={String(n)} disabled={props.pad + n > PAD_COUNT || !chopSample(ref()!, n)}>
-                      {`${n} slices`}
-                    </option>
-                  )}
-                </For>
-              </select>
-            </span>
-          </label>
         </Show>
+        <span class="tool-group">
+          <button
+            type="button"
+            class="tool icon-tool"
+            data-action="copy-pad"
+            title={`Copy pad ${props.pad + 1}: its sample, how it plays it and its knobs (Ctrl or Cmd + C over the view)`}
+            aria-label={`Copy pad ${props.pad + 1}`}
+            disabled={!data()}
+            onClick={copy}
+          >
+            <CopyIcon />
+          </button>
+          <button
+            type="button"
+            class="tool icon-tool"
+            data-action="paste-pad"
+            title={
+              state.padClip
+                ? `Paste ${state.padClip} on pad ${props.pad + 1}, with how it plays and its knobs (Ctrl or Cmd + V over the view)`
+                : 'Copy a pad first, then paste it on another'
+            }
+            aria-label={`Paste on pad ${props.pad + 1}`}
+            disabled={!state.padClip}
+            onClick={paste}
+          >
+            <PasteIcon />
+          </button>
+        </span>
         <span class="tool-group">
           <SampleLoad pad={props.pad} icon />
           <Show when={ref()}>

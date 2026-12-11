@@ -21,6 +21,7 @@ import {
   DEVICE_IDS,
   KIT_VOICES,
   PAD_COUNT,
+  PAD_VOICE_PARAMS,
   MAX_SONG_BARS,
   MAX_STEPS,
   MAX_SECTION_NAME,
@@ -92,11 +93,9 @@ import { browserSampleStore, type SampleStore } from './sampleStore';
 import { songFromFile, songToFile } from '../model/file';
 import {
   MAX_SAMPLE_FRAMES,
-  MAX_SAMPLE_NAME,
   MAX_SAMPLE_RATE,
   MIN_SAMPLE_RATE,
   SAMPLE_EDIT_KEYS,
-  chopSample as chopModel,
   isFitSteps,
   sampleBank,
   sampleRef,
@@ -202,6 +201,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     doc: 0,
     sampleRev: 0,
     clipboard: null,
+    padClip: null,
     settingsClip: null,
     exportProgress: null,
     notice: null,
@@ -1725,23 +1725,47 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
   }
 
   /**
-   * Cut the part of a pad's recording that it plays into `slices` (2..MAX_CHOP) of the same
-   * length, and put them on this pad and the ones after it, in the order they play (model
-   * chopSample). The pads must be there; what was on them is replaced. One undo step.
+   * A pad copied with copyPad: its recording, how it plays it and its knobs. Kept in this window
+   * only (the audio of a recording is too much for the storage the windows share).
    */
-  function chopSample(pad: number, slices: number) {
+  let padClip: { ref: SampleRef; data: SampleData; knobs: Partial<Record<string, number>> } | null = null;
+
+  /** The knobs of a pad, by their name and their control. */
+  const padKnobs = (pad: number) => PAD_VOICE_PARAMS.p1.map((name) => [name, `sampler.p${pad + 1}.${name}` as ParamId] as const);
+
+  /** Copy a pad: its recording, how it plays it (marks, fit, direction, fades) and its knobs. */
+  function copyPad(pad: number) {
     if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
-    const had = unwrap(state.song).samples?.[pad];
-    if (!had || pad + slices > PAD_COUNT) return;
-    const parts = chopModel(had, slices);
-    if (!parts) return;
-    checkpoint();
-    closeGroup();
-    const width = String(slices).length;
-    putSamples(
-      new Map(parts.map((ref, k) => [pad + k, { ...ref, name: `${had.name.slice(0, MAX_SAMPLE_NAME - width - 1)} ${k + 1}` }] as const)),
-    );
+    const ref = unwrap(state.song).samples?.[pad];
+    const data = ref ? sampleBank.get(ref.id) : undefined;
+    if (!ref || !data) return;
+    const knobs: Partial<Record<string, number>> = {};
+    for (const [name, id] of padKnobs(pad)) knobs[name] = state.live[id];
+    padClip = { ref: { ...ref }, data, knobs };
+    setState('padClip', ref.name || 'Sample');
+  }
+
+  /** Put the copied pad on a pad, in place of what is there: as one undo step. */
+  function pastePad(pad: number) {
+    if (!padClip || !Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    const key = `paste-pad:${++editCounter}`;
+    checkpoint(key);
+    sampleBank.add(padClip.data);
+    putSamples(new Map([[pad, { ...padClip.ref }]]));
     setState('sampleRev', (n) => n + 1);
+    // The knobs join the same undo step.
+    paramBatch = key;
+    try {
+      batch(() => {
+        for (const [name, id] of padKnobs(pad)) {
+          const v = padClip!.knobs[name];
+          if (typeof v === 'number' && state.live[id] !== clampParam(id, v)) setParam(id, v);
+        }
+      });
+    } finally {
+      paramBatch = null;
+      closeGroup(key);
+    }
   }
 
   /** The song and the audio of its samples, as the bytes of a song file (model/file.ts). */
@@ -1960,7 +1984,8 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     setSample,
     setSampleFit,
     editSample,
-    chopSample,
+    copyPad,
+    pastePad,
     shareUrl,
     exportWav,
     undo,

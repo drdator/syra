@@ -95,40 +95,6 @@ export function sampleRegion(ref: SampleRef): { from: number; to: number } {
   return { from: ref.in ?? 0, to: ref.out ?? ref.frames };
 }
 
-/** The most pads a sample can be chopped across. */
-export const MAX_CHOP = 8;
-
-/**
- * The part of a recording a pad plays, cut into `slices` of the same length, in the order they
- * play: a SampleRef for each, or null if the part is too short to cut so. Each slice keeps the
- * recording, its direction and, where it divides, its fit; the fades of the whole stay at its
- * ends, and every cut gets a fade of a millisecond each side, so a slice does not click in.
- */
-export function chopSample(ref: SampleRef, slices: number): SampleRef[] | null {
-  if (!Number.isInteger(slices) || slices < 2 || slices > MAX_CHOP) return null;
-  const { from, to } = sampleRegion(ref);
-  if (to - from < slices * 2) return null;
-  const cut = Math.max(1, Math.round(ref.rate / 1000));
-  const fit = ref.fit && ref.fit % slices === 0 ? ref.fit / slices : undefined;
-  const edges = Array.from({ length: slices + 1 }, (_, k) => from + Math.round(((to - from) * k) / slices));
-  const out: SampleRef[] = [];
-  for (let k = 0; k < slices; k++) {
-    // In the order they play: reversed, the first slice is the one at the Out mark.
-    const i = ref.reverse ? slices - 1 - k : k;
-    out.push(
-      sampleRefWith(ref, {
-        fit,
-        in: edges[i],
-        out: edges[i + 1],
-        reverse: ref.reverse,
-        fadeIn: k === 0 ? (ref.fadeIn ?? 0) : cut,
-        fadeOut: k === slices - 1 ? (ref.fadeOut ?? 0) : cut,
-      }),
-    );
-  }
-  return out;
-}
-
 /** The audio of a recording: SAMPLE_BITS-bit frames in the high bits of 16-bit ones. */
 export interface SampleData {
   rate: number;

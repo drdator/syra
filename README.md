@@ -39,7 +39,7 @@ one opens in the others and sounds the same there.
   drum machine's. Any audio file dropped on a pad becomes its sample. Fit stretches a pad's
   sample to the length of the pattern, or a half or a quarter of it, at any tempo, for loops.
   The sampler's Sample view draws the pad's sample large: drag its In and Out marks and its
-  fades, zoom in, play it backwards, or chop it into slices across the pads.
+  fades, zoom in, play it backwards, or copy the pad with its settings to another pad.
 - A filter that is played from its own pattern, on any instrument.
 
 **The sequencer**

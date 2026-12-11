@@ -14,7 +14,6 @@ use crate::data::{data, Kind, DEVICES, DEVICE_NAMES};
 use crate::format::{label, readout};
 use crate::model::SAMPLER_KIT;
 use crate::model::{pattern_name, track_kind, Pattern, TrackKind, BANKS, NOTE_NAMES, SLOTS, STEPS};
-use crate::samples::PADS;
 use crate::scope::{BANDS, CHANNELS};
 
 /// The mixer's channel strips: one for each instrument (the master's row comes after them).
@@ -620,17 +619,20 @@ fn item_text(app: &App, item: Item) -> (String, String) {
                 Play::Reverse => ("Reverse".into(), if s.is_some_and(|s| s.reverse) { "On" } else { "Off" }.into()),
                 Play::FadeIn => ("Fade in".into(), ms(s.map_or(0, |s| s.fade_in))),
                 Play::FadeOut => ("Fade out".into(), ms(s.map_or(0, |s| s.fade_out))),
-                Play::Chop => (
-                    "Chop".into(),
+                Play::Copy => (
+                    "Copy pad".into(),
                     match s {
-                        Some(_) if app.pad() + app.chop_slices <= PADS => format!(
-                            "{} slices  Enter: pads {}-{}",
-                            app.chop_slices,
-                            app.pad() + 1,
-                            app.pad() + app.chop_slices
-                        ),
-                        Some(_) => format!("{} slices: too few pads", app.chop_slices),
-                        None => "-".into(),
+                        Some(s) if s.audio.is_some() => "Enter: its sample and knobs".into(),
+                        _ => "-".into(),
+                    },
+                ),
+                Play::Paste => (
+                    "Paste pad".into(),
+                    match &app.pad_clip {
+                        Some((s, _)) => {
+                            format!("Enter: {}", if s.name.is_empty() { "the copied pad" } else { &s.name })
+                        }
+                        None => "nothing copied".into(),
                     },
                 ),
             }
@@ -1221,9 +1223,9 @@ pub const HELP: &[&str] = &[
     "                   quarter of it, at any tempo (Off, 1, 1/2, 1/4 in turn)",
     "  - =  _ +         on In and Out: move the part of the sample the pad plays",
     "                   (10 ms; 100 ms with _ +); on the fades, a millisecond (10)",
-    "  Enter            on Reverse: play it backwards; on Chop: cut what the pad",
-    "                   plays into slices (- = for 2, 4 or 8), on this pad and on",
-    "                   the ones after it. Backspace puts a line back as it was.",
+    "  Enter            on Reverse: play it backwards; on Copy pad: copy the pad,",
+    "                   its sample and its knobs; on Paste pad: put it on the pad",
+    "                   under the cursor. Backspace puts a line back as it was.",
     "",
     "THE MIXER",
     "  arrows           move          - =  _ +   turn",

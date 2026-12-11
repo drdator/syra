@@ -1528,17 +1528,7 @@ span.audio-chip {
   font-weight: 700;
 }
 
-.sample-chop select {
-  width: 86px;
-  min-width: 0;
-  height: 24px;
-  padding-left: 8px;
-  font-size: 11.5px;
-}
 
-.sample-chop .pselect-box::after {
-  top: 7px;
-}
 
 .sample-tools .tgl {
   height: 24px;

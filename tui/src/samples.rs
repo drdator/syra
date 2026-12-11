@@ -123,36 +123,6 @@ impl Sample {
         }
         out
     }
-
-    /// The part between the marks cut into `slices` of the same length, in the order they play,
-    /// as the web app's chopSample does: each keeps the recording, its direction and, where it
-    /// divides, its fit; the fades of the whole stay at its ends, and every cut gets a fade of a
-    /// millisecond each side. None if that is not 2..=8 slices of two frames or more.
-    pub fn chopped(&self, slices: usize) -> Option<Vec<Sample>> {
-        let length = self.mark_out - self.mark_in;
-        if !(2..=8).contains(&slices) || length < slices * 2 {
-            return None;
-        }
-        let cut = ((self.rate as f64 / 1000.0).round() as usize).max(1);
-        let fit = if self.fit > 0 && self.fit.is_multiple_of(slices) { self.fit / slices } else { 0 };
-        let edge = |k: usize| self.mark_in + ((length * k) as f64 / slices as f64).round() as usize;
-        Some(
-            (0..slices)
-                .map(|k| {
-                    let i = if self.reverse { slices - 1 - k } else { k };
-                    Sample {
-                        fit,
-                        mark_in: edge(i),
-                        mark_out: edge(i + 1),
-                        fade_in: if k == 0 { self.fade_in } else { cut },
-                        fade_out: if k == slices - 1 { self.fade_out } else { cut },
-                        ..self.clone()
-                    }
-                    .normalized()
-                })
-                .collect(),
-        )
-    }
 }
 
 /// The id of a recording: two 32-bit hashes of its rate and frames, as the web app makes it.
