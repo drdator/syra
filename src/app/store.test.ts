@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ParamId } from '../model/params';
 import { createEffect, createRoot } from 'solid-js';
 import { unwrap } from 'solid-js/store';
 import { createAppStore, AUTOSAVE_KEY, CLIPBOARD_KEY, SETTINGS_KEY, type StoreOptions } from './index';
@@ -2425,6 +2426,98 @@ describe('the sampler', () => {
     expect(s.song.samples![0]).toEqual(ref);
     a.redo();
     expect(s.song.samples![0]!.fit).toBe(8);
+  });
+
+  it('how a pad plays its sample is changed field by field; a drag of one mark is one undo step', () => {
+    vi.useFakeTimers();
+    try {
+      const { a, s, engine } = setup({ song: createEmptySong() });
+      const loop = tone(300);
+      a.editSample(0, { in: 10 }); // no sample there
+      expect(s.song.samples).toBeUndefined();
+      a.setSample(0, { name: 'loop', data: loop });
+      const ref = { id: sampleId(loop), name: 'loop', rate: SAMPLE_RATE, frames: 800 };
+      // A drag: many changes of the In mark in a quick run.
+      for (const f of [10, 40, 80, 120]) a.editSample(0, { in: f });
+      expect(s.song.samples![0]).toEqual({ ...ref, in: 120 });
+      expect(engine.callsOf('setSample').at(-1)).toEqual([0, { ...ref, in: 120 }]);
+      vi.advanceTimersByTime(1000);
+      a.editSample(0, { out: 700, reverse: true, fadeIn: 30 });
+      vi.advanceTimersByTime(1000);
+      a.editSample(0, { fadeOut: 900 }); // more than is played: cut to what is left
+      expect(s.song.samples![0]).toEqual({ ...ref, in: 120, out: 700, reverse: true, fadeIn: 30, fadeOut: 550 });
+      expect(songProblems(unwrap(s.song))).toEqual([]);
+      // Null puts a field back as it is plainly; what is not one of them is passed by.
+      vi.advanceTimersByTime(1000);
+      a.editSample(0, { reverse: null, fadeOut: null, name: 'x' } as never);
+      expect(s.song.samples![0]).toEqual({ ...ref, in: 120, out: 700, fadeIn: 30 });
+      a.undo();
+      expect(s.song.samples![0]!.reverse).toBe(true);
+      a.undo();
+      a.undo();
+      expect(s.song.samples![0]).toEqual({ ...ref, in: 120 });
+      a.undo();
+      expect(s.song.samples![0]).toEqual(ref);
+      // Another recording on the pad is played plainly (only a fit stays).
+      a.editSample(0, { in: 50, fit: 4 });
+      a.setSample(0, { name: 'other', data: tone(500) });
+      expect(s.song.samples![0]).toMatchObject({ name: 'other', fit: 4 });
+      expect(s.song.samples![0]!.in).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a pad is copied with how it plays and its knobs, and pasted on another as one undo step', () => {
+    const { a, s, engine } = setup({ song: createEmptySong() });
+    const loop = tone(300, 8000);
+    // A pad without a sample is not copied: there is nothing to paste.
+    a.copyPad(1);
+    expect(s.padClip).toBeNull();
+    a.pastePad(4);
+    expect(s.song.samples).toBeUndefined();
+
+    a.setSample(1, { name: 'loop', data: loop });
+    a.editSample(1, { in: 800, reverse: true, fadeOut: 40, fit: 8 });
+    a.setParam('sampler.p2.tune', 0.75);
+    a.setParam('sampler.p2.decay', 0.3);
+    a.setSample(4, { name: 'kept', data: tone(900) });
+    a.setParam('sampler.p5.level', 0.2);
+    a.copyPad(1);
+    expect(s.padClip).toBe('loop');
+    const copied = s.song.samples![1]!;
+    // What is copied is what the pad was then: a later change of it is not pasted.
+    a.editSample(1, { reverse: null });
+    a.setParam('sampler.p2.tune', 0.1);
+
+    engine.calls.length = 0;
+    a.pastePad(4);
+    expect(s.song.samples![4]).toEqual(copied);
+    expect(s.song.samples![1]!.reverse).toBeUndefined();
+    expect(['level', 'tune', 'start', 'decay'].map((k) => s.live[`sampler.p5.${k}` as ParamId])).toEqual([
+      s.live['sampler.p2.level'],
+      0.75,
+      s.live['sampler.p2.start'],
+      0.3,
+    ]);
+    expect(engine.callsOf('setSample')).toEqual([[4, copied]]);
+    expect(songProblems(unwrap(s.song))).toEqual([]);
+    // One step back: the pad as it was, its sample and its knobs.
+    a.undo();
+    expect(s.song.samples![4]!.name).toBe('kept');
+    expect(s.live['sampler.p5.level']).toBe(0.2);
+    expect(s.live['sampler.p5.tune']).not.toBe(0.75);
+    a.redo();
+    expect(s.song.samples![4]).toEqual(copied);
+    // On an empty pad too, and on the same pad again; the copy stays for another paste.
+    a.pastePad(7);
+    a.pastePad(1);
+    expect(s.song.samples![7]).toEqual(copied);
+    expect(s.song.samples![1]).toEqual(copied);
+    expect(s.padClip).toBe('loop');
+    a.pastePad(99);
+    a.copyPad(-1);
+    expect(s.padClip).toBe('loop');
   });
 
   it('takes only what is a sample, on a pad there is', () => {

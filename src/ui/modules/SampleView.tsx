@@ -1,0 +1,504 @@
+import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from 'solid-js';
+import { sampleBank, sampleColumns, sampleRegion, type SampleRef } from '../../model/samples';
+import { PAD_IDS } from '../../model/ids';
+import type { ParamId } from '../../model/params';
+import { useStore } from '../ctx';
+import { isTyping } from '../format';
+import { CopyIcon, Eraser, FolderIcon, Minus, Plus, PasteIcon } from '../icons';
+import { audioFile } from '../sampleFile';
+import { loadSampleFile } from './SampleSlot';
+
+/** The fewest frames the view shows across, zoomed in all the way. */
+const MIN_SPAN = 48;
+
+const seconds = (frames: number, rate: number) => `${(frames / rate).toFixed(3)} s`;
+const millis = (frames: number, rate: number) => `${Math.round((1000 * frames) / rate)} ms`;
+
+/**
+ * The sampler's window in its Sample view: the recording on the picked pad, drawn large, with the
+ * marks of how the pad plays it.
+ *
+ *  - In and Out: the part of the recording the pad plays. Dragged, or moved with the arrow keys
+ *    (a millisecond; ten with Shift; a frame with Alt).
+ *  - The fades, a handle each inside the part, at the end of each fade: dragged the same way.
+ *    They are in the order the pad plays, so reversed the fade in is at the Out mark.
+ *  - Where a hit starts (the pad's Start knob), as a line.
+ *
+ * Ctrl or Cmd and the wheel (a pinch on a trackpad) zooms where the pointer is; the wheel sideways
+ * moves along; so does the bar under the recording. A click on the recording plays the pad. A file
+ * dropped on the view lands on the pad.
+ */
+export function SampleView(props: { pad: number; lead?: JSX.Element }) {
+  const store = useStore();
+  const { state, actions } = store;
+  const ref = (): SampleRef | null => state.song.samples?.[props.pad] ?? null;
+  const data = createMemo(() => {
+    void state.sampleRev;
+    const r = ref();
+    return r ? sampleBank.get(r.id) : undefined;
+  });
+  const frames = () => ref()?.frames ?? 0;
+
+  // What is in view: from frame `left`, `span` frames across.
+  const [left, setLeft] = createSignal(0);
+  const [span, setSpan] = createSignal(1);
+  const clampView = (l: number, s: number) => {
+    const n = frames();
+    const sp = Math.min(n, Math.max(Math.min(MIN_SPAN, n), s));
+    setSpan(sp);
+    setLeft(Math.min(Math.max(0, l), n - sp));
+  };
+  const showAll = () => clampView(0, frames());
+  // Another recording (or another pad): all of it in view.
+  createEffect(on(() => ref()?.id + ':' + props.pad, showAll));
+
+  // The size of the drawing, in CSS pixels.
+  // (Only there while the pad has a recording to draw.)
+  let box!: HTMLDivElement;
+  const [size, setSize] = createSignal({ w: 600, h: 200 });
+  const watchBox = (el: HTMLDivElement) => {
+    box = el;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) setSize({ w: Math.round(r.width), h: Math.round(r.height) });
+    };
+    onMount(measure);
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    onCleanup(() => ro.disconnect());
+  };
+
+  const x = (f: number) => ((f - left()) / span()) * size().w;
+  const frameAt = (clientX: number) => {
+    const r = box.getBoundingClientRect();
+    return Math.round(left() + ((clientX - r.left) / (r.width || 1)) * span());
+  };
+
+  const shape = createMemo(() => {
+    const d = data();
+    const { w, h } = size();
+    if (!d) return '';
+    const { lo, hi } = sampleColumns(d.pcm, Math.floor(left()), Math.ceil(left() + span()), w);
+    const mid = h / 2;
+    let path = '';
+    for (let c = 0; c < w; c++) {
+      const top = mid - Math.max(0.5, hi[c] * mid * 0.95);
+      const bottom = mid - Math.min(-0.5, lo[c] * mid * 0.95);
+      path += `M${c + 0.5} ${top.toFixed(1)}V${bottom.toFixed(1)}`;
+    }
+    return path;
+  });
+
+  // The marks, in frames of the recording.
+  const region = () => (ref() ? sampleRegion(ref()!) : { from: 0, to: 0 });
+  const rev = () => !!ref()?.reverse;
+  const fadeIn = () => ref()?.fadeIn ?? 0;
+  const fadeOut = () => ref()?.fadeOut ?? 0;
+  /** Where the sound starts playing and where it stops, in the recording, and the way it goes. */
+  const playFrom = () => (rev() ? region().to : region().from);
+  const playTo = () => (rev() ? region().from : region().to);
+  const dir = () => (rev() ? -1 : 1);
+  const startLine = () => {
+    const { from, to } = region();
+    const knob = state.live[`sampler.${PAD_IDS[props.pad]}.start` as ParamId] ?? 0;
+    const p = Math.floor(knob * 0.95 * (to - from - 1));
+    return rev() ? to - 1 - p : from + p;
+  };
+
+  type Mark = 'in' | 'out' | 'fadeIn' | 'fadeOut';
+  /** Put a mark at a frame, kept where it makes sense. */
+  const place = (mark: Mark, f: number) => {
+    const r = ref();
+    if (!r) return;
+    const { from, to } = region();
+    const len = to - from;
+    if (mark === 'in') {
+      const v = Math.min(Math.max(0, f), to - 2);
+      actions.editSample(props.pad, { in: v === 0 ? null : v });
+    } else if (mark === 'out') {
+      const v = Math.max(Math.min(r.frames, f), from + 2);
+      actions.editSample(props.pad, { out: v === r.frames ? null : v });
+    } else if (mark === 'fadeIn') {
+      const v = Math.min(Math.max(0, dir() * (f - playFrom())), len - fadeOut());
+      actions.editSample(props.pad, { fadeIn: v || null });
+    } else {
+      const v = Math.min(Math.max(0, dir() * (playTo() - f)), len - fadeIn());
+      actions.editSample(props.pad, { fadeOut: v || null });
+    }
+  };
+  const markAt = (mark: Mark) =>
+    mark === 'in' ? region().from : mark === 'out' ? region().to : mark === 'fadeIn' ? playFrom() + dir() * fadeIn() : playTo() - dir() * fadeOut();
+
+  const drag = (mark: Mark) => (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget as HTMLElement;
+    el.focus();
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic events (tests) have no pointer to capture.
+    }
+    // Where on the handle it was taken, so the mark does not jump to the pointer.
+    const grip = frameAt(e.clientX) - markAt(mark);
+    const move = (m: PointerEvent) => place(mark, frameAt(m.clientX) - grip);
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  };
+  const nudge = (mark: Mark) => (e: KeyboardEvent) => {
+    const r = ref();
+    if (!r) return;
+    const ms = Math.max(1, Math.round(r.rate / 1000));
+    const by = e.altKey ? 1 : e.shiftKey ? 10 * ms : ms;
+    // The fades grow inwards: towards the middle of what is played.
+    const sign = mark === 'fadeIn' ? dir() : mark === 'fadeOut' ? -dir() : 1;
+    let f: number | null = null;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') f = markAt(mark) - by;
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') f = markAt(mark) + by;
+    else if (e.key === 'Home') f = mark === 'in' || mark === 'out' ? 0 : markAt(mark) - sign * r.frames;
+    else if (e.key === 'End') f = mark === 'in' || mark === 'out' ? r.frames : markAt(mark) + sign * r.frames;
+    if (f === null) return;
+    e.preventDefault();
+    place(mark, f);
+  };
+
+  const onWheel = (e: WheelEvent) => {
+    if (!data()) return;
+    const n = frames();
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const at = frameAt(e.clientX);
+      const s = span() * Math.exp(e.deltaY * 0.01);
+      const sp = Math.min(n, Math.max(Math.min(MIN_SPAN, n), s));
+      clampView(at - ((at - left()) / span()) * sp, sp);
+      return;
+    }
+    const dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+    if (!dx || span() >= n) return;
+    e.preventDefault();
+    clampView(left() + (dx / size().w) * span(), span());
+  };
+  const zoom = (by: number) => {
+    const mid = left() + span() / 2;
+    const sp = span() * by;
+    clampView(mid - sp / 2, sp);
+  };
+  /** In view: the part the pad plays, with a little on each side. */
+  const zoomToPart = () => {
+    const { from, to } = region();
+    const pad = (to - from) * 0.05;
+    clampView(from - pad, to - from + 2 * pad);
+  };
+
+  // The bar under the recording: where the view is in the whole, and a handle to move it.
+  let track!: HTMLDivElement;
+  const onBarDown = (e: PointerEvent) => {
+    if (e.button !== 0 || !data()) return;
+    e.preventDefault();
+    const r = track.getBoundingClientRect();
+    const n = frames();
+    const at = (cx: number) => ((cx - r.left) / (r.width || 1)) * n;
+    const inThumb = at(e.clientX) >= left() && at(e.clientX) <= left() + span();
+    const grip = inThumb ? at(e.clientX) - left() : span() / 2;
+    clampView(at(e.clientX) - grip, span());
+    const el = e.currentTarget as HTMLElement;
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // As above.
+    }
+    const move = (m: PointerEvent) => clampView(at(m.clientX) - grip, span());
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  };
+
+  const pick = (list: FileList | null | undefined) => {
+    const file = audioFile(list);
+    if (file) void loadSampleFile(store, props.pad, file);
+    else if (list && list.length) actions.notify('error', 'That is not an audio file.');
+  };
+
+  /** A fade from silence at `edge` to the full sound at `full`, drawn around the middle line. */
+  const fade = (edge: number, full: number) => {
+    const { h } = size();
+    const [e, f, m] = [x(edge), x(full), h / 2];
+    return (
+      <>
+        <polygon class="sample-fade" points={`${e},0 ${f},0 ${e},${m}`} />
+        <polygon class="sample-fade" points={`${e},${h} ${f},${h} ${e},${m}`} />
+        <polyline class="sample-fade-line" points={`${f},0 ${e},${m} ${f},${h}`} />
+      </>
+    );
+  };
+
+  const pct = (f: number) => `${(x(f) / size().w) * 100}%`;
+  const rate = () => ref()?.rate ?? 1;
+  const visible = (f: number) => f >= left() - 1 && f <= left() + span() + 1;
+
+  const mark = (m: Mark, name: string, value: () => number, text: () => string) => (
+    <Show when={visible(markAt(m))}>
+      <div
+        class={`sample-mark mark-${m}`}
+        style={{ left: pct(markAt(m)) }}
+        role="slider"
+        tabIndex={0}
+        aria-label={name}
+        aria-valuemin={0}
+        aria-valuemax={frames()}
+        aria-valuenow={value()}
+        aria-valuetext={text()}
+        title={`${name}: ${text()}. Drag it, or use the arrow keys (Shift: 10 ms, Alt: a frame).`}
+        data-mark={m}
+        onPointerDown={drag(m)}
+        onKeyDown={nudge(m)}
+      >
+        <span class="mark-grip" aria-hidden="true">
+          {m === 'in' ? 'In' : m === 'out' ? 'Out' : ''}
+        </span>
+      </div>
+    </Show>
+  );
+
+  // Copy and paste of the pad, by the buttons or, over the view, Ctrl or Cmd + C and V.
+  const copy = () => {
+    if (!data()) return;
+    actions.copyPad(props.pad);
+    actions.notify('info', `Copied pad ${props.pad + 1}: ${ref()!.name || 'its sample'}.`);
+  };
+  const paste = () => {
+    const name = state.padClip;
+    if (!name) {
+      actions.notify('info', 'Nothing to paste here: copy a pad first.');
+      return;
+    }
+    actions.pastePad(props.pad);
+    actions.notify('info', `Pasted ${name} on pad ${props.pad + 1}.`);
+  };
+  let viewEl!: HTMLDivElement;
+  let over = false;
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented) return;
+      const key = e.key.toLowerCase();
+      if ((key !== 'c' && key !== 'v') || isTyping(e)) return;
+      if (key === 'c' && window.getSelection()?.toString()) return;
+      if (!over && !viewEl.contains(document.activeElement)) return;
+      e.preventDefault();
+      if (key === 'c') copy();
+      else paste();
+    };
+    window.addEventListener('keydown', onKey);
+    onCleanup(() => window.removeEventListener('keydown', onKey));
+  });
+
+  return (
+    <div
+      ref={viewEl}
+      class="sample-view"
+      data-sample-view={props.pad}
+      onPointerEnter={() => (over = true)}
+      onPointerLeave={() => (over = false)}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        pick(e.dataTransfer?.files);
+      }}
+    >
+      <div class="pattern-tools sample-tools" role="group" aria-label="Sample tools">
+        {props.lead}
+        <span class="sample-title">
+          Pad {props.pad + 1}
+          <Show when={ref()}>
+            : <b>{ref()!.name || 'Sample'}</b>
+          </Show>
+        </span>
+        <span class="tool-spacer" />
+        <Show when={data()}>
+          <span class="tool-group">
+            <button type="button" class="tool icon-tool" data-action="zoom-out" title="Zoom out" aria-label="Zoom out" disabled={span() >= frames()} onClick={() => zoom(2)}>
+              <Minus />
+            </button>
+            <button type="button" class="tool icon-tool" data-action="zoom-in" title="Zoom in" aria-label="Zoom in" disabled={span() <= Math.min(MIN_SPAN, frames())} onClick={() => zoom(0.5)}>
+              <Plus />
+            </button>
+            <button type="button" class="tool" data-action="zoom-part" title="Zoom to the part the pad plays, from In to Out" onClick={zoomToPart}>
+              In–Out
+            </button>
+            <button type="button" class="tool" data-action="zoom-all" title="Show all of the recording" disabled={span() >= frames()} onClick={showAll}>
+              All
+            </button>
+          </span>
+          <button
+            type="button"
+            class="tgl"
+            classList={{ on: rev() }}
+            role="switch"
+            aria-checked={rev()}
+            data-action="reverse-sample"
+            title="Play the sample backwards, from the Out mark to the In mark"
+            onClick={() => actions.editSample(props.pad, { reverse: rev() ? null : true })}
+          >
+            <span class="lamp" aria-hidden="true" />
+            <span class="tgl-name">Reverse</span>
+          </button>
+        </Show>
+        <span class="tool-group">
+          <button
+            type="button"
+            class="tool icon-tool"
+            data-action="copy-pad"
+            title={`Copy pad ${props.pad + 1}: its sample, how it plays it and its knobs (Ctrl or Cmd + C over the view)`}
+            aria-label={`Copy pad ${props.pad + 1}`}
+            disabled={!data()}
+            onClick={copy}
+          >
+            <CopyIcon />
+          </button>
+          <button
+            type="button"
+            class="tool icon-tool"
+            data-action="paste-pad"
+            title={
+              state.padClip
+                ? `Paste ${state.padClip} on pad ${props.pad + 1}, with how it plays and its knobs (Ctrl or Cmd + V over the view)`
+                : 'Copy a pad first, then paste it on another'
+            }
+            aria-label={`Paste on pad ${props.pad + 1}`}
+            disabled={!state.padClip}
+            onClick={paste}
+          >
+            <PasteIcon />
+          </button>
+        </span>
+        <span class="tool-group">
+          <SampleLoad pad={props.pad} icon />
+          <Show when={ref()}>
+            <button
+              type="button"
+              class="tool icon-tool"
+              data-action="view-clear-sample"
+              title={`Take the sample off pad ${props.pad + 1}`}
+              aria-label={`Take the sample off pad ${props.pad + 1}`}
+              onClick={() => actions.setSample(props.pad, null)}
+            >
+              <Eraser />
+            </button>
+          </Show>
+        </span>
+      </div>
+      <Show
+        when={ref() && data()}
+        fallback={
+          <div class="sample-view-empty">
+            <p>
+              {ref()
+                ? `The audio of ${ref()!.name || 'this sample'} is not here: a share link does not carry it. Load it again to hear pad ${props.pad + 1}.`
+                : `Pad ${props.pad + 1} has no sample. Load an audio file, or drop one here: its first five seconds are kept, in mono.`}
+            </p>
+            <SampleLoad pad={props.pad} />
+          </div>
+        }
+      >
+        <div
+          ref={watchBox}
+          class="sample-wave"
+          classList={{ reversed: rev() }}
+          on:wheel={{ handleEvent: onWheel, passive: false }}
+          onPointerDown={(e) => {
+            if (e.button === 0 && e.target === e.currentTarget) actions.auditionDrum('sampler', props.pad);
+          }}
+          title="Click to hear the pad. Ctrl or Cmd and the wheel (or a pinch) zooms; the wheel sideways moves along."
+        >
+          <svg class="sample-wave-svg" viewBox={`0 0 ${size().w} ${size().h}`} preserveAspectRatio="none" aria-hidden="true">
+            <line class="sample-zero" x1="0" x2={size().w} y1={size().h / 2} y2={size().h / 2} />
+            <path class="sample-wave-shape" d={shape()} />
+            {/* Outside the part that is played, stepped back. */}
+            <rect class="sample-outside" x="0" y="0" width={Math.max(0, x(region().from))} height={size().h} />
+            <rect class="sample-outside" x={Math.max(0, x(region().to))} y="0" width={Math.max(0, size().w - x(region().to))} height={size().h} />
+            {/* The fades: the envelope each makes, and what it takes off, above and below. */}
+            <Show when={fadeIn() > 0}>{fade(playFrom(), markAt('fadeIn'))}</Show>
+            <Show when={fadeOut() > 0}>{fade(playTo(), markAt('fadeOut'))}</Show>
+            <line class="sample-start-line" x1={x(startLine())} x2={x(startLine())} y1="0" y2={size().h} />
+          </svg>
+          {mark('in', 'In mark', () => region().from, () => seconds(region().from, rate()))}
+          {mark('out', 'Out mark', () => region().to, () => seconds(region().to, rate()))}
+          {mark('fadeIn', 'Fade in', fadeIn, () => millis(fadeIn(), rate()))}
+          {mark('fadeOut', 'Fade out', fadeOut, () => millis(fadeOut(), rate()))}
+        </div>
+        <div ref={track} class="sample-bar" classList={{ none: span() >= frames() }} onPointerDown={onBarDown} aria-hidden="true">
+          <div class="sample-bar-part" style={{ left: `${(region().from / frames()) * 100}%`, width: `${((region().to - region().from) / frames()) * 100}%` }} />
+          <div class="sample-bar-thumb" style={{ left: `${(left() / frames()) * 100}%`, width: `${(span() / frames()) * 100}%` }} />
+        </div>
+        <div class="sample-readouts" aria-live="polite">
+          <span>
+            In <b>{seconds(region().from, rate())}</b>
+          </span>
+          <span>
+            Out <b>{seconds(region().to, rate())}</b>
+          </span>
+          <span>
+            Length <b>{seconds(region().to - region().from, rate())}</b>
+          </span>
+          <span>
+            Fade in <b>{millis(fadeIn(), rate())}</b>
+          </span>
+          <span>
+            Fade out <b>{millis(fadeOut(), rate())}</b>
+          </span>
+          <Show when={rev()}>
+            <span class="sample-reversed">Reversed</span>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  );
+
+}
+
+/** A button that picks an audio file for a pad. */
+export function SampleLoad(props: { pad: number; icon?: boolean }) {
+  const store = useStore();
+  let input!: HTMLInputElement;
+  return (
+    <>
+      <button
+        type="button"
+        class="tool"
+        classList={{ 'icon-tool': !!props.icon }}
+        data-action="view-load-sample"
+        title={`Load an audio file on pad ${props.pad + 1}`}
+        aria-label={`Load an audio file on pad ${props.pad + 1}`}
+        onClick={() => input.click()}
+      >
+        <Show when={props.icon} fallback="Load…">
+          <FolderIcon />
+        </Show>
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.m4a,.ogg,.flac"
+        hidden
+        onChange={(e) => {
+          const file = audioFile(e.currentTarget.files);
+          if (file) void loadSampleFile(store, props.pad, file);
+          else if (e.currentTarget.files?.length) store.actions.notify('error', 'That is not an audio file.');
+          e.currentTarget.value = '';
+        }}
+      />
+    </>
+  );
+}
+

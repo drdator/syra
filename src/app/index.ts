@@ -21,6 +21,7 @@ import {
   DEVICE_IDS,
   KIT_VOICES,
   PAD_COUNT,
+  PAD_VOICE_PARAMS,
   MAX_SONG_BARS,
   MAX_STEPS,
   MAX_SECTION_NAME,
@@ -90,7 +91,19 @@ import type { AppState, AppStore, Actions, Notice, PatternOp } from './types';
 import { fallenMeters } from './meters';
 import { browserSampleStore, type SampleStore } from './sampleStore';
 import { songFromFile, songToFile } from '../model/file';
-import { MAX_SAMPLE_FRAMES, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, isFitSteps, sampleBank, sampleRef, type SampleData, type SampleRef } from '../model/samples';
+import {
+  MAX_SAMPLE_FRAMES,
+  MAX_SAMPLE_RATE,
+  MIN_SAMPLE_RATE,
+  SAMPLE_EDIT_KEYS,
+  isFitSteps,
+  sampleBank,
+  sampleRef,
+  sampleRefWith,
+  type SampleData,
+  type SampleEdit,
+  type SampleRef,
+} from '../model/samples';
 
 export * from './types';
 
@@ -188,6 +201,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     doc: 0,
     sampleRev: 0,
     clipboard: null,
+    padClip: null,
     settingsClip: null,
     exportProgress: null,
     notice: null,
@@ -1670,18 +1684,88 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
 
   /** Fit the recording on a pad to a number of steps, or (null) let Tune set its speed. One undo step. */
   function setSampleFit(pad: number, steps: number | null) {
-    if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
     if (steps !== null && !isFitSteps(steps)) return;
+    editSample(pad, { fit: steps });
+  }
+
+  /** Put new SampleRefs on pads (by pad), as one change of the song's list, and tell the engine. */
+  function putSamples(refs: Map<number, SampleRef | null>) {
     const list = unwrap(state.song).samples;
-    const had = list?.[pad];
-    if (!had || (had.fit ?? null) === steps) return;
-    checkpoint();
-    closeGroup();
-    const ref: SampleRef = { id: had.id, name: had.name, rate: had.rate, frames: had.frames };
-    if (steps !== null) ref.fit = steps;
-    // A new list: the store would merge a new object into the old one, and keep a fit let go.
-    setState('song', 'samples', list!.map((s, i) => (i === pad ? ref : s ? { ...s } : null)));
-    engine.setSample(pad, ref);
+    // A new list: the store would merge a new object into the old one, and keep what was let go.
+    const next = Array.from({ length: PAD_COUNT }, (_, i) => (refs.has(i) ? refs.get(i)! : list?.[i] ? { ...list[i]! } : null));
+    setState('song', 'samples', next.some((s) => s !== null) ? next : undefined);
+    for (const [pad, ref] of refs) engine.setSample(pad, ref);
+  }
+
+  /**
+   * Change how a pad plays its recording: each field given is set, null puts it back as it is
+   * plainly. What makes no sense for the recording is brought inside it (sampleRefWith). Changes
+   * of the same marks or fades of a pad in a quick run (a drag) are one undo step; a change of
+   * the fit or the direction is a step of its own.
+   */
+  function editSample(pad: number, change: { [K in keyof SampleEdit]?: SampleEdit[K] | null }) {
+    if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    const had = unwrap(state.song).samples?.[pad];
+    if (!had || !change || typeof change !== 'object') return;
+    const merged: Record<string, unknown> = { ...had };
+    for (const [k, v] of Object.entries(change)) {
+      if (!SAMPLE_EDIT_KEYS.includes(k as keyof SampleEdit)) continue;
+      if (v === null) delete merged[k];
+      else merged[k] = v;
+    }
+    const ref = sampleRefWith(had, merged);
+    if (JSON.stringify(ref) === JSON.stringify(had)) return;
+    // A mark or a fade is dragged: one step for the drag. A fit or the direction is picked: a
+    // step of its own each time.
+    const picked = 'fit' in change || 'reverse' in change;
+    if (picked) closeGroup();
+    checkpoint(picked ? undefined : `sample:${pad}:${Object.keys(change).sort().join()}`);
+    if (picked) closeGroup();
+    putSamples(new Map([[pad, ref]]));
+  }
+
+  /**
+   * A pad copied with copyPad: its recording, how it plays it and its knobs. Kept in this window
+   * only (the audio of a recording is too much for the storage the windows share).
+   */
+  let padClip: { ref: SampleRef; data: SampleData; knobs: Partial<Record<string, number>> } | null = null;
+
+  /** The knobs of a pad, by their name and their control. */
+  const padKnobs = (pad: number) => PAD_VOICE_PARAMS.p1.map((name) => [name, `sampler.p${pad + 1}.${name}` as ParamId] as const);
+
+  /** Copy a pad: its recording, how it plays it (marks, fit, direction, fades) and its knobs. */
+  function copyPad(pad: number) {
+    if (!Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    const ref = unwrap(state.song).samples?.[pad];
+    const data = ref ? sampleBank.get(ref.id) : undefined;
+    if (!ref || !data) return;
+    const knobs: Partial<Record<string, number>> = {};
+    for (const [name, id] of padKnobs(pad)) knobs[name] = state.live[id];
+    padClip = { ref: { ...ref }, data, knobs };
+    setState('padClip', ref.name || 'Sample');
+  }
+
+  /** Put the copied pad on a pad, in place of what is there: as one undo step. */
+  function pastePad(pad: number) {
+    if (!padClip || !Number.isInteger(pad) || pad < 0 || pad >= PAD_COUNT) return;
+    const key = `paste-pad:${++editCounter}`;
+    checkpoint(key);
+    sampleBank.add(padClip.data);
+    putSamples(new Map([[pad, { ...padClip.ref }]]));
+    setState('sampleRev', (n) => n + 1);
+    // The knobs join the same undo step.
+    paramBatch = key;
+    try {
+      batch(() => {
+        for (const [name, id] of padKnobs(pad)) {
+          const v = padClip!.knobs[name];
+          if (typeof v === 'number' && state.live[id] !== clampParam(id, v)) setParam(id, v);
+        }
+      });
+    } finally {
+      paramBatch = null;
+      closeGroup(key);
+    }
   }
 
   /** The song and the audio of its samples, as the bytes of a song file (model/file.ts). */
@@ -1899,6 +1983,9 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     importSongFile,
     setSample,
     setSampleFit,
+    editSample,
+    copyPad,
+    pastePad,
     shareUrl,
     exportWav,
     undo,

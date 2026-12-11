@@ -321,10 +321,11 @@ function padSample(ref: SampleRef | null | undefined, has: (string | null)[] | u
     if (has) has[pad] = null;
     return null;
   }
-  const fit = ref.fit ? { fit: ref.fit } : {};
-  if (has && has[pad] === ref.id) return { id: ref.id, rate: data.rate, ...fit };
+  // How the pad plays it, as the song says (the ref is in its one form: what is left out is plain).
+  const { id: _id, name: _name, rate: _rate, frames: _frames, ...play } = ref;
+  if (has && has[pad] === ref.id) return { id: ref.id, rate: data.rate, ...play };
   if (has) has[pad] = ref.id;
-  return { id: ref.id, rate: data.rate, data: pcmToBase64(data.pcm), ...fit };
+  return { id: ref.id, rate: data.rate, data: pcmToBase64(data.pcm), ...play };
 }
 
 /**

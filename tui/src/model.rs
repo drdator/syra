@@ -403,23 +403,28 @@ fn read_sample(v: Option<&Value>) -> Option<Sample> {
     let rate = whole("rate").filter(|r| (samples::MIN_RATE as f64..=samples::MAX_RATE as f64).contains(r))?;
     let frames = whole("frames").filter(|f| (2.0..=samples::MAX_FRAMES as f64).contains(f))?;
     let name = field(v, "name").and_then(Value::as_str).unwrap_or("");
-    Some(Sample {
-        id: id.into(),
-        name: name.chars().take(samples::MAX_NAME).collect(),
-        rate: rate as u32,
-        frames: frames as usize,
-        fit: whole("fit").filter(|f| (1.0..=samples::MAX_FIT_STEPS as f64).contains(f)).unwrap_or(0.0) as usize,
-        audio: None,
-    })
+    let frames = frames as usize;
+    let count = |key: &str| whole(key).filter(|x| *x >= 0.0 && *x <= samples::MAX_FRAMES as f64).map(|x| x as usize);
+    Some(
+        Sample {
+            id: id.into(),
+            name: name.chars().take(samples::MAX_NAME).collect(),
+            rate: rate as u32,
+            frames,
+            fit: whole("fit").filter(|f| (1.0..=samples::MAX_FIT_STEPS as f64).contains(f)).unwrap_or(0.0) as usize,
+            mark_in: count("in").unwrap_or(0),
+            mark_out: count("out").unwrap_or(frames),
+            reverse: is_true(field(v, "reverse")),
+            fade_in: count("fadeIn").unwrap_or(0),
+            fade_out: count("fadeOut").unwrap_or(0),
+            audio: None,
+        }
+        .normalized(),
+    )
 }
 
-/// The fit of a recording, as it follows the other fields of one in JSON: nothing when it has none.
-fn fit_json(fit: usize) -> String {
-    if fit > 0 {
-        format!(",\"fit\":{fit}")
-    } else {
-        String::new()
-    }
+fn is_true(v: Option<&Value>) -> bool {
+    matches!(v, Some(Value::Bool(true)))
 }
 
 fn field<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a Value> {
@@ -550,14 +555,14 @@ impl Song {
     /// null, for a pad that is empty or has no audio.
     pub fn pad_json(&self, pad: usize, has: &str) -> String {
         match &self.samples[pad] {
-            Some(Sample { id, rate, fit, audio: Some(_), .. }) if id == has => {
-                format!("{{\"id\":\"{id}\",\"rate\":{rate}{}}}", fit_json(*fit))
+            Some(s @ Sample { id, rate, audio: Some(_), .. }) if id == has => {
+                format!("{{\"id\":\"{id}\",\"rate\":{rate}{}}}", s.play_json())
             }
-            Some(Sample { id, rate, fit, audio: Some(pcm), .. }) => {
+            Some(s @ Sample { id, rate, audio: Some(pcm), .. }) => {
                 format!(
                     "{{\"id\":\"{id}\",\"rate\":{rate},\"data\":\"{}\"{}}}",
                     samples::pcm_base64(pcm),
-                    fit_json(*fit)
+                    s.play_json()
                 )
             }
             _ => "null".into(),
@@ -645,7 +650,7 @@ impl Song {
                             Value::String(s.name.clone()),
                             s.rate,
                             s.frames,
-                            fit_json(s.fit)
+                            s.play_json()
                         );
                     }
                     None => out.push_str("null"),

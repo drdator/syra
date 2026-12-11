@@ -1,5 +1,5 @@
 import { Show, createMemo } from 'solid-js';
-import { MAX_SAMPLE_SECONDS, sampleBank, samplePeaks } from '../../model/samples';
+import { MAX_SAMPLE_SECONDS, sampleBank, samplePeaks, sampleRegion } from '../../model/samples';
 import type { ParamId } from '../../model/params';
 import { PAD_IDS } from '../../model/ids';
 import { useStore } from '../ctx';
@@ -32,7 +32,7 @@ export async function loadSampleFile(store: AppStore, pad: number, file: File): 
  * file for the pad; the cross takes the sample off again. A file dropped here, or on the pad's
  * row in the grid, lands on the pad too.
  */
-export function SampleSlot(props: { pad: number }) {
+export function SampleSlot(props: { pad: number; onOpen?: () => void }) {
   const store = useStore();
   const { state, actions } = store;
   let input!: HTMLInputElement;
@@ -51,7 +51,18 @@ export function SampleSlot(props: { pad: number }) {
     return peaks.map((p, c) => `M${x(c).toFixed(2)} ${(H / 2 - Math.max(0.5, (p * H) / 2)).toFixed(2)}V${(H / 2 + Math.max(0.5, (p * H) / 2)).toFixed(2)}`).join('');
   });
   /** Where a hit starts, along the shape (the pad's Start knob). */
-  const startX = () => (state.live[`sampler.${PAD_IDS[props.pad]}.start` as ParamId] ?? 0) * 0.95 * W;
+  /** The part the pad plays, along the shape (its In and Out marks), and where a hit starts in it. */
+  const part = () => {
+    const r = ref();
+    if (!r) return { a: 0, b: W };
+    const { from, to } = sampleRegion(r);
+    return { a: (from / r.frames) * W, b: (to / r.frames) * W };
+  };
+  const startX = () => {
+    const knob = (state.live[`sampler.${PAD_IDS[props.pad]}.start` as ParamId] ?? 0) * 0.95;
+    const { a, b } = part();
+    return ref()?.reverse ? b - knob * (b - a) : a + knob * (b - a);
+  };
   const seconds = () => {
     const r = ref();
     return r ? r.frames / r.rate : 0;
@@ -60,7 +71,7 @@ export function SampleSlot(props: { pad: number }) {
     const r = ref();
     if (!r) return `Pad ${props.pad + 1} has no sample. Click to pick an audio file, or drop one here: its first ${MAX_SAMPLE_SECONDS} seconds are kept, in mono.`;
     if (!data()) return `${r.name}: the audio of this sample is not here (a share link does not carry it). Load it again to hear the pad.`;
-    return `${r.name}: ${seconds().toFixed(2)} s, ${Math.round(r.rate / 100) / 10} kHz. Click to put another audio file on the pad.`;
+    return `${r.name}: ${seconds().toFixed(2)} s, ${Math.round(r.rate / 100) / 10} kHz. ${props.onOpen ? 'Click to edit it in the Sample view' : 'Click to put another audio file on the pad'}; drop a file here to replace it.`;
   };
   const pick = (list: FileList | null | undefined) => {
     const file = audioFile(list);
@@ -85,12 +96,18 @@ export function SampleSlot(props: { pad: number }) {
           type="button"
           class="sample-load"
           data-action="load-sample"
-          aria-label={ref() ? `Pad ${props.pad + 1}: ${ref()!.name || 'sample'}. Load another audio file` : `Load an audio file on pad ${props.pad + 1}`}
-          onClick={() => input.click()}
+          aria-label={
+            ref()
+              ? `Pad ${props.pad + 1}: ${ref()!.name || 'sample'}. ${data() && props.onOpen ? 'Edit it in the Sample view' : 'Load another audio file'}`
+              : `Load an audio file on pad ${props.pad + 1}`
+          }
+          onClick={() => (data() && props.onOpen ? props.onOpen() : input.click())}
         >
           <svg class="sample-shape" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
             <path d={shape()} />
             <Show when={data()}>
+              <rect class="sample-outside" x="0" y="0" width={part().a} height={H} />
+              <rect class="sample-outside" x={part().b} y="0" width={W - part().b} height={H} />
               <line class="sample-start" x1={startX()} x2={startX()} y1="0" y2={H} />
             </Show>
           </svg>

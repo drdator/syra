@@ -21,7 +21,7 @@ use crate::model::{
     CHANCES, MAX_BARS, PATTERNS, ROLLS, SAMPLER_KIT, SLOTS, STEPS, TRACK_COUNT, T_BASS1, T_BASS2, T_CHORD, T_DRUMA,
     T_DRUMB, T_PCF, T_SAMPLER,
 };
-use crate::samples::{sample_from_file, MAX_FIT_STEPS, PADS};
+use crate::samples::{sample_from_file, Sample, MAX_FIT_STEPS, PADS};
 use crate::scope::Scopes;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -114,6 +114,8 @@ pub enum Item {
     Sample,
     /// Whether that recording is fitted to the length of the sampler's pattern.
     Fit,
+    /// How the pad plays it: its marks, its direction, its fades; and copying the pad to another.
+    Play(Play),
     Name,
     Tempo,
     Shuffle,
@@ -159,6 +161,25 @@ pub const SONG_ROWS: [usize; TRACK_COUNT] = [T_BASS1, T_BASS2, T_DRUMA, T_DRUMB,
 pub const MIX_COLS: [&str; 9] = ["level", "pan", "filter", "delaySend", "reverbSend", "duck", "dist", "mute", "solo"];
 /// Controls that wait for the end of the pattern while the music plays.
 const WAITING: [&str; 3] = ["dist", "mute", "solo"];
+/// What of how a pad plays its sample a line of the sampler's panel sets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Play {
+    In,
+    Out,
+    Reverse,
+    FadeIn,
+    FadeOut,
+    /// Copy the pad: its sample, how it plays it and its knobs.
+    Copy,
+    /// Put the copied pad on this one.
+    Paste,
+}
+
+pub const PLAYS: [Play; 7] = [Play::In, Play::Out, Play::Reverse, Play::FadeIn, Play::FadeOut, Play::Copy, Play::Paste];
+
+/// The knobs of a pad of the sampler, as they follow `sampler.pN.`.
+pub const PAD_KNOBS: [&str; 4] = ["level", "tune", "start", "decay"];
+
 /// The parts of the sampler's pattern a sample can be fitted to: their names, and how many of
 /// each the pattern holds.
 pub const FIT_PARTS: [(&str, usize); 3] = [("1", 1), ("1/2", 2), ("1/4", 4)];
@@ -241,6 +262,8 @@ pub enum Grab {
 pub enum Tag {
     Once,
     Param(usize),
+    /// A mark or a fade of a pad's sample, moved again and again.
+    Play(usize, Play),
     Tempo,
     Shuffle,
     Length,
@@ -310,6 +333,8 @@ pub struct App {
     /// The recording the engine has on each pad of the sampler, by id ("" for none): the audio
     /// of a recording is sent once, and after that the pad is told to keep it.
     engine_pads: [String; PADS],
+    /// The pad copied last (Copy on the sampler's panel): its sample and its knobs (PAD_KNOBS).
+    pub pad_clip: Option<(Sample, [f64; 4])>,
     /// Nothing plays the engine: messages are applied here instead.
     host_idle: bool,
     pub audio_label: String,
@@ -378,6 +403,7 @@ impl App {
             quit: false,
             host,
             engine_pads: Default::default(),
+            pad_clip: None,
             host_idle,
             audio_label,
             events: String::new(),
@@ -842,6 +868,78 @@ impl App {
         });
     }
 
+    /// Move a mark or a fade of a pad's sample by `steps` (In and Out 10 ms each, 100 ms
+    /// `coarse`; the fades a millisecond, ten `coarse`), kept where it makes sense; or turn
+    /// Reverse on (steps > 0), off (< 0) or over (0).
+    pub fn adjust_play(&mut self, pad: usize, what: Play, steps: i32, coarse: bool) {
+        if matches!(what, Play::Copy | Play::Paste) {
+            return;
+        }
+        let Some(s) = &self.song.samples[pad] else { return };
+        let ms = (s.rate as f64 / 1000.0).round().max(1.0) as i64;
+        let by =
+            steps as i64 * ms * if matches!(what, Play::In | Play::Out) { 10 } else { 1 } * if coarse { 10 } else { 1 };
+        let (from, to, len) = (s.mark_in as i64, s.mark_out as i64, (s.mark_out - s.mark_in) as i64);
+        let mut next = s.clone();
+        match what {
+            Play::In => next.mark_in = (from + by).clamp(0, to - 2) as usize,
+            Play::Out => next.mark_out = (to + by).clamp(from + 2, s.frames as i64) as usize,
+            Play::FadeIn => next.fade_in = (s.fade_in as i64 + by).clamp(0, len - s.fade_out as i64) as usize,
+            Play::FadeOut => next.fade_out = (s.fade_out as i64 + by).clamp(0, len - s.fade_in as i64) as usize,
+            Play::Reverse => next.reverse = if steps == 0 { !s.reverse } else { steps > 0 },
+            Play::Copy | Play::Paste => {}
+        }
+        let tag = if what == Play::Reverse { Tag::Once } else { Tag::Play(pad, what) };
+        self.edit(tag, |song| song.samples[pad] = Some(next.normalized()));
+    }
+
+    /// Put a mark, a fade or the direction of a pad's sample back as it is plainly.
+    pub fn reset_play(&mut self, pad: usize, what: Play) {
+        let Some(s) = &self.song.samples[pad] else { return };
+        let mut next = s.clone();
+        match what {
+            Play::In => next.mark_in = 0,
+            Play::Out => next.mark_out = s.frames,
+            Play::Reverse => next.reverse = false,
+            Play::FadeIn => next.fade_in = 0,
+            Play::FadeOut => next.fade_out = 0,
+            Play::Copy | Play::Paste => return,
+        }
+        self.edit(Tag::Once, |song| song.samples[pad] = Some(next.normalized()));
+    }
+
+    /// Copy a pad: its sample, how it plays it and its knobs (as the web app's Copy pad).
+    pub fn copy_pad(&mut self, pad: usize) {
+        match self.song.samples[pad].clone() {
+            Some(s) if s.audio.is_some() => {
+                let knobs = PAD_KNOBS.map(|k| self.param(&format!("sampler.p{}.{k}", pad + 1)));
+                self.say(&format!(
+                    "Copied pad {}: {}",
+                    pad + 1,
+                    if s.name.is_empty() { "its sample" } else { &s.name }
+                ));
+                self.pad_clip = Some((s, knobs));
+            }
+            _ => self.say(&format!("Pad {} has no sample to copy", pad + 1)),
+        }
+    }
+
+    /// Put the copied pad on a pad, in place of its sample and its knobs: one undo step.
+    pub fn paste_pad(&mut self, pad: usize) {
+        let Some((sample, knobs)) = self.pad_clip.clone() else {
+            self.say("Nothing to paste: copy a pad first (Enter on Copy)");
+            return;
+        };
+        let name = sample.name.clone();
+        self.edit(Tag::Once, |song| {
+            song.samples[pad] = Some(sample);
+            for (k, v) in PAD_KNOBS.iter().zip(knobs) {
+                song.set_param(data().param(&format!("sampler.p{}.{k}", pad + 1)), v);
+            }
+        });
+        self.say(&format!("Pasted {name} on pad {}", pad + 1));
+    }
+
     /// A pad by its number and, when it has a recording, the name of that: "3 snare".
     pub fn pad_name(&self, pad: usize) -> String {
         match &self.song.samples[pad] {
@@ -1088,6 +1186,7 @@ impl App {
                 items.push(Item::Voice(SAMPLER_KIT));
                 items.push(Item::Sample);
                 items.push(Item::Fit);
+                items.extend(PLAYS.map(Item::Play));
                 for name in &voice.params {
                     items.push(p(&format!("{}.{}.{name}", DEVICES[device], voice.id)));
                 }
@@ -1193,6 +1292,7 @@ impl App {
             Item::LoopStart => self.set_loop(None, Some(self.song.arr.loop_start as i32 + steps), None),
             Item::LoopEnd => self.set_loop(None, None, Some(self.song.arr.loop_end as i32 + steps)),
             Item::Fit => self.step_fit(self.pad(), steps.signum(), false),
+            Item::Play(what) => self.adjust_play(self.pad(), what, steps, coarse),
             Item::Name | Item::Sample | Item::Head(_) => {}
         }
     }
@@ -1214,6 +1314,9 @@ impl App {
                 self.overlay = Some(Overlay::Prompt { kind: PromptKind::Sample(self.pad()), text: String::new() })
             }
             Item::Fit => self.step_fit(self.pad(), 1, true),
+            Item::Play(Play::Reverse) => self.adjust_play(self.pad(), Play::Reverse, 0, false),
+            Item::Play(Play::Copy) => self.copy_pad(self.pad()),
+            Item::Play(Play::Paste) => self.paste_pad(self.pad()),
             Item::Name => self.overlay = Some(Overlay::Prompt { kind: PromptKind::Name, text: self.song.name.clone() }),
             Item::Tempo => {
                 self.overlay = Some(Overlay::Prompt { kind: PromptKind::Tempo, text: format!("{}", self.song.tempo) })
@@ -1240,6 +1343,7 @@ impl App {
             }
             Item::Sample => self.clear_sample(self.pad()),
             Item::Fit => self.set_fit(self.pad(), 0),
+            Item::Play(what) => self.reset_play(self.pad(), what),
             _ => {}
         }
     }

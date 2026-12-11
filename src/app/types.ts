@@ -12,7 +12,7 @@
  */
 import type { MeterLevels } from '../engine/types';
 import type { BassId, DrumId, TrackId } from '../model/ids';
-import type { SampleData } from '../model/samples';
+import type { SampleData, SampleEdit } from '../model/samples';
 import type { SettingsGroup, SettingsKind } from '../model/settings';
 import type { Appended, NewSection } from '../model/live';
 import type { ParamId } from '../model/params';
@@ -119,6 +119,8 @@ export interface AppState {
    * in all of them.
    */
   clipboard: 'bass' | 'drum' | 'pcf' | 'chord' | null;
+  /** The name of the sample of the pad copied last (copyPad), if any: what a paste puts on a pad. */
+  padClip: string | null;
   /**
    * Which kind of settings were copied last, if any (see model/settings.ts): the sound of an
    * instrument, a mixer channel, the filter or an effect. Shared by the windows of the app, like
@@ -306,6 +308,20 @@ export interface Actions {
    * step; a pad without a recording is left as it is.
    */
   setSampleFit(pad: number, steps: number | null): void;
+  /**
+   * Change how a pad plays its recording: its In and Out marks (frames), its direction and its
+   * fades (frames, in the order it plays), and its fit. Each field given is set; null puts it
+   * back as it is plainly. Changes of the same fields of a pad in a quick run (a drag) are one
+   * undo step; a pad without a recording is left as it is.
+   */
+  editSample(pad: number, change: { [K in keyof SampleEdit]?: SampleEdit[K] | null }): void;
+  /**
+   * Copy a pad: its recording, how it plays it (marks, fit, direction, fades) and its knobs.
+   * Nothing happens on a pad without a recording that is here. In this window only.
+   */
+  copyPad(pad: number): void;
+  /** Put the copied pad on a pad, in place of its recording and its knobs: one undo step. */
+  pastePad(pad: number): void;
   /** A URL of the current page that contains the whole song in its fragment. */
   shareUrl(): Promise<string>;
   /** Render to WAV: the whole arrangement in song mode, `bars` bars of the selected patterns in pattern mode. Updates state.exportProgress. */

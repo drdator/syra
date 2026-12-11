@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { PAD_COUNT } from '../model/ids';
-import { SAMPLE_RATE, sampleBank, sampleFromAudio, sampleRef, type SampleData } from '../model/samples';
+import { SAMPLE_RATE, sampleBank, sampleFromAudio, sampleRef, sampleRefWith, type SampleData, type SampleRef } from '../model/samples';
 import type { Song } from '../model/types';
 import { MessageEngine, plainSong } from './MessageEngine';
 import type { ToWorklet } from './protocol';
@@ -50,6 +50,9 @@ function play(song: Song, frames: number, edit?: (core: LiveCore) => void): Floa
 
 /** The pitch of a stretch of sound, from how often it passes zero going up. */
 function pitch(x: Float32Array, from: number, to: number): number {
+  // (Whole frames: 0.55 * 48000 is not quite one.)
+  from = Math.round(from);
+  to = Math.round(to);
   let n = 0;
   for (let i = from + 1; i < to; i++) if (x[i - 1] <= 0 && x[i] > 0) n++;
   return (n * FS) / (to - from);
@@ -169,6 +172,49 @@ describe('the sampler in the engine of the web app', () => {
       core.send({ t: 'sample', pad: 0, sample: { id: s.samples![0]!.id, rate: SAMPLE_RATE, fit: 8 } }),
     );
     expect(pitch(live, 0, 0.5 * FS)).toBeCloseTo(220, -1);
+  });
+
+  it('a pad plays from its In mark to its Out mark, backwards when reversed, with its fades', () => {
+    // Half a second of 440 Hz, then half a second of 880 Hz: which half plays says where.
+    const rate = 44100;
+    const two = new Float32Array(rate);
+    for (let i = 0; i < two.length; i++) two[i] = 0.8 * Math.cos((2 * Math.PI * (i < rate / 2 ? 440 : 880) * i) / rate);
+    const data = sampleFromAudio([two], rate)!;
+    const song = (edit: Partial<SampleRef>) => {
+      const s = withPads([{ data, steps: [0] }]);
+      s.samples![0] = sampleRefWith(s.samples![0]!, edit);
+      return s;
+    };
+    const half = Math.round(data.pcm.length / 2);
+    /** A pitch within 3% of `hz` (as near as counting crossings gets it). */
+    const near = (got: number, hz: number) => expect(Math.abs(got - hz), `${got} Hz`).toBeLessThan(hz * 0.03);
+    // The second half alone: 880 Hz from the start, half a second long.
+    const late = play(song({ in: half }), 16 * STEP);
+    near(pitch(late, 0, 0.2 * FS), 880);
+    expect(peakOf(late, 0.52 * FS)).toBe(0);
+    // The first half alone, and backwards: 440 Hz all through, as long.
+    const early = play(song({ out: half, reverse: true }), 16 * STEP);
+    near(pitch(early, 0.05 * FS, 0.45 * FS), 440);
+    expect(peakOf(early, 0.52 * FS)).toBe(0);
+    // Reversed whole: the 880 Hz half comes first.
+    const back = play(song({ reverse: true }), 16 * STEP);
+    near(pitch(back, 0.05 * FS, 0.45 * FS), 880);
+    near(pitch(back, 0.55 * FS, 0.95 * FS), 440);
+    // A fade in of a quarter of a second: quiet at first, full after.
+    const faded = play(song({ fadeIn: Math.round(data.pcm.length / 4) }), 16 * STEP);
+    const plain = play(song({}), 16 * STEP);
+    expect(peakOf(faded, 0, 0.02 * FS)).toBeLessThan(peakOf(plain, 0, 0.02 * FS) * 0.1);
+    expect(peakOf(faded, 0.1 * FS, 0.15 * FS) / peakOf(plain, 0.1 * FS, 0.15 * FS)).toBeCloseTo(0.5, 0);
+    expect(peakOf(faded, 0.3 * FS, 0.4 * FS)).toBeCloseTo(peakOf(plain, 0.3 * FS, 0.4 * FS), 5);
+    // Fitted, the part between the marks lasts the steps: half a second in 8 steps is a second.
+    const fitted = play(song({ in: half, fit: 8 }), 16 * STEP);
+    expect(peakOf(fitted, 0.9 * FS, 0.98 * FS)).toBeGreaterThan(0.2);
+    expect(peakOf(fitted, 1.02 * FS)).toBe(0);
+    near(pitch(fitted, 0, 0.4 * FS), 440);
+    // Changed by a message that names the sample the pad has.
+    const s = withPads([{ data, steps: [0] }]);
+    const live = play(s, 16 * STEP, (core) => core.send({ t: 'sample', pad: 0, sample: { id: s.samples![0]!.id, rate: SAMPLE_RATE, in: half } }));
+    expect(Array.from(live)).toEqual(Array.from(late));
   });
 
   it('a sample can be put on a pad, changed and taken off while the song plays', () => {

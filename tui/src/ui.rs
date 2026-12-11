@@ -7,8 +7,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::Frame;
 
 use crate::app::{
-    grid_rows, menu_items, App, Item, MenuItem, Overlay, Pending, PromptKind, Row, Tab, MIX_COLS, SONG_ROWS, TABS,
-    TAB_COUNT,
+    grid_rows, menu_items, App, Item, MenuItem, Overlay, Pending, Play, PromptKind, Row, Tab, MIX_COLS, SONG_ROWS,
+    TABS, TAB_COUNT,
 };
 use crate::data::{data, Kind, DEVICES, DEVICE_NAMES};
 use crate::format::{label, readout};
@@ -609,6 +609,34 @@ fn item_text(app: &App, item: Item) -> (String, String) {
                 None => "-".into(),
             },
         ),
+        Item::Play(what) => {
+            let s = app.song.samples[app.pad()].as_ref();
+            let secs = |f: usize| s.map_or("-".into(), |s| format!("{:.3} s", f as f64 / s.rate as f64));
+            let ms = |f: usize| s.map_or("-".into(), |s| format!("{} ms", (1000.0 * f as f64 / s.rate as f64).round()));
+            match what {
+                Play::In => ("In".into(), secs(s.map_or(0, |s| s.mark_in))),
+                Play::Out => ("Out".into(), secs(s.map_or(0, |s| s.mark_out))),
+                Play::Reverse => ("Reverse".into(), if s.is_some_and(|s| s.reverse) { "On" } else { "Off" }.into()),
+                Play::FadeIn => ("Fade in".into(), ms(s.map_or(0, |s| s.fade_in))),
+                Play::FadeOut => ("Fade out".into(), ms(s.map_or(0, |s| s.fade_out))),
+                Play::Copy => (
+                    "Copy pad".into(),
+                    match s {
+                        Some(s) if s.audio.is_some() => "Enter: its sample and knobs".into(),
+                        _ => "-".into(),
+                    },
+                ),
+                Play::Paste => (
+                    "Paste pad".into(),
+                    match &app.pad_clip {
+                        Some((s, _)) => {
+                            format!("Enter: {}", if s.name.is_empty() { "the copied pad" } else { &s.name })
+                        }
+                        None => "nothing copied".into(),
+                    },
+                ),
+            }
+        }
         Item::Name => ("Name".into(), app.song.name.clone()),
         Item::Tempo => ("Tempo".into(), format!("{} bpm", app.song.tempo)),
         Item::Shuffle => ("Shuffle".into(), format!("{} %", (app.song.shuffle * 100.0).round())),
@@ -1193,6 +1221,11 @@ pub const HELP: &[&str] = &[
     "  Backspace        on Sample: take the recording off the pad",
     "  Enter            on Fit: play the whole sample in the pattern, or a half or a",
     "                   quarter of it, at any tempo (Off, 1, 1/2, 1/4 in turn)",
+    "  - =  _ +         on In and Out: move the part of the sample the pad plays",
+    "                   (10 ms; 100 ms with _ +); on the fades, a millisecond (10)",
+    "  Enter            on Reverse: play it backwards; on Copy pad: copy the pad,",
+    "                   its sample and its knobs; on Paste pad: put it on the pad",
+    "                   under the cursor. Backspace puts a line back as it was.",
     "",
     "THE MIXER",
     "  arrows           move          - =  _ +   turn",

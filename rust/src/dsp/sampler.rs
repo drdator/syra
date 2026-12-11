@@ -1,17 +1,22 @@
 //! The sampler: eight pads, each playing one short mono recording.
 //!
-//! A pad plays its sample from `start` to the end when it is hit, at the speed `tune` says, and
-//! fades it out as `decay` says. A hit while the pad sounds starts it over: a pad is one voice.
+//! A pad plays the part of its sample between its In and Out marks, from `start` on, when it is
+//! hit, at the speed `tune` says, and fades it out as `decay` says. A hit while the pad sounds starts it over: a pad is one voice.
 //! The recording keeps its own sample rate and is read with linear interpolation, at whatever
 //! rate the engine runs, so a low-rate recording sounds as coarse here as it is.
 //!
 //!  - level: tapered like a drum voice's (square law, unity at the knob's default 0.8), with a
 //!    5 ms ramp while the pad sounds.
 //!  - tune: an octave down at 0, an octave up at 1, the recording's own pitch at the centre.
-//!  - fit (not a knob: it comes with the recording, `set_fit`): the whole recording is played in
-//!    this many steps, at the length a step has when the pad is hit, so a loop lasts a pattern at
-//!    any tempo. Tune does nothing to a fitted pad. 0: not fitted.
-//!  - start: where in the recording a hit starts, 0 (the beginning) to 1 (95% of the way in).
+//!  - fit (not a knob: it comes with the recording, `set_fit`): the part between the marks is
+//!    played in this many steps, at the length a step has when the pad is hit, so a loop lasts a
+//!    pattern at any tempo. Tune does nothing to a fitted pad. 0: not fitted.
+//!  - the In and Out marks, reverse and the fades (not knobs either: `set_play`): the frames
+//!    played are those from In up to Out, backwards when reversed. The fades are in frames of the
+//!    recording, in the order it plays: the sound rises from silence over the first ones and falls
+//!    to it over the last ones, in straight lines.
+//!  - start: where in the part between the marks a hit starts, 0 (where it starts playing) to 1
+//!    (95% of the way in).
 //!  - decay: at 1 the recording plays to its end as it is. Below that it fades out, falling
 //!    60 dB in 10 ms (at 0) to 4 s (just under 1).
 //!  - accent: as in the drum machines, an accented hit is up to 3.5 dB louder (`set_accent`).
@@ -88,6 +93,13 @@ struct Pad {
     // Knobs.
     tune: f64,
     fit: f64,
+    // How the recording is played (`set_play`): the marks (frames; 0 for Out is the end), the
+    // direction and the fades (frames), as given; they are brought inside the recording at a hit.
+    mark_in: f64,
+    mark_out: f64,
+    reverse: bool,
+    fade_in: f64,
+    fade_out: f64,
     start: f64,
     decay: f64,
     lvl: f64,
@@ -97,8 +109,15 @@ struct Pad {
     lvl_len: u32,
     // The hit that sounds.
     active: bool,
+    /// Where it is in the part played, from where that starts playing; in frames.
     pos: f64,
     inc: f64,
+    /// The part played: its first frame in the recording, its length, its direction, its fades.
+    from: usize,
+    len: usize,
+    back: bool,
+    fi: f64,
+    fo: f64,
     gain: f64,
     env: f64,
     env_coef: f64,
@@ -119,6 +138,11 @@ impl Pad {
             sr,
             tune: 0.5,
             fit: 0.0,
+            mark_in: 0.0,
+            mark_out: 0.0,
+            reverse: false,
+            fade_in: 0.0,
+            fade_out: 0.0,
             start: 0.0,
             decay: 1.0,
             lvl,
@@ -129,6 +153,11 @@ impl Pad {
             active: false,
             pos: 0.0,
             inc: 1.0,
+            from: 0,
+            len: 0,
+            back: false,
+            fi: 0.0,
+            fo: 0.0,
             gain: 1.0,
             env: 1.0,
             env_coef: 1.0,
@@ -160,10 +189,19 @@ impl Pad {
             self.lvl = self.lvl_t;
             self.lvl_n = 0;
         }
-        self.pos = (self.start * 0.95 * (frames - 1) as f64).floor();
+        // The part between the marks, inside the recording and at least two frames long.
+        let from = (self.mark_in as usize).min(frames - 2);
+        let to = self.mark_out as usize;
+        let to = if to >= from + 2 && to <= frames { to } else { frames };
+        self.from = from;
+        self.len = to - from;
+        self.back = self.reverse;
+        self.fi = self.fade_in.min(self.len as f64);
+        self.fo = self.fade_out.min(self.len as f64 - self.fi);
+        self.pos = (self.start * 0.95 * (self.len - 1) as f64).floor();
         self.inc = if self.fit > 0.0 && step_samples > 0.0 {
             // From the first frame to the last in `fit` steps.
-            (frames - 1) as f64 / (self.fit * step_samples)
+            (self.len - 1) as f64 / (self.fit * step_samples)
         } else {
             self.rate / self.sr * math::pow(2.0, (self.tune - 0.5) * 2.0)
         };
@@ -179,15 +217,25 @@ impl Pad {
         if !self.active && self.dcl_n == 0 {
             return;
         }
-        let last_frame = (self.data.len().max(1) - 1) as f64;
+        let last_frame = (self.len.max(1) - 1) as f64;
         for o in &mut out[from..to] {
             let mut y = 0.0;
             if self.active {
                 let i = self.pos as usize;
                 let f = self.pos - i as f64;
-                let a = self.data[i] as f64;
-                let b = self.data[i + 1] as f64;
+                let (a, b) = if self.back {
+                    let end = self.from + self.len - 1;
+                    (self.data[end - i] as f64, self.data[end - i - 1] as f64)
+                } else {
+                    (self.data[self.from + i] as f64, self.data[self.from + i + 1] as f64)
+                };
                 y = (a + (b - a) * f) * self.gain * self.env * self.lvl;
+                if self.fi > 0.0 && self.pos < self.fi {
+                    y *= self.pos / self.fi;
+                }
+                if self.fo > 0.0 && last_frame - self.pos < self.fo {
+                    y *= (last_frame - self.pos).max(0.0) / self.fo;
+                }
                 self.env *= self.env_coef;
                 self.pos += self.inc;
             }
@@ -274,6 +322,20 @@ impl Sampler {
     pub fn set_fit(&mut self, pad: usize, steps: f64) {
         let Some(p) = self.pads.get_mut(pad) else { return };
         p.fit = if steps == steps.trunc() && (1.0..=MAX_FIT_STEPS).contains(&steps) { steps } else { 0.0 };
+    }
+
+    /// How a pad plays its recording, from its next hit on: the frames from `mark_in` up to
+    /// `mark_out` (0, or anything that is not a mark inside the recording after `mark_in`: its
+    /// end), backwards with `reverse`, rising over the first `fade_in` frames played and falling
+    /// over the last `fade_out`. What is not a number of frames is 0.
+    pub fn set_play(&mut self, pad: usize, mark_in: f64, mark_out: f64, reverse: bool, fade_in: f64, fade_out: f64) {
+        let Some(p) = self.pads.get_mut(pad) else { return };
+        let frames = |x: f64| if x.is_finite() && x > 0.0 { x.floor().min(MAX_FRAMES as f64) } else { 0.0 };
+        p.mark_in = frames(mark_in);
+        p.mark_out = frames(mark_out);
+        p.reverse = reverse;
+        p.fade_in = frames(fade_in);
+        p.fade_out = frames(fade_out);
     }
 
     /// e.g. `set_pad_param("p3", "tune", 0.7)`.
@@ -381,5 +443,72 @@ mod tests {
             let n = sounding(&mut s, 6000.0);
             assert!(near(n, sr / 2.0 + declick as f64), "{n} frames fitted to {bad}");
         }
+    }
+
+    /// Every output frame of one hit of pad 0, at 26040 frames a second (one per frame of the
+    /// recording), until it is silent.
+    fn hit(s: &mut Sampler) -> Vec<f32> {
+        s.trigger(0, false, 6000.0);
+        let mut all = Vec::new();
+        let mut out = [0f32; 64];
+        for _ in 0..200 {
+            s.process(&mut out, 0, 64);
+            all.extend_from_slice(&out);
+        }
+        while all.last() == Some(&0.0) {
+            all.pop();
+        }
+        all
+    }
+
+    #[test]
+    fn the_marks_reverse_and_the_fades_say_what_is_played() {
+        let rate = 26040.0;
+        let mut s = Sampler::new(rate);
+        // A ramp: frame i is i / 1000, so what is heard says which frames were played.
+        s.set_sample(0, rate, (0..1000).map(|i| i as f32 / 1000.0).collect());
+        s.set_pad_param("p1", "level", 0.8);
+        let declick = (0.002 * rate) as usize;
+        let plain = hit(&mut s);
+        assert_eq!(plain.len(), 999 + declick);
+        assert!((plain[500] - 0.5).abs() < 1e-6);
+
+        // From In up to Out: frames 200 to 599.
+        s.set_play(0, 200.0, 600.0, false, 0.0, 0.0);
+        let part = hit(&mut s);
+        assert_eq!(part.len(), 399 + declick);
+        assert!((part[0] - 0.2).abs() < 1e-6 && (part[398] - 0.598).abs() < 1e-6, "{} {}", part[0], part[398]);
+        // Backwards: from frame 599 down.
+        s.set_play(0, 200.0, 600.0, true, 0.0, 0.0);
+        let back = hit(&mut s);
+        assert_eq!(back.len(), 399 + declick);
+        assert!((back[0] - 0.599).abs() < 1e-6 && (back[398] - 0.201).abs() < 1e-6, "{} {}", back[0], back[398]);
+        // Start is a place in the part played.
+        s.set_pad_param("p1", "start", 0.5);
+        let half = hit(&mut s);
+        assert!((half[0] - (0.599 - 0.189)).abs() < 1e-6, "{}", half[0]);
+        s.set_pad_param("p1", "start", 0.0);
+
+        // Fades, in the order it plays: rising over the first 100 frames, falling over the last 50.
+        s.set_play(0, 200.0, 600.0, false, 100.0, 50.0);
+        let faded = hit(&mut s);
+        assert_eq!(faded[0], 0.0);
+        assert!((faded[50] - 0.25 * 0.5).abs() < 1e-6, "{}", faded[50]);
+        assert!((faded[200] - part[200]).abs() < 1e-9);
+        assert!((faded[374] - part[374] * 0.5).abs() < 1e-6, "{}", faded[374]);
+        assert!(faded[398].abs() < 0.02, "{}", faded[398]);
+        // Fades longer than the part are cut to it.
+        s.set_play(0, 200.0, 600.0, false, 5000.0, 5000.0);
+        let long = hit(&mut s);
+        assert!(long.iter().take(398).enumerate().all(|(i, &y)| (y - part[i] * i as f32 / 400.0).abs() < 1e-5));
+
+        // Marks outside the recording, or out of order, are brought inside it.
+        for (a, b) in [(5000.0, 0.0), (900.0, 100.0), (-3.0, f64::NAN), (f64::INFINITY, 2000.0)] {
+            s.set_play(0, a, b, false, 0.0, 0.0);
+            let got = hit(&mut s);
+            assert!(got.len() >= 1 + declick && got.iter().all(|x| x.is_finite()), "{a} {b}");
+        }
+        s.set_play(0, 0.0, 0.0, false, 0.0, 0.0);
+        assert_eq!(hit(&mut s), plain);
     }
 }

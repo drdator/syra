@@ -45,9 +45,19 @@ pub struct Sample {
     pub name: String,
     pub rate: u32,
     pub frames: usize,
-    /// Fitted: the pad plays the whole recording in this many steps (1..MAX_FIT_STEPS) at any
-    /// tempo, and its Tune does nothing. 0: Tune sets its speed.
+    /// Fitted: the pad plays the part between its marks in this many steps (1..MAX_FIT_STEPS) at
+    /// any tempo, and its Tune does nothing. 0: Tune sets its speed.
     pub fit: usize,
+    /// The In and Out marks: the frames the pad plays, from `mark_in` up to `mark_out` (not
+    /// included; `frames` is the end).
+    pub mark_in: usize,
+    pub mark_out: usize,
+    /// Played backwards, from the Out mark to the In mark.
+    pub reverse: bool,
+    /// Frames over which the sound rises from silence where it starts playing and falls to it
+    /// where it stops, in the order it plays.
+    pub fade_in: usize,
+    pub fade_out: usize,
     pub audio: Option<Arc<Vec<i16>>>,
 }
 
@@ -60,8 +70,58 @@ impl Sample {
             rate,
             frames: pcm.len(),
             fit: 0,
+            mark_in: 0,
+            mark_out: pcm.len(),
+            reverse: false,
+            fade_in: 0,
+            fade_out: 0,
             audio: Some(Arc::new(pcm)),
         }
+    }
+
+    /// How it is played brought inside the recording, as the web app's sampleRefWith does: a
+    /// mark outside it, or Out not two frames after In, put back where it is plainly; the fades
+    /// cut to what is played, the fade in first.
+    pub fn normalized(mut self) -> Sample {
+        if self.fit > MAX_FIT_STEPS {
+            self.fit = 0;
+        }
+        if self.mark_in > self.frames.saturating_sub(2) {
+            self.mark_in = 0;
+        }
+        if self.mark_out < self.mark_in + 2 || self.mark_out > self.frames {
+            self.mark_out = self.frames;
+        }
+        let length = self.mark_out - self.mark_in;
+        self.fade_in = self.fade_in.min(length);
+        self.fade_out = self.fade_out.min(length - self.fade_in);
+        self
+    }
+
+    /// How it is played, as the fields that follow `frames` in a song's JSON of it (and the
+    /// engine's), each left out where it is plain; in the web app's order.
+    pub fn play_json(&self) -> String {
+        let mut out = String::new();
+        let mut put = |key: &str, v: String| out.push_str(&format!(",\"{key}\":{v}"));
+        if self.fit > 0 {
+            put("fit", self.fit.to_string());
+        }
+        if self.mark_in > 0 {
+            put("in", self.mark_in.to_string());
+        }
+        if self.mark_out < self.frames {
+            put("out", self.mark_out.to_string());
+        }
+        if self.reverse {
+            put("reverse", "true".into());
+        }
+        if self.fade_in > 0 {
+            put("fadeIn", self.fade_in.to_string());
+        }
+        if self.fade_out > 0 {
+            put("fadeOut", self.fade_out.to_string());
+        }
+        out
     }
 }
 

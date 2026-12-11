@@ -41,8 +41,8 @@ use super::position_queue::PositionQueue;
 use super::routes::*;
 use super::scope::Scope;
 use super::song_state::{
-    at, clamp_int, clamp_int_f64, field, num, SongState, BASS_ACCENT, BASS_GATE, BASS_SLIDE, CHORD_ACCENT, CHORD_GATE,
-    CHORD_TIE, KIT_COUNT, KIT_TRACK, KIT_VOICE_COUNT, K_SAMPLER, TRACK_COUNT, T_CHORD, T_PCF,
+    at, clamp_int, clamp_int_f64, field, is_true, num, SongState, BASS_ACCENT, BASS_GATE, BASS_SLIDE, CHORD_ACCENT,
+    CHORD_GATE, CHORD_TIE, KIT_COUNT, KIT_TRACK, KIT_VOICE_COUNT, K_SAMPLER, TRACK_COUNT, T_CHORD, T_PCF,
 };
 use super::step_clock::{ceil_frame, StepClock};
 use crate::dsp::bass::BassVoice;
@@ -677,9 +677,9 @@ impl SynthCore {
     }
 
     /// Give a pad of the sampler its recording, or take it away. `sample` is what a song says of
-    /// it: `{ id, rate, data, fit }`, where `data` is the recording as base64 of 16-bit
-    /// little-endian frames at `rate` frames a second, and `fit` (if there) the steps the whole
-    /// recording is played in. Without `data` the pad keeps what it has if that is the recording
+    /// it: `{ id, rate, data, fit, in, out, reverse, fadeIn, fadeOut }`, where `data` is the
+    /// recording as base64 of 16-bit little-endian frames at `rate` frames a second, and the rest
+    /// (each if there) how the pad plays it (see dsp/sampler.rs). Without `data` the pad keeps what it has if that is the recording
     /// `id` names, and is left empty otherwise; anything that is not such an object leaves it
     /// empty.
     pub fn set_sample(&mut self, pad: f64, sample: Option<&Value>) {
@@ -688,6 +688,15 @@ impl SynthCore {
         }
         let pad = pad as usize;
         self.sampler.set_fit(pad, num(field(sample, "fit")).unwrap_or(0.0));
+        let frames = |key: &str| num(field(sample, key)).unwrap_or(0.0);
+        self.sampler.set_play(
+            pad,
+            frames("in"),
+            frames("out"),
+            is_true(field(sample, "reverse")),
+            frames("fadeIn"),
+            frames("fadeOut"),
+        );
         let id = field(sample, "id").and_then(Value::as_str).unwrap_or("");
         let data = field(sample, "data").and_then(Value::as_str);
         if !id.is_empty() && data.is_none() && self.sample_ids[pad] == id {
