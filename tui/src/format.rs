@@ -78,9 +78,6 @@ pub fn readout(param: usize, value: f64, mode: f64) -> String {
                 format!("{}{} st", if st > 0.0 { "+" } else { "−" }, st.abs())
             };
         }
-        if id.ends_with(".start") {
-            return format!("{}%", round_js(value * 95.0));
-        }
         if id.ends_with(".decay") {
             if value >= 1.0 {
                 return "Full".into();

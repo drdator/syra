@@ -1,7 +1,7 @@
 //! The sampler: eight pads, each playing one short mono recording.
 //!
-//! A pad plays the part of its sample between its In and Out marks, from `start` on, when it is
-//! hit, at the speed `tune` says, and fades it out as `decay` says. A hit while the pad sounds starts it over: a pad is one voice.
+//! A pad plays the part of its sample between its In and Out marks when it is hit, at the speed
+//! `tune` says, and fades it out as `decay` says. A hit while the pad sounds starts it over: a pad is one voice.
 //! The recording keeps its own sample rate and is read with linear interpolation, at whatever
 //! rate the engine runs, so a low-rate recording sounds as coarse here as it is.
 //!
@@ -15,8 +15,6 @@
 //!    played are those from In up to Out, backwards when reversed. The fades are in frames of the
 //!    recording, in the order it plays: the sound rises from silence over the first ones and falls
 //!    to it over the last ones, in straight lines.
-//!  - start: where in the part between the marks a hit starts, 0 (where it starts playing) to 1
-//!    (95% of the way in).
 //!  - decay: at 1 the recording plays to its end as it is. Below that it fades out, falling
 //!    60 dB in 10 ms (at 0) to 4 s (just under 1).
 //!  - accent: as in the drum machines, an accented hit is up to 3.5 dB louder (`set_accent`).
@@ -35,7 +33,7 @@ use crate::util::clamp01;
 pub const PADS: usize = 8;
 pub const PAD_IDS: [&str; PADS] = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"];
 /// Knobs of a pad.
-pub const PAD_PARAMS: [&str; 4] = ["level", "tune", "start", "decay"];
+pub const PAD_PARAMS: [&str; 3] = ["level", "tune", "decay"];
 /// Sample rates a recording may have; anything else is brought inside.
 pub const MIN_RATE: f64 = 4000.0;
 pub const MAX_RATE: f64 = 96000.0;
@@ -100,7 +98,6 @@ struct Pad {
     reverse: bool,
     fade_in: f64,
     fade_out: f64,
-    start: f64,
     decay: f64,
     lvl: f64,
     lvl_t: f64,
@@ -146,7 +143,6 @@ impl Pad {
             reverse: false,
             fade_in: 0.0,
             fade_out: 0.0,
-            start: 0.0,
             decay: 1.0,
             lvl,
             lvl_t: lvl,
@@ -213,7 +209,7 @@ impl Pad {
         self.back = self.reverse;
         self.fi = self.fade_in.min(self.len as f64);
         self.fo = self.fade_out.min(self.len as f64 - self.fi);
-        self.pos = (self.start * 0.95 * (self.len - 1) as f64).floor();
+        self.pos = 0.0;
         self.inc = if self.fit > 0.0 && step_samples > 0.0 {
             // From the first frame to the last in `fit` steps.
             (self.len - 1) as f64 / (self.fit * step_samples)
@@ -376,7 +372,6 @@ impl Sampler {
         match name {
             "level" => p.set_level(v),
             "tune" => p.tune = v,
-            "start" => p.start = v,
             "decay" => p.decay = v,
             _ => {}
         }
@@ -580,11 +575,6 @@ mod tests {
         let back = hit(&mut s);
         assert_eq!(back.len(), 399 + declick);
         assert!((back[0] - 0.599).abs() < 1e-6 && (back[398] - 0.201).abs() < 1e-6, "{} {}", back[0], back[398]);
-        // Start is a place in the part played.
-        s.set_pad_param("p1", "start", 0.5);
-        let half = hit(&mut s);
-        assert!((half[0] - (0.599 - 0.189)).abs() < 1e-6, "{}", half[0]);
-        s.set_pad_param("p1", "start", 0.0);
 
         // Fades, in the order it plays: rising over the first 100 frames, falling over the last 50.
         s.set_play(0, 200.0, 600.0, false, 100.0, 50.0);

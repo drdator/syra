@@ -178,7 +178,7 @@ pub enum Play {
 pub const PLAYS: [Play; 7] = [Play::In, Play::Out, Play::Reverse, Play::FadeIn, Play::FadeOut, Play::Copy, Play::Paste];
 
 /// The knobs of a pad of the sampler, as they follow `sampler.pN.`.
-pub const PAD_KNOBS: [&str; 4] = ["level", "tune", "start", "decay"];
+pub const PAD_KNOBS: [&str; 3] = ["level", "tune", "decay"];
 
 /// The parts of the sampler's pattern a sample can be fitted to: their names, and how many of
 /// each the pattern holds.
@@ -334,7 +334,7 @@ pub struct App {
     /// of a recording is sent once, and after that the pad is told to keep it.
     engine_pads: [String; PADS],
     /// The pad copied last (Copy on the sampler's panel): its sample and its knobs (PAD_KNOBS).
-    pub pad_clip: Option<(Sample, [f64; 4])>,
+    pub pad_clip: Option<(Sample, [f64; PAD_KNOBS.len()])>,
     /// Nothing plays the engine: messages are applied here instead.
     host_idle: bool,
     pub audio_label: String,

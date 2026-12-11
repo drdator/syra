@@ -647,10 +647,8 @@ describe('core scenarios: the sampler', () => {
       song.params['sampler.p1.tune'] = [0.5, 0.35, 0.8][k];
       song.params['sampler.p1.decay'] = [1, 0.6, 0.3][k];
       song.params['sampler.p3.level'] = 0.6;
-      song.params['sampler.p3.start'] = [0, 0.2, 0.9][k];
       song.params['sampler.p6.tune'] = [0.5, 1, 0][k];
       song.params['sampler.p6.decay'] = [0.5, 1, 0.8][k];
-      song.params['sampler.p6.start'] = k === 1 ? 1 : 0;
       if (k > 0) {
         // The knobs of a pad swept while it plays: from the next hit on, but the level, which is heard at once.
         song.automation = [

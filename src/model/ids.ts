@@ -131,7 +131,7 @@ export const KIT_B_VOICE_PARAMS = {
  * middle. `start`: where in the recording a hit starts. `decay`: how fast it fades out; all the
  * way up it plays to its end as it is.
  */
-const PAD_KNOBS = ['level', 'tune', 'start', 'decay'] as const;
+const PAD_KNOBS = ['level', 'tune', 'decay'] as const;
 export const PAD_VOICE_PARAMS = {
   p1: PAD_KNOBS,
   p2: PAD_KNOBS,
