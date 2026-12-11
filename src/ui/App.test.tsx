@@ -2911,6 +2911,26 @@ describe('the sampler', () => {
     all.click();
     expect(all.disabled).toBe(true);
 
+    // Zoomed in, the view stays where it is while the marks and the fades are moved.
+    for (let i = 0; i < 40; i++) key(mark('in'), 'ArrowRight', { shiftKey: true });
+    for (let i = 0; i < 40; i++) key(mark('out'), 'ArrowLeft', { shiftKey: true });
+    view()!.querySelector<HTMLElement>('[data-action="zoom-part"]')!.click();
+    const thumb = () => view()!.querySelector<HTMLElement>('.sample-bar-thumb')!.style.cssText;
+    const zoomed = thumb();
+    expect(all.disabled).toBe(false);
+    key(mark('in'), 'ArrowRight');
+    key(mark('fadeIn'), 'ArrowRight');
+    key(mark('out'), 'ArrowLeft');
+    key(view()!.querySelector<HTMLElement>('[data-part]')!, 'ArrowRight');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: 10452, out: 15640 });
+    expect(all.disabled).toBe(false);
+    expect(thumb()).toBe(zoomed);
+    key(mark('fadeIn'), 'Home');
+    all.click();
+    expect(all.disabled).toBe(true);
+    key(mark('in'), 'Home');
+    key(mark('out'), 'End');
+
     // The part between the marks moves as a whole: both marks at once, its length kept.
     key(mark('in'), 'ArrowRight', { shiftKey: true });
     key(mark('out'), 'ArrowLeft', { shiftKey: true });

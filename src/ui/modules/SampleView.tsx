@@ -48,8 +48,10 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     setLeft(Math.min(Math.max(0, l), n - sp));
   };
   const showAll = () => clampView(0, frames());
-  // Another recording (or another pad): all of it in view.
-  createEffect(on(() => ref()?.id + ':' + props.pad, showAll));
+  // Another recording (or another pad): all of it in view. (A memo, so that an edit of how the pad
+  // plays it, which puts a new ref in the song, leaves the view where it is.)
+  const shown = createMemo(() => ref()?.id + ':' + props.pad);
+  createEffect(on(shown, showAll));
 
   // The size of the drawing, in CSS pixels.
   // (Only there while the pad has a recording to draw.)
