@@ -127,7 +127,6 @@ fn build_params() -> Vec<ParamSpec> {
     for pad in PAD_IDS {
         knob(&mut list, format!("{SAMPLER_ID}.{pad}.level"), Some(0.8));
         knob(&mut list, format!("{SAMPLER_ID}.{pad}.tune"), Some(0.5));
-        knob(&mut list, format!("{SAMPLER_ID}.{pad}.start"), Some(0.0));
         knob(&mut list, format!("{SAMPLER_ID}.{pad}.decay"), Some(1.0));
     }
 

@@ -907,9 +907,11 @@ fn the_sampler_plays_a_recording_from_a_file() {
     rig.keys("6");
     assert_eq!(rig.app.tab, Tab::Sampler);
     let lines = rig.screen(100, 30).join("\n");
-    for text in ["6 Sampler", "Pad 1", "Pad 8", "Sample", "none", "Tune", "Start", "Decay", "Accent"] {
+    for text in ["6 Sampler", "Pad 1", "Pad 8", "Sample", "none", "Tune", "Decay", "Accent"] {
         assert!(lines.contains(text), "{text:?} is missing:\n{lines}");
     }
+    // Where a hit starts is the In mark's to say: there is no Start knob.
+    assert!(!lines.contains("Start"), "no Start knob:\n{lines}");
     assert!(!lines.contains("Preset"), "the sampler has no presets");
     // A hit on a pad without a sample is silence.
     rig.key(KeyCode::Down);

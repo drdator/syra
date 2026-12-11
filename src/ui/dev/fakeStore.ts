@@ -662,7 +662,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     copyPad: (pad) => {
       const ref = unwrap(state.song).samples?.[pad];
       if (!ref) return;
-      const knobs = ['level', 'tune', 'start', 'decay'].map((k) => state.song.params[`sampler.p${pad + 1}.${k}` as ParamId]);
+      const knobs = ['level', 'tune', 'decay'].map((k) => state.song.params[`sampler.p${pad + 1}.${k}` as ParamId]);
       padClip = { ref: { ...ref }, knobs };
       setState('padClip', ref.name || 'Sample');
     },
@@ -671,7 +671,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
       snapshot();
       const clip = padClip;
       setState('song', 'samples', (list) => Array.from({ length: PAD_COUNT }, (_, i) => (i === pad ? { ...clip.ref } : (list?.[i] ?? null))));
-      ['level', 'tune', 'start', 'decay'].forEach((k, i) => setState('song', 'params', `sampler.p${pad + 1}.${k}` as ParamId, clip.knobs[i]));
+      ['level', 'tune', 'decay'].forEach((k, i) => setState('song', 'params', `sampler.p${pad + 1}.${k}` as ParamId, clip.knobs[i]));
       setState('sampleRev', (n) => n + 1);
     },
     shareUrl: async () => `${location.origin}${location.pathname}#song=${btoa(state.song.name)}`,

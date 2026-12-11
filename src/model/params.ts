@@ -234,7 +234,6 @@ function buildParams(): ParamSpec[] {
   for (const pad of PAD_IDS) {
     knob(`${SAMPLER_ID}.${pad}.level`, 0.8);
     knob(`${SAMPLER_ID}.${pad}.tune`, 0.5, { bipolar: true });
-    knob(`${SAMPLER_ID}.${pad}.start`, 0);
     knob(`${SAMPLER_ID}.${pad}.decay`, 1);
   }
 

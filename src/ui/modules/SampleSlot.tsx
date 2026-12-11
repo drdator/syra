@@ -1,7 +1,5 @@
 import { Show, createMemo } from 'solid-js';
 import { MAX_SAMPLE_SECONDS, sampleBank, samplePeaks, sampleRegion } from '../../model/samples';
-import type { ParamId } from '../../model/params';
-import { PAD_IDS } from '../../model/ids';
 import { useStore } from '../ctx';
 import { audioFile, decodeSample, sampleName } from '../sampleFile';
 import type { AppStore } from '../../app/types';
@@ -50,18 +48,12 @@ export function SampleSlot(props: { pad: number; onOpen?: () => void }) {
     const x = (c: number) => ((c + 0.5) * W) / COLUMNS;
     return peaks.map((p, c) => `M${x(c).toFixed(2)} ${(H / 2 - Math.max(0.5, (p * H) / 2)).toFixed(2)}V${(H / 2 + Math.max(0.5, (p * H) / 2)).toFixed(2)}`).join('');
   });
-  /** Where a hit starts, along the shape (the pad's Start knob). */
-  /** The part the pad plays, along the shape (its In and Out marks), and where a hit starts in it. */
+  /** The part the pad plays, along the shape (its In and Out marks). */
   const part = () => {
     const r = ref();
     if (!r) return { a: 0, b: W };
     const { from, to } = sampleRegion(r);
     return { a: (from / r.frames) * W, b: (to / r.frames) * W };
-  };
-  const startX = () => {
-    const knob = (state.live[`sampler.${PAD_IDS[props.pad]}.start` as ParamId] ?? 0) * 0.95;
-    const { a, b } = part();
-    return ref()?.reverse ? b - knob * (b - a) : a + knob * (b - a);
   };
   const seconds = () => {
     const r = ref();
@@ -108,7 +100,6 @@ export function SampleSlot(props: { pad: number; onOpen?: () => void }) {
             <Show when={data()}>
               <rect class="sample-outside" x="0" y="0" width={part().a} height={H} />
               <rect class="sample-outside" x={part().b} y="0" width={W - part().b} height={H} />
-              <line class="sample-start" x1={startX()} x2={startX()} y1="0" y2={H} />
             </Show>
           </svg>
           <Show when={!data()}>

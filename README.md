@@ -35,7 +35,7 @@ one opens in the others and sounds the same there.
 - A chord synth with two engines, FM and virtual analog, a chord on every step, and an
   arpeggiator that plays the chords a note at a time.
 - A sampler with eight pads, in the manner of the samplers of the eighties: a short recording
-  on each, in mono, at 26 kHz and 12 bits, with tune, start and decay, played from a grid like a
+  on each, in mono, at 26 kHz and 12 bits, with tune and decay, played from a grid like a
   drum machine's. Any audio file dropped on a pad becomes its sample. Fit stretches a pad's
   sample to the length of the pattern, or a half or a quarter of it, at any tempo, for loops.
   The sampler's Sample view draws the pad's sample large: drag its In and Out marks and its

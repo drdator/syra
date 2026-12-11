@@ -1,7 +1,5 @@
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from 'solid-js';
 import { sampleBank, sampleColumns, sampleRegion, type SampleRef } from '../../model/samples';
-import { PAD_IDS } from '../../model/ids';
-import type { ParamId } from '../../model/params';
 import { useStore } from '../ctx';
 import { isTyping } from '../format';
 import { CopyIcon, Eraser, FolderIcon, Minus, Plus, PasteIcon } from '../icons';
@@ -22,7 +20,6 @@ const millis = (frames: number, rate: number) => `${Math.round((1000 * frames) /
  *    (a millisecond; ten with Shift; a frame with Alt).
  *  - The fades, a handle each inside the part, at the end of each fade: dragged the same way.
  *    They are in the order the pad plays, so reversed the fade in is at the Out mark.
- *  - Where a hit starts (the pad's Start knob), as a line.
  *
  * Ctrl or Cmd and the wheel (a pinch on a trackpad) zooms where the pointer is; the wheel sideways
  * moves along; so does the bar under the recording. A click on the recording plays the pad. A file
@@ -99,12 +96,6 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
   const playFrom = () => (rev() ? region().to : region().from);
   const playTo = () => (rev() ? region().from : region().to);
   const dir = () => (rev() ? -1 : 1);
-  const startLine = () => {
-    const { from, to } = region();
-    const knob = state.live[`sampler.${PAD_IDS[props.pad]}.start` as ParamId] ?? 0;
-    const p = Math.floor(knob * 0.95 * (to - from - 1));
-    return rev() ? to - 1 - p : from + p;
-  };
 
   type Mark = 'in' | 'out' | 'fadeIn' | 'fadeOut';
   /** Put a mark at a frame, kept where it makes sense. */
@@ -430,7 +421,6 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
             {/* The fades: the envelope each makes, and what it takes off, above and below. */}
             <Show when={fadeIn() > 0}>{fade(playFrom(), markAt('fadeIn'))}</Show>
             <Show when={fadeOut() > 0}>{fade(playTo(), markAt('fadeOut'))}</Show>
-            <line class="sample-start-line" x1={x(startLine())} x2={x(startLine())} y1="0" y2={size().h} />
           </svg>
           {mark('in', 'In mark', () => region().from, () => seconds(region().from, rate()))}
           {mark('out', 'Out mark', () => region().to, () => seconds(region().to, rate()))}

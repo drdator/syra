@@ -2535,12 +2535,7 @@ describe('the sampler', () => {
     a.pastePad(4);
     expect(s.song.samples![4]).toEqual(copied);
     expect(s.song.samples![1]!.reverse).toBeUndefined();
-    expect(['level', 'tune', 'start', 'decay'].map((k) => s.live[`sampler.p5.${k}` as ParamId])).toEqual([
-      s.live['sampler.p2.level'],
-      0.75,
-      s.live['sampler.p2.start'],
-      0.3,
-    ]);
+    expect(['level', 'tune', 'decay'].map((k) => s.live[`sampler.p5.${k}` as ParamId])).toEqual([s.live['sampler.p2.level'], 0.75, 0.3]);
     expect(engine.callsOf('setSample')).toEqual([[4, copied]]);
     expect(songProblems(unwrap(s.song))).toEqual([]);
     // One step back: the pad as it was, its sample and its knobs.

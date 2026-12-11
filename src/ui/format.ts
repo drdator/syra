@@ -59,7 +59,6 @@ export function formatParam(id: ParamId, value: number, chordMode = 0): string {
       const st = Math.round((value - 0.5) * 240) / 10;
       return st === 0 ? '0 st' : `${st > 0 ? '+' : '−'}${Math.abs(st)} st`;
     }
-    if (id.endsWith('.start')) return `${Math.round(value * 95)}%`;
     if (id.endsWith('.decay')) {
       // The time the sample takes to fade by 60 dB; all the way up it is not faded.
       if (value >= 1) return 'Full';

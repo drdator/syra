@@ -600,12 +600,6 @@
    "bipolar": true
   },
   {
-   "id": "sampler.p1.start",
-   "label": "Start",
-   "kind": "knob",
-   "def": 0
-  },
-  {
    "id": "sampler.p1.decay",
    "label": "Decay",
    "kind": "knob",
@@ -623,12 +617,6 @@
    "kind": "knob",
    "def": 0.5,
    "bipolar": true
-  },
-  {
-   "id": "sampler.p2.start",
-   "label": "Start",
-   "kind": "knob",
-   "def": 0
   },
   {
    "id": "sampler.p2.decay",
@@ -650,12 +638,6 @@
    "bipolar": true
   },
   {
-   "id": "sampler.p3.start",
-   "label": "Start",
-   "kind": "knob",
-   "def": 0
-  },
-  {
    "id": "sampler.p3.decay",
    "label": "Decay",
    "kind": "knob",
@@ -673,12 +655,6 @@
    "kind": "knob",
    "def": 0.5,
    "bipolar": true
-  },
-  {
-   "id": "sampler.p4.start",
-   "label": "Start",
-   "kind": "knob",
-   "def": 0
   },
   {
    "id": "sampler.p4.decay",
@@ -700,12 +676,6 @@
    "bipolar": true
   },
   {
-   "id": "sampler.p5.start",
-   "label": "Start",
-   "kind": "knob",
-   "def": 0
-  },
-  {
    "id": "sampler.p5.decay",
    "label": "Decay",
    "kind": "knob",
@@ -723,12 +693,6 @@
    "kind": "knob",
    "def": 0.5,
    "bipolar": true
-  },
-  {
-   "id": "sampler.p6.start",
-   "label": "Start",
-   "kind": "knob",
-   "def": 0
   },
   {
    "id": "sampler.p6.decay",
@@ -750,12 +714,6 @@
    "bipolar": true
   },
   {
-   "id": "sampler.p7.start",
-   "label": "Start",
-   "kind": "knob",
-   "def": 0
-  },
-  {
    "id": "sampler.p7.decay",
    "label": "Decay",
    "kind": "knob",
@@ -773,12 +731,6 @@
    "kind": "knob",
    "def": 0.5,
    "bipolar": true
-  },
-  {
-   "id": "sampler.p8.start",
-   "label": "Start",
-   "kind": "knob",
-   "def": 0
   },
   {
    "id": "sampler.p8.decay",
@@ -1613,7 +1565,6 @@
     "params": [
      "level",
      "tune",
-     "start",
      "decay"
     ]
    },
@@ -1623,7 +1574,6 @@
     "params": [
      "level",
      "tune",
-     "start",
      "decay"
     ]
    },
@@ -1633,7 +1583,6 @@
     "params": [
      "level",
      "tune",
-     "start",
      "decay"
     ]
    },
@@ -1643,7 +1592,6 @@
     "params": [
      "level",
      "tune",
-     "start",
      "decay"
     ]
    },
@@ -1653,7 +1601,6 @@
     "params": [
      "level",
      "tune",
-     "start",
      "decay"
     ]
    },
@@ -1663,7 +1610,6 @@
     "params": [
      "level",
      "tune",
-     "start",
      "decay"
     ]
    },
@@ -1673,7 +1619,6 @@
     "params": [
      "level",
      "tune",
-     "start",
      "decay"
     ]
    },
@@ -1683,7 +1628,6 @@
     "params": [
      "level",
      "tune",
-     "start",
      "decay"
     ]
    }

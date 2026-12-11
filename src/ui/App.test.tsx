@@ -81,7 +81,7 @@ describe('help', () => {
 
 describe('param coverage', () => {
   it('has exactly one [data-param] control for each of the params, beside the mixer page', () => {
-    expect(PARAMS.length).toBe(202);
+    expect(PARAMS.length).toBe(194);
     const counts = new Map<string, number>();
     for (const el of $$('[data-param]')) {
       if (el.closest('.mixer')) continue;
@@ -2676,12 +2676,12 @@ describe('the sampler', () => {
     return e;
   }
 
-  it('is a module of its own: eight pads in a grid, four knobs a pad, and its channel', () => {
+  it('is a module of its own: eight pads in a grid, three knobs a pad, and its channel', () => {
     expect($$('.rack [data-page]').map((p) => p.dataset.page)).toContain('sampler');
     expect(sampler().querySelector('.mod-title, h2')!.textContent).toContain('Sampler');
     expect(rowNames()).toEqual(['Pad 1', 'Pad 2', 'Pad 3', 'Pad 4', 'Pad 5', 'Pad 6', 'Pad 7', 'Pad 8']);
     const knobs = Array.from(sampler().querySelectorAll<HTMLElement>('[data-voice-knobs="p1"] [data-param]'), (k) => k.dataset.param);
-    expect(knobs).toEqual(['sampler.p1.level', 'sampler.p1.tune', 'sampler.p1.start', 'sampler.p1.decay']);
+    expect(knobs).toEqual(['sampler.p1.level', 'sampler.p1.tune', 'sampler.p1.decay']);
     expect(sampler().querySelector('[data-param="sampler.accent"]')).not.toBeNull();
     expect(sampler().querySelector('[data-param="sampler.level"]')).not.toBeNull();
     // It has no presets: its sound is what is on its pads.
@@ -2691,7 +2691,6 @@ describe('the sampler', () => {
     const text = (id: string) => $(`[data-param="${id}"]`).getAttribute('aria-valuetext');
     expect(text('sampler.p1.tune')).toBe('0 st');
     expect(text('sampler.p1.decay')).toBe('Full');
-    expect(text('sampler.p1.start')).toBe('0%');
     store.actions.setParam('sampler.p1.tune', 1);
     store.actions.setParam('sampler.p1.decay', 0);
     expect(text('sampler.p1.tune')).toBe('+12 st');
@@ -2723,11 +2722,6 @@ describe('the sampler', () => {
     expect(slot().querySelector('.sample-shape path')!.getAttribute('d')).toMatch(/^M/);
     expect(slot().title).toContain('0.10 s');
     expect(rowNames()[0]).toBe('1 Kick 01');
-    // The line in the shape follows the Start knob.
-    const line = () => Number(slot().querySelector('.sample-start')!.getAttribute('x1'));
-    expect(line()).toBe(0);
-    store.actions.setParam('sampler.p1.start', 0.5);
-    expect(line()).toBeCloseTo(0.5 * 0.95 * 144, 5);
 
     // The cross takes it off again.
     slot().querySelector<HTMLElement>('[data-action="clear-sample"]')!.click();
@@ -3025,7 +3019,7 @@ describe('the sampler', () => {
     expect(slot().classList.contains('silent')).toBe(true);
     expect(slot().querySelector('.sample-note')!.textContent).toBe('no audio');
     expect(slot().title).toContain('is not here');
-    expect(slot().querySelector('.sample-start')).toBeNull();
+    expect(slot().querySelector('.sample-outside')).toBeNull();
     // A row is dimmed while its pad makes no sound: with nothing on it, or with a sample whose audio is missing.
     const dimmed = () => Array.from(sampler().querySelectorAll('.drum-row')).filter((r) => r.querySelector('[data-audition]')).map((r) => r.classList.contains('silent'));
     expect(dimmed()).toEqual([true, true, true, true, true, true, true, true]);

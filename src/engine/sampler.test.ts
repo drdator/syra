@@ -79,7 +79,7 @@ describe('the sampler in the engine of the web app', () => {
     expect(peakOf(play(s, 4 * STEP))).toBe(0);
   });
 
-  it('Tune plays it an octave down to an octave up; Start skips its beginning; Decay fades it out', () => {
+  it('Tune plays it an octave down to an octave up; Decay fades it out', () => {
     const base = () => withPads([{ data: tone(440, 0.2), steps: [0] }]);
     const low = base();
     low.params['sampler.p1.tune'] = 0;
@@ -90,16 +90,6 @@ describe('the sampler in the engine of the web app', () => {
     // An octave up it is over in half the time.
     expect(peakOf(play(high, 4 * STEP), 0.11 * FS)).toBe(0);
     expect(peakOf(play(low, 16 * STEP), 0.3 * FS, 0.39 * FS)).toBeGreaterThan(0.2);
-
-    // A sample that is loud only in its second half: from the middle on it is loud at once.
-    const rate = 44100;
-    const late = new Float32Array(rate / 5);
-    for (let i = 0; i < late.length; i++) late[i] = (i < late.length / 2 ? 0.01 : 0.8) * Math.cos((2 * Math.PI * 440 * i) / rate);
-    const fromStart = withPads([{ data: sampleFromAudio([late], rate)!, steps: [0] }]);
-    const fromMiddle = structuredClone(fromStart);
-    fromMiddle.params['sampler.p1.start'] = 0.6;
-    expect(peakOf(play(fromStart, STEP), 0, 0.05 * FS)).toBeLessThan(0.02);
-    expect(peakOf(play(fromMiddle, STEP), 0, 0.05 * FS)).toBeGreaterThan(0.2);
 
     const short = base();
     short.params['sampler.p1.decay'] = 0;
