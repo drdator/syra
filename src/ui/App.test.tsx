@@ -2841,7 +2841,7 @@ describe('the sampler', () => {
     expect(pitchOf(3, 5)).toBe(1);
   });
 
-  it('the Sample view: the picked pad\'s sample drawn large, with its marks, its fades, reverse and chop', async () => {
+  it('the Sample view: the picked pad\'s sample drawn large, with its marks, its fades, reverse, the part moved whole, and copy', async () => {
     const view = () => sampler().querySelector<HTMLElement>('.sample-view');
     const switchTo = (v: 'steps' | 'sample') => sampler().querySelector<HTMLElement>(`[data-view="${v}"]`)!.click();
     const mark = (m: string) => view()!.querySelector<HTMLElement>(`[data-mark="${m}"]`)!;
@@ -2910,6 +2910,35 @@ describe('the sampler', () => {
     expect(view()!.querySelector('.sample-bar')!.classList.contains('none')).toBe(false);
     all.click();
     expect(all.disabled).toBe(true);
+
+    // The part between the marks moves as a whole: both marks at once, its length kept.
+    key(mark('in'), 'ArrowRight', { shiftKey: true });
+    key(mark('out'), 'ArrowLeft', { shiftKey: true });
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { out: 25780 });
+    const part = view()!.querySelector<HTMLElement>('[data-part]')!;
+    expect(part.getAttribute('aria-valuetext')).toBe('0.010 s to 0.990 s');
+    key(part, 'ArrowRight');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: 286, out: 25806 });
+    key(part, 'End');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: 520, out: null });
+    key(part, 'Home');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: null, out: 25520 });
+    // Dragged: a press that hardly moves is a click and plays the pad; further, it moves the part.
+    const wave = view()!.querySelector<HTMLElement>('.sample-wave')!;
+    wave.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 200, width: 1000, height: 200, x: 0, y: 0, toJSON: () => ({}) });
+    const edits = spies.editSample.mock.calls.length;
+    const heard = spies.auditionDrum.mock.calls.length;
+    pointer('pointerdown', part, { clientX: 100 });
+    pointer('pointermove', part, { clientX: 101 });
+    expect(spies.editSample.mock.calls.length).toBe(edits);
+    pointer('pointermove', part, { clientX: 110 });
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: 260, out: 25780 });
+    pointer('pointerup', part, { clientX: 110 });
+    expect(spies.auditionDrum.mock.calls.length).toBe(heard);
+    pointer('pointerdown', part, { clientX: 300 });
+    pointer('pointerup', part, { clientX: 300 });
+    expect(spies.auditionDrum).toHaveBeenLastCalledWith('sampler', 0);
+    expect(spies.auditionDrum.mock.calls.length).toBe(heard + 1);
 
     // Copy and paste: the pad, with how it plays and its knobs, onto another.
     const copyBtn = () => view()!.querySelector<HTMLButtonElement>('[data-action="copy-pad"]')!;

@@ -1573,6 +1573,23 @@ span.audio-chip {
 }
 
 /* A mark: a line across the recording, taken by a band wider than it, with a tab at the top. */
+.sample-part {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sample-part.dragging {
+  cursor: grabbing;
+}
+
+.sample-part:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+
 .sample-mark {
   position: absolute;
   top: 0;

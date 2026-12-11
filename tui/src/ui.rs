@@ -616,6 +616,16 @@ fn item_text(app: &App, item: Item) -> (String, String) {
             match what {
                 Play::In => ("In".into(), secs(s.map_or(0, |s| s.mark_in))),
                 Play::Out => ("Out".into(), secs(s.map_or(0, |s| s.mark_out))),
+                Play::Move => (
+                    "Move".into(),
+                    s.map_or("-".into(), |s| {
+                        format!(
+                            "{:.3}–{:.3} s  In and Out together",
+                            s.mark_in as f64 / s.rate as f64,
+                            s.mark_out as f64 / s.rate as f64
+                        )
+                    }),
+                ),
                 Play::Reverse => ("Reverse".into(), if s.is_some_and(|s| s.reverse) { "On" } else { "Off" }.into()),
                 Play::FadeIn => ("Fade in".into(), ms(s.map_or(0, |s| s.fade_in))),
                 Play::FadeOut => ("Fade out".into(), ms(s.map_or(0, |s| s.fade_out))),
