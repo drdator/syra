@@ -18,10 +18,12 @@ const millis = (frames: number, rate: number) => `${Math.round((1000 * frames) /
  *
  *  - In and Out: the part of the recording the pad plays. Dragged, or moved with the arrow keys
  *    (a millisecond; ten with Shift; a frame with Alt).
+ *  - Reversed, the recording is drawn backwards, as the pad plays it: what it plays still goes
+ *    from left to right, from In to Out. The marks are those of what is drawn, so In is where the
+ *    sound starts either way; in the song that is the Out mark of the recording, as it was made.
  *  - The part itself, between the marks: dragged, or moved with the arrow keys when it has the
  *    focus, it moves both marks at once and keeps its length (and its fades).
  *  - The fades, a handle each inside the part, at the end of each fade: dragged the same way.
- *    They are in the order the pad plays, so reversed the fade in is at the Out mark.
  *
  * Ctrl or Cmd and the wheel (a pinch on a trackpad) zooms where the pointer is; the wheel sideways
  * moves along; so does the bar under the recording. A click on the recording plays the pad. A file
@@ -40,6 +42,8 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     return r ? sampleBank.get(r.id) : undefined;
   });
   const frames = () => ref()?.frames ?? 0;
+  /** Played backwards: then drawn backwards too. */
+  const rev = () => !!ref()?.reverse;
 
   // What is in view: from frame `left`, `span` frames across.
   const [left, setLeft] = createSignal(0);
@@ -55,6 +59,8 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
   // plays it, which puts a new ref in the song, leaves the view where it is.)
   const shown = createMemo(() => ref()?.id + ':' + props.pad);
   createEffect(on(shown, showAll));
+  // Turned round: the same frames stay in view, now drawn the other way.
+  createEffect(on(rev, () => clampView(frames() - left() - span(), span()), { defer: true }));
 
   // The size of the drawing, in CSS pixels.
   // (Only there while the pad has a recording to draw.)
@@ -83,26 +89,51 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     const d = data();
     const { w, h } = size();
     if (!d) return '';
-    const { lo, hi } = sampleColumns(d.pcm, Math.floor(left()), Math.ceil(left() + span()), w);
+    // Reversed, the frames in view are those as far from the end of the recording, drawn the other way round.
+    const n = d.pcm.length;
+    const [a, b] = rev() ? [n - (left() + span()), n - left()] : [left(), left() + span()];
+    const { lo, hi } = sampleColumns(d.pcm, Math.floor(a), Math.ceil(b), w);
     const mid = h / 2;
     let path = '';
     for (let c = 0; c < w; c++) {
-      const top = mid - Math.max(0.5, hi[c] * mid * 0.95);
-      const bottom = mid - Math.min(-0.5, lo[c] * mid * 0.95);
+      const k = rev() ? w - 1 - c : c;
+      const top = mid - Math.max(0.5, hi[k] * mid * 0.95);
+      const bottom = mid - Math.min(-0.5, lo[k] * mid * 0.95);
       path += `M${c + 0.5} ${top.toFixed(1)}V${bottom.toFixed(1)}`;
     }
     return path;
   });
 
-  // The marks, in frames of the recording.
-  const region = () => (ref() ? sampleRegion(ref()!) : { from: 0, to: 0 });
-  const rev = () => !!ref()?.reverse;
+  // The marks, in frames as drawn: those of the recording, or reversed, counted from its end. The
+  // part played is from `from` (In) to `to` (Out) either way, left to right.
+  const region = () => {
+    const r = ref();
+    if (!r) return { from: 0, to: 0 };
+    const { from, to } = sampleRegion(r);
+    return r.reverse ? { from: r.frames - to, to: r.frames - from } : { from, to };
+  };
   const fadeIn = () => ref()?.fadeIn ?? 0;
   const fadeOut = () => ref()?.fadeOut ?? 0;
-  /** Where the sound starts playing and where it stops, in the recording, and the way it goes. */
-  const playFrom = () => (rev() ? region().to : region().from);
-  const playTo = () => (rev() ? region().from : region().to);
-  const dir = () => (rev() ? -1 : 1);
+  /** Where the sound starts playing and where it stops, as drawn. */
+  const playFrom = () => region().from;
+  const playTo = () => region().to;
+  /** Put the part from `from` to `to` (as drawn; either left as it is when not given) in the song. */
+  const putPart = (part: { from?: number; to?: number }) => {
+    const r = ref();
+    if (!r) return;
+    const n = r.frames;
+    const change: { in?: number | null; out?: number | null } = {};
+    // Reversed, the In mark drawn is the recording's Out mark, and the other way round.
+    if (part.from !== undefined) {
+      if (r.reverse) change.out = part.from === 0 ? null : n - part.from;
+      else change.in = part.from === 0 ? null : part.from;
+    }
+    if (part.to !== undefined) {
+      if (r.reverse) change.in = part.to === n ? null : n - part.to;
+      else change.out = part.to === n ? null : part.to;
+    }
+    actions.editSample(props.pad, change);
+  };
 
   type Mark = 'in' | 'out' | 'fadeIn' | 'fadeOut';
   /** Put a mark at a frame, kept where it makes sense. */
@@ -112,21 +143,19 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     const { from, to } = region();
     const len = to - from;
     if (mark === 'in') {
-      const v = Math.min(Math.max(0, f), to - 2);
-      actions.editSample(props.pad, { in: v === 0 ? null : v });
+      putPart({ from: Math.min(Math.max(0, f), to - 2) });
     } else if (mark === 'out') {
-      const v = Math.max(Math.min(r.frames, f), from + 2);
-      actions.editSample(props.pad, { out: v === r.frames ? null : v });
+      putPart({ to: Math.max(Math.min(r.frames, f), from + 2) });
     } else if (mark === 'fadeIn') {
-      const v = Math.min(Math.max(0, dir() * (f - playFrom())), len - fadeOut());
+      const v = Math.min(Math.max(0, f - playFrom()), len - fadeOut());
       actions.editSample(props.pad, { fadeIn: v || null });
     } else {
-      const v = Math.min(Math.max(0, dir() * (playTo() - f)), len - fadeIn());
+      const v = Math.min(Math.max(0, playTo() - f), len - fadeIn());
       actions.editSample(props.pad, { fadeOut: v || null });
     }
   };
   const markAt = (mark: Mark) =>
-    mark === 'in' ? region().from : mark === 'out' ? region().to : mark === 'fadeIn' ? playFrom() + dir() * fadeIn() : playTo() - dir() * fadeOut();
+    mark === 'in' ? region().from : mark === 'out' ? region().to : mark === 'fadeIn' ? playFrom() + fadeIn() : playTo() - fadeOut();
 
   /** Take the focus from a press of the pointer: shown as focused only once a key is used on it. */
   const pointerFocus = (el: HTMLElement) => {
@@ -165,8 +194,7 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     const { from, to } = region();
     const v = Math.round(Math.min(Math.max(0, f), r.frames - (to - from)));
     if (v === from) return;
-    const end = v + to - from;
-    actions.editSample(props.pad, { in: v === 0 ? null : v, out: end === r.frames ? null : end });
+    putPart({ from: v, to: v + to - from });
   };
   /** How far the pointer goes before a press on the part is a drag and not a click (that plays the pad). */
   const DRAG_PX = 3;
@@ -229,7 +257,7 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     const ms = Math.max(1, Math.round(r.rate / 1000));
     const by = e.altKey ? 1 : e.shiftKey ? 10 * ms : ms;
     // The fades grow inwards: towards the middle of what is played.
-    const sign = mark === 'fadeIn' ? dir() : mark === 'fadeOut' ? -dir() : 1;
+    const sign = mark === 'fadeOut' ? -1 : 1;
     let f: number | null = null;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') f = markAt(mark) - by;
     else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') f = markAt(mark) + by;
@@ -317,9 +345,14 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
   // next while it goes on the way it plays; put at once where a new hit starts it again.
   const playAt = () => state.padAt[props.pad] ?? -1;
   let lastAt = -1;
+  // Silent: the next hit starts it again from wherever that is.
+  createEffect(() => {
+    if (playAt() < 0) lastAt = -1;
+  });
   const playhead = () => {
-    const f = playAt();
-    const on = lastAt >= 0 && dir() * (f - lastAt) >= 0;
+    // As drawn: reversed, the frame the engine reports counts down in the recording, and up here.
+    const f = rev() ? frames() - playAt() : playAt();
+    const on = lastAt >= 0 && f >= lastAt;
     lastAt = f;
     return { transform: `translateX(${x(f)}px)`, transition: on ? `transform ${PLAYHEAD_GLIDE_MS}ms linear` : 'none' };
   };

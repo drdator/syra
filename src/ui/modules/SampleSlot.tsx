@@ -45,6 +45,8 @@ export function SampleSlot(props: { pad: number; onOpen?: () => void }) {
     const d = data();
     if (!d) return '';
     const peaks = samplePeaks(d, COLUMNS);
+    // Played backwards, drawn backwards (as in the Sample view).
+    if (ref()?.reverse) peaks.reverse();
     const x = (c: number) => ((c + 0.5) * W) / COLUMNS;
     return peaks.map((p, c) => `M${x(c).toFixed(2)} ${(H / 2 - Math.max(0.5, (p * H) / 2)).toFixed(2)}V${(H / 2 + Math.max(0.5, (p * H) / 2)).toFixed(2)}`).join('');
   });
@@ -53,7 +55,8 @@ export function SampleSlot(props: { pad: number; onOpen?: () => void }) {
     const r = ref();
     if (!r) return { a: 0, b: W };
     const { from, to } = sampleRegion(r);
-    return { a: (from / r.frames) * W, b: (to / r.frames) * W };
+    const [a, b] = [(from / r.frames) * W, (to / r.frames) * W];
+    return r.reverse ? { a: W - b, b: W - a } : { a, b };
   };
   const seconds = () => {
     const r = ref();
