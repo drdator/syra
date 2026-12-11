@@ -166,6 +166,8 @@ const WAITING: [&str; 3] = ["dist", "mute", "solo"];
 pub enum Play {
     In,
     Out,
+    /// The part between the marks, moved as a whole: both marks at once.
+    Move,
     Reverse,
     FadeIn,
     FadeOut,
@@ -175,7 +177,8 @@ pub enum Play {
     Paste,
 }
 
-pub const PLAYS: [Play; 7] = [Play::In, Play::Out, Play::Reverse, Play::FadeIn, Play::FadeOut, Play::Copy, Play::Paste];
+pub const PLAYS: [Play; 8] =
+    [Play::In, Play::Out, Play::Move, Play::Reverse, Play::FadeIn, Play::FadeOut, Play::Copy, Play::Paste];
 
 /// The knobs of a pad of the sampler, as they follow `sampler.pN.`.
 pub const PAD_KNOBS: [&str; 3] = ["level", "tune", "decay"];
@@ -868,22 +871,28 @@ impl App {
         });
     }
 
-    /// Move a mark or a fade of a pad's sample by `steps` (In and Out 10 ms each, 100 ms
-    /// `coarse`; the fades a millisecond, ten `coarse`), kept where it makes sense; or turn
-    /// Reverse on (steps > 0), off (< 0) or over (0).
+    /// Move a mark or a fade of a pad's sample by `steps` (In and Out, and the part between them
+    /// as a whole, 10 ms each, 100 ms `coarse`; the fades a millisecond, ten `coarse`), kept where
+    /// it makes sense; or turn Reverse on (steps > 0), off (< 0) or over (0).
     pub fn adjust_play(&mut self, pad: usize, what: Play, steps: i32, coarse: bool) {
         if matches!(what, Play::Copy | Play::Paste) {
             return;
         }
         let Some(s) = &self.song.samples[pad] else { return };
         let ms = (s.rate as f64 / 1000.0).round().max(1.0) as i64;
-        let by =
-            steps as i64 * ms * if matches!(what, Play::In | Play::Out) { 10 } else { 1 } * if coarse { 10 } else { 1 };
+        let by = steps as i64
+            * ms
+            * if matches!(what, Play::In | Play::Out | Play::Move) { 10 } else { 1 }
+            * if coarse { 10 } else { 1 };
         let (from, to, len) = (s.mark_in as i64, s.mark_out as i64, (s.mark_out - s.mark_in) as i64);
         let mut next = s.clone();
         match what {
             Play::In => next.mark_in = (from + by).clamp(0, to - 2) as usize,
             Play::Out => next.mark_out = (to + by).clamp(from + 2, s.frames as i64) as usize,
+            Play::Move => {
+                next.mark_in = (from + by).clamp(0, s.frames as i64 - len) as usize;
+                next.mark_out = next.mark_in + len as usize;
+            }
             Play::FadeIn => next.fade_in = (s.fade_in as i64 + by).clamp(0, len - s.fade_out as i64) as usize,
             Play::FadeOut => next.fade_out = (s.fade_out as i64 + by).clamp(0, len - s.fade_in as i64) as usize,
             Play::Reverse => next.reverse = if steps == 0 { !s.reverse } else { steps > 0 },
@@ -900,6 +909,11 @@ impl App {
         match what {
             Play::In => next.mark_in = 0,
             Play::Out => next.mark_out = s.frames,
+            // To the start of the recording, as long as it was.
+            Play::Move => {
+                next.mark_out -= next.mark_in;
+                next.mark_in = 0;
+            }
             Play::Reverse => next.reverse = false,
             Play::FadeIn => next.fade_in = 0,
             Play::FadeOut => next.fade_out = 0,

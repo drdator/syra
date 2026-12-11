@@ -18,6 +18,8 @@ const millis = (frames: number, rate: number) => `${Math.round((1000 * frames) /
  *
  *  - In and Out: the part of the recording the pad plays. Dragged, or moved with the arrow keys
  *    (a millisecond; ten with Shift; a frame with Alt).
+ *  - The part itself, between the marks: dragged, or moved with the arrow keys when it has the
+ *    focus, it moves both marks at once and keeps its length (and its fades).
  *  - The fades, a handle each inside the part, at the end of each fade: dragged the same way.
  *    They are in the order the pad plays, so reversed the fade in is at the Out mark.
  *
@@ -143,6 +145,69 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+  };
+  /** Move the whole part (both marks, so its length stays) to start at a frame, inside the recording. */
+  const slide = (f: number) => {
+    const r = ref();
+    if (!r) return;
+    const { from, to } = region();
+    const v = Math.round(Math.min(Math.max(0, f), r.frames - (to - from)));
+    if (v === from) return;
+    const end = v + to - from;
+    actions.editSample(props.pad, { in: v === 0 ? null : v, out: end === r.frames ? null : end });
+  };
+  /** How far the pointer goes before a press on the part is a drag and not a click (that plays the pad). */
+  const DRAG_PX = 3;
+  const dragPart = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget as HTMLElement;
+    el.focus();
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // As above.
+    }
+    const x0 = e.clientX;
+    const grip = frameAt(x0) - region().from;
+    let moved = false;
+    const move = (m: PointerEvent) => {
+      if (!moved && Math.abs(m.clientX - x0) < DRAG_PX) return;
+      moved = true;
+      el.classList.add('dragging');
+      slide(frameAt(m.clientX) - grip);
+    };
+    const up = (u: PointerEvent) => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.classList.remove('dragging');
+      if (!moved && u.type === 'pointerup') actions.auditionDrum('sampler', props.pad);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  };
+  const nudgePart = (e: KeyboardEvent) => {
+    const r = ref();
+    if (!r) return;
+    const ms = Math.max(1, Math.round(r.rate / 1000));
+    const by = e.altKey ? 1 : e.shiftKey ? 10 * ms : ms;
+    const { from } = region();
+    let f: number | null = null;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') f = from - by;
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') f = from + by;
+    else if (e.key === 'Home') f = 0;
+    else if (e.key === 'End') f = r.frames;
+    else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      actions.auditionDrum('sampler', props.pad);
+      return;
+    }
+    if (f === null) return;
+    e.preventDefault();
+    slide(f);
   };
   const nudge = (mark: Mark) => (e: KeyboardEvent) => {
     const r = ref();
@@ -422,6 +487,22 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
             <Show when={fadeIn() > 0}>{fade(playFrom(), markAt('fadeIn'))}</Show>
             <Show when={fadeOut() > 0}>{fade(playTo(), markAt('fadeOut'))}</Show>
           </svg>
+          {/* The part, to be taken and moved as a whole (under the marks, which are taken first). */}
+          <div
+            class="sample-part"
+            style={{ left: `${Math.max(0, x(region().from))}px`, width: `${Math.max(0, Math.min(size().w, x(region().to)) - Math.max(0, x(region().from)))}px` }}
+            role="slider"
+            tabIndex={0}
+            aria-label="Part played"
+            aria-valuemin={0}
+            aria-valuemax={frames() - (region().to - region().from)}
+            aria-valuenow={region().from}
+            aria-valuetext={`${seconds(region().from, rate())} to ${seconds(region().to, rate())}`}
+            title="Drag the part to move it along the recording, In and Out together; click to hear the pad. Arrow keys move it (Shift: 10 ms, Alt: a frame)."
+            data-part
+            onPointerDown={dragPart}
+            onKeyDown={nudgePart}
+          />
           {mark('in', 'In mark', () => region().from, () => seconds(region().from, rate()))}
           {mark('out', 'Out mark', () => region().to, () => seconds(region().to, rate()))}
           {mark('fadeIn', 'Fade in', fadeIn, () => millis(fadeIn(), rate()))}

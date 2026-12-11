@@ -951,7 +951,7 @@ fn the_sampler_plays_a_recording_from_a_file() {
     rig.play(0.7);
     rig.keys(" ");
     rig.play(1.0);
-    assert_eq!(rig.app.items(Tab::Sampler, 0)[10], Item::Param(data().param("sampler.p3.level")));
+    assert_eq!(rig.app.items(Tab::Sampler, 0)[11], Item::Param(data().param("sampler.p3.level")));
     rig.app.set_param(data().param("sampler.p3.level"), 0.0);
     rig.play(0.2);
     rig.keys(" ");
@@ -1088,6 +1088,18 @@ fn the_marks_reverse_fades_and_copy_of_a_pad() {
     assert_eq!(s(&rig, 0).mark_out, 3120 + 2);
     rig.key(KeyCode::Backspace);
     assert_eq!(s(&rig, 0).mark_out, 13_020);
+    // Move: In and Out together, as long as the part was; not past the end, and back to the start.
+    rig.key(KeyCode::Down);
+    assert_eq!(rig.app.selected_item(0), Some(Item::Play(Play::Move)));
+    rig.keys("=");
+    assert_eq!((s(&rig, 0).mark_in, s(&rig, 0).mark_out), (3120, 13_020));
+    rig.keys("-");
+    assert_eq!((s(&rig, 0).mark_in, s(&rig, 0).mark_out), (2860, 12_760));
+    assert!(rig.screen(100, 40).join("\n").contains("0.110–0.490 s"));
+    rig.key(KeyCode::Backspace);
+    assert_eq!((s(&rig, 0).mark_in, s(&rig, 0).mark_out), (0, 9900));
+    rig.keys("zz");
+    assert_eq!((s(&rig, 0).mark_in, s(&rig, 0).mark_out), (3120, 13_020));
     // Reverse, and the fades (a millisecond is 26 frames).
     rig.key(KeyCode::Down);
     rig.key(KeyCode::Enter);
