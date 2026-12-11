@@ -121,6 +121,9 @@ struct Pad {
     gain: f64,
     env: f64,
     env_coef: f64,
+    /// Fading out after a stop (`hush`): frames left, of `hush_len`; 0 when not fading.
+    hush_n: u32,
+    hush_len: u32,
     // De-click.
     dcl: f64,
     dcl_step: f64,
@@ -161,6 +164,8 @@ impl Pad {
             gain: 1.0,
             env: 1.0,
             env_coef: 1.0,
+            hush_n: 0,
+            hush_len: 1,
             dcl: 0.0,
             dcl_step: 0.0,
             dcl_n: 0,
@@ -177,6 +182,16 @@ impl Pad {
             self.dcl_step = self.last / self.dcl_len as f64;
         }
         self.active = false;
+        self.hush_n = 0;
+    }
+
+    /// Fade what sounds to silence over `frames` frames. A pad that fades already goes on as it was.
+    fn hush(&mut self, frames: u32) {
+        if !self.active || frames == 0 || self.hush_n > 0 {
+            return;
+        }
+        self.hush_n = frames;
+        self.hush_len = frames;
     }
 
     fn trigger(&mut self, accented: bool, accent_amount: f64, step_samples: f64, pitch: i8) {
@@ -239,6 +254,14 @@ impl Pad {
                 }
                 if self.fo > 0.0 && last_frame - self.pos < self.fo {
                     y *= (last_frame - self.pos).max(0.0) / self.fo;
+                }
+                if self.hush_n > 0 {
+                    y *= self.hush_n as f64 / self.hush_len as f64;
+                    self.hush_n -= 1;
+                    if self.hush_n == 0 {
+                        // Faded out: it ends here, at silence.
+                        self.active = false;
+                    }
                 }
                 self.env *= self.env_coef;
                 self.pos += self.inc;
@@ -385,10 +408,18 @@ impl Sampler {
         }
     }
 
+    /// Fade every pad that sounds to silence over `frames` frames (what a stop does).
+    pub fn hush(&mut self, frames: u32) {
+        for p in self.pads.iter_mut() {
+            p.hush(frames);
+        }
+    }
+
     /// Silence, with the recordings and the knobs kept.
     pub fn reset(&mut self) {
         for p in self.pads.iter_mut() {
             p.active = false;
+            p.hush_n = 0;
             p.dcl = 0.0;
             p.dcl_n = 0;
             p.last = 0.0;
@@ -481,6 +512,34 @@ mod tests {
             let n = sounding(&mut s, 6000.0);
             assert!(near(n, sr / 2.0 + declick as f64), "{n} frames fitted to {bad}");
         }
+    }
+
+    #[test]
+    fn a_hush_fades_what_sounds_and_a_new_hit_plays_in_full() {
+        let mut s = Sampler::new(48000.0);
+        s.set_sample(0, 26040.0, vec![0.5; 26040]);
+        s.set_sample(1, 26040.0, vec![0.5; 26040]);
+        s.trigger(0, false, 6000.0, 0);
+        let mut out = [0f32; 400];
+        s.process(&mut out, 0, 100);
+        let level = out[99];
+        // Pad 1 does not sound, so it is left as it is: a hush is no hit.
+        s.hush(200);
+        s.process(&mut out, 0, 400);
+        assert!((out[0] - level).abs() < 1e-6);
+        assert!((out[100] - level * 0.5).abs() < 0.01, "{}", out[100]);
+        assert!(out.windows(2).all(|w| w[1] <= w[0]));
+        assert!(out[200..].iter().all(|&x| x == 0.0));
+        // A second hush does not start the fade over; a hit after it plays at its level.
+        s.trigger(0, false, 6000.0, 0);
+        s.hush(100);
+        s.process(&mut out, 0, 50);
+        s.hush(1000);
+        s.process(&mut out, 0, 400);
+        assert!(out[52..].iter().all(|&x| x == 0.0), "{:?}", &out[48..60]);
+        s.trigger(0, false, 6000.0, 0);
+        s.process(&mut out, 0, 400);
+        assert!((out[399] - level).abs() < 1e-6);
     }
 
     /// Every output frame of one hit of pad 0, at 26040 frames a second (one per frame of the

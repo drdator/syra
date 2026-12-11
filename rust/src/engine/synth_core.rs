@@ -348,6 +348,9 @@ fn insert_mono<U: MonoUnit>(
     slot.pos = pos;
 }
 
+/// How long the pads of the sampler take to fade out when playback is stopped by hand.
+pub const HUSH_SECONDS: f64 = 0.05;
+
 pub struct SynthCore {
     pub sample_rate: f64,
 
@@ -1001,6 +1004,13 @@ impl SynthCore {
     pub fn stop(&mut self) {
         self.halt();
         self.emit_position();
+    }
+
+    /// Stop, as the stop button does: as [`Self::stop`], and the pads of the sampler that sound
+    /// fade out over [`HUSH_SECONDS`] instead of playing their recordings to the end.
+    pub fn stop_by_hand(&mut self) {
+        self.stop();
+        self.sampler.hush(math::round_js(HUSH_SECONDS * self.sample_rate) as u32);
     }
 
     /// Audition a drum voice (`kit` 0 or 1), or a pad of the sampler (`kit` 2), at once,

@@ -250,6 +250,33 @@ describe('the sampler in the engine of the web app', () => {
     expect(byHand(-12)).toBeCloseTo(2, 1);
   });
 
+  it('a stop fades out the pads that sound, quickly and without a click', () => {
+    const data = sampleFromAudio([new Float32Array(2 * SAMPLE_RATE).fill(0.5)], SAMPLE_RATE)!;
+    const core = new LiveCore(FS).start(plainSong(withPads([{ data, steps: [0] }])), 'pattern');
+    const L = new Float32Array(128);
+    const R = new Float32Array(128);
+    const render = (frames: number) => {
+      const out = new Float32Array(frames);
+      for (let done = 0; done < frames; done += 128) {
+        core.process(L, R);
+        out.set(L.subarray(0, Math.min(128, frames - done)), done);
+      }
+      return out;
+    };
+    const before = render(128 * 100);
+    const level = Math.abs(before[before.length - 1]);
+    expect(level).toBeGreaterThan(0.2);
+    core.send({ t: 'stop' });
+    const after = render(128 * 100);
+    core.dispose();
+    // Down from where it was, a step at a time, and silent within 50 ms.
+    for (let i = 1; i < 0.05 * FS; i++) expect(Math.abs(after[i])).toBeLessThanOrEqual(Math.abs(after[i - 1]) + 1e-6);
+    expect(Math.abs(after[0])).toBeGreaterThan(0.9 * level);
+    expect(Math.abs(after[Math.round(0.025 * FS)])).toBeLessThan(0.6 * level);
+    // (What the mix does after the sampler lets a trace of the level it had go on a little.)
+    expect(peakOf(after, Math.round(0.051 * FS), after.length)).toBeLessThan(0.01 * level);
+  });
+
   it('a sample can be put on a pad, changed and taken off while the song plays', () => {
     const s = withPads([{ data: tone(440, 0.05), steps: [0, 4, 8, 12] }]);
     const other = tone(880, 0.05);

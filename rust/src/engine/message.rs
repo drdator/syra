@@ -151,7 +151,7 @@ pub fn handle(core: &mut SynthCore, m: &Value) {
         "auto" => core.set_automation(m.get("events")),
         // No bar given: from the start. Anything that is not a number: bar 0.
         "play" => core.play(num(m.get("bar")).unwrap_or(f64::NAN)),
-        "stop" => core.stop(),
+        "stop" => core.stop_by_hand(),
         "settle" => core.settle(),
         "lim" => core.report_limiter(),
         "drum" => {
