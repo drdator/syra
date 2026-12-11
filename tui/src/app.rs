@@ -18,8 +18,8 @@ use crate::data::{data, demo_json, Kind, DEVICES, DEVICE_NAMES};
 use crate::export::render_wav;
 use crate::model::{
     pattern_name, random_pattern, safe_file_name, track_device, track_kind, Pattern, Rng, Song, Step, TrackKind,
-    CHANCES, MAX_BARS, PATTERNS, ROLLS, SAMPLER_KIT, SLOTS, STEPS, TRACK_COUNT, T_BASS1, T_BASS2, T_CHORD, T_DRUMA,
-    T_DRUMB, T_PCF, T_SAMPLER,
+    CHANCES, MAX_BARS, MAX_PITCH, PATTERNS, ROLLS, SAMPLER_KIT, SLOTS, STEPS, TRACK_COUNT, T_BASS1, T_BASS2, T_CHORD,
+    T_DRUMA, T_DRUMB, T_PCF, T_SAMPLER,
 };
 use crate::samples::{sample_from_file, Sample, MAX_FIT_STEPS, PADS};
 use crate::scope::Scopes;
@@ -1500,12 +1500,12 @@ impl App {
             Row::Voice(v) => {
                 let mut on = false;
                 self.edit(Tag::Once, |s| {
-                    if let Pattern::Drums { rows, rolls, chance, .. } = s.pattern_mut(track) {
+                    if let Pattern::Drums { rows, rolls, chance, pitch, .. } = s.pattern_mut(track) {
                         rows[v][col] = if rows[v][col] == 0 { 1 } else { 0 };
                         on = rows[v][col] > 0;
-                        // A roll and a chance belong to the hit: they go with it.
+                        // A roll, a chance and a pitch belong to the hit: they go with it.
                         if !on {
-                            (rolls[v][col], chance[v][col]) = (1, 100);
+                            (rolls[v][col], chance[v][col], pitch[v][col]) = (1, 100, 0);
                         }
                     }
                 });
@@ -1568,10 +1568,10 @@ impl App {
             }
             Row::Voice(v) => {
                 self.edit(Tag::Once, |s| {
-                    if let Pattern::Drums { rows, rolls, chance, .. } = s.pattern_mut(track) {
+                    if let Pattern::Drums { rows, rolls, chance, pitch, .. } = s.pattern_mut(track) {
                         rows[v][col] = (rows[v][col] as i32 + delta).clamp(0, 2) as u8;
                         if rows[v][col] == 0 {
-                            (rolls[v][col], chance[v][col]) = (1, 100);
+                            (rolls[v][col], chance[v][col], pitch[v][col]) = (1, 100, 0);
                         }
                     }
                 });
@@ -1637,6 +1637,39 @@ impl App {
         match said {
             Some(text) => self.say(&text),
             None => self.say("No hit here to roll or give a chance: Enter puts one."),
+        }
+    }
+
+    /// Minus and plus on a hit of the sampler: its pad's sample a semitone (`by`) lower or
+    /// higher on that hit, as far as an octave either way, heard so when the song is stopped.
+    /// Where there is no hit there is nothing to pitch.
+    pub fn pitch_cell(&mut self, track: usize, v: usize, col: usize, by: i32) {
+        let mut now = None;
+        self.edit(Tag::Once, |s| {
+            if let Pattern::Drums { rows, pitch, .. } = s.pattern_mut(track) {
+                if rows[v][col] != 0 {
+                    pitch[v][col] = (pitch[v][col] as i32 + by).clamp(-(MAX_PITCH as i32), MAX_PITCH as i32) as i8;
+                    now = Some(pitch[v][col]);
+                }
+            }
+        });
+        let Some(p) = now else {
+            self.say("No hit here to pitch: Enter puts one.");
+            return;
+        };
+        self.say(&match p {
+            0 => "Played as it is.".into(),
+            _ => format!(
+                "Played {} semitone{} {}.",
+                p.abs(),
+                if p.abs() == 1 { "" } else { "s" },
+                if p > 0 { "higher" } else { "lower" }
+            ),
+        });
+        if !self.transport.playing {
+            self.post(&format!(
+                "{{\"t\":\"drum\",\"device\":{SAMPLER_KIT},\"voice\":{v},\"accent\":false,\"pitch\":{p}}}"
+            ));
         }
     }
 

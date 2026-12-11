@@ -217,6 +217,39 @@ describe('the sampler in the engine of the web app', () => {
     expect(Array.from(live)).toEqual(Array.from(late));
   });
 
+  it('a pitched hit plays its pad faster or slower; a pad is heard by hand at a pitch', () => {
+    const data = sampleFromAudio([new Float32Array(26040).fill(0.5)], SAMPLE_RATE)!;
+    /** Seconds from the start to where the hit has gone quiet. */
+    const lastSound = (x: Float32Array) => {
+      for (let i = Math.round(0.05 * FS); i < x.length; i++) if (Math.abs(x[i]) < 0.001) return i / FS;
+      return x.length / FS;
+    };
+    // At 60 BPM the pattern comes round every four seconds: the hit has ended before.
+    const pitched = (semitones: number) => {
+      const s = withPads([{ data, steps: [0] }]);
+      s.tempo = 60;
+      const p = s.patterns.sampler[0];
+      p.pitch = p.rows.map((r) => r.map(() => 0));
+      p.pitch[0][0] = semitones;
+      return s;
+    };
+    const long = 40 * STEP;
+    expect(lastSound(play(pitched(0), long))).toBeCloseTo(1, 1);
+    expect(lastSound(play(pitched(12), long))).toBeCloseTo(0.5, 1);
+    expect(lastSound(play(pitched(-12), long))).toBeCloseTo(2, 1);
+    // By hand, through the message the app sends.
+    const s = withPads([{ data, steps: [] }]);
+    const byHand = (pitch?: number) =>
+      lastSound(
+        play(s, long, (core) =>
+          core.send(pitch === undefined ? { t: 'drum', device: 2, voice: 0, accent: false } : { t: 'drum', device: 2, voice: 0, accent: false, pitch }),
+        ),
+      );
+    expect(byHand()).toBeCloseTo(1, 1);
+    expect(byHand(12)).toBeCloseTo(0.5, 1);
+    expect(byHand(-12)).toBeCloseTo(2, 1);
+  });
+
   it('a sample can be put on a pad, changed and taken off while the song plays', () => {
     const s = withPads([{ data: tone(440, 0.05), steps: [0, 4, 8, 12] }]);
     const other = tone(880, 0.05);

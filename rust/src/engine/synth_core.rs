@@ -42,7 +42,7 @@ use super::routes::*;
 use super::scope::Scope;
 use super::song_state::{
     at, clamp_int, clamp_int_f64, field, is_true, num, SongState, BASS_ACCENT, BASS_GATE, BASS_SLIDE, CHORD_ACCENT,
-    CHORD_GATE, CHORD_TIE, KIT_COUNT, KIT_TRACK, KIT_VOICE_COUNT, K_SAMPLER, TRACK_COUNT, T_CHORD, T_PCF,
+    CHORD_GATE, CHORD_TIE, KIT_COUNT, KIT_TRACK, KIT_VOICE_COUNT, K_SAMPLER, MAX_PITCH, TRACK_COUNT, T_CHORD, T_PCF,
 };
 use super::step_clock::{ceil_frame, StepClock};
 use crate::dsp::bass::BassVoice;
@@ -432,6 +432,8 @@ pub struct SynthCore {
     roll_of: [u8; KIT_COUNT * ROLL_VOICES],
     roll_done: [u8; KIT_COUNT * ROLL_VOICES],
     roll_accent: [bool; KIT_COUNT * ROLL_VOICES],
+    /// The pitch of a rolled hit of the sampler, for the hits of its roll still to play.
+    roll_pitch: [i8; KIT_COUNT * ROLL_VOICES],
     rolling: usize,
 
     // --- automation ------------------------------------------------------------------------
@@ -579,6 +581,7 @@ impl SynthCore {
             roll_of: [0; KIT_COUNT * ROLL_VOICES],
             roll_done: [0; KIT_COUNT * ROLL_VOICES],
             roll_accent: [false; KIT_COUNT * ROLL_VOICES],
+            roll_pitch: [0; KIT_COUNT * ROLL_VOICES],
             rolling: 0,
             auto_cursor: 0,
             chase_val: vec![0.0; n],
@@ -1002,7 +1005,9 @@ impl SynthCore {
 
     /// Audition a drum voice (`kit` 0 or 1), or a pad of the sampler (`kit` 2), at once,
     /// independent of the transport.
-    pub fn trigger_drum(&mut self, kit: i32, voice_index: f64, accent: bool) {
+    /// Hear a drum voice by hand; a pad of the sampler `pitch` semitones higher (-12..12, as a
+    /// pitched hit; anything else plays it as it is).
+    pub fn trigger_drum(&mut self, kit: i32, voice_index: f64, accent: bool, pitch: f64) {
         if kit < 0 || kit >= KIT_COUNT as i32 {
             return;
         }
@@ -1011,7 +1016,9 @@ impl SynthCore {
             return;
         }
         let v = voice_index as usize;
-        self.kit_trigger(k, v, accent);
+        let pitch =
+            if k == K_SAMPLER && pitch == pitch.trunc() && pitch.abs() <= MAX_PITCH as f64 { pitch as i8 } else { 0 };
+        self.kit_trigger(k, v, accent, pitch);
         // A bass drum played by hand ducks like one from the pattern.
         if v == BD_VOICE[k] && self.duck_source == kit + 1 {
             self.ducker.trigger(4.0 * self.clock.step_samples);
@@ -1654,7 +1661,8 @@ impl SynthCore {
                         continue;
                     }
                 }
-                self.kit_trigger(k, v, h == 2);
+                let pitch = if k == K_SAMPLER { self.song.pad_pitch[at] } else { 0 };
+                self.kit_trigger(k, v, h == 2, pitch);
                 bass_drum |= v == BD_VOICE[k];
                 // A roll: this was the first of its hits; the others are due inside the step.
                 let roll = self.song.drum_rolls[k][at];
@@ -1663,6 +1671,7 @@ impl SynthCore {
                     self.roll_of[r] = roll;
                     self.roll_done[r] = 1;
                     self.roll_accent[r] = h == 2;
+                    self.roll_pitch[r] = pitch;
                     self.rolling += 1;
                 }
             }
@@ -1747,7 +1756,7 @@ impl SynthCore {
         let mut any = false;
         for i in 0..KIT_COUNT * ROLL_VOICES {
             if self.roll_done[i] < self.roll_of[i] && self.roll_frame(i) <= now {
-                self.kit_trigger(i / ROLL_VOICES, i % ROLL_VOICES, self.roll_accent[i]);
+                self.kit_trigger(i / ROLL_VOICES, i % ROLL_VOICES, self.roll_accent[i], self.roll_pitch[i]);
                 self.roll_done[i] += 1;
                 if self.roll_done[i] >= self.roll_of[i] {
                     self.roll_of[i] = 0;
@@ -1767,11 +1776,12 @@ impl SynthCore {
         }
     }
 
-    fn kit_trigger(&mut self, k: usize, voice: usize, accent: bool) {
+    /// Strike a drum voice; a pad of the sampler `pitch` semitones higher (the kits have none).
+    fn kit_trigger(&mut self, k: usize, voice: usize, accent: bool, pitch: i8) {
         match k {
             0 => self.kit_a.trigger(voice, accent),
             1 => self.kit_b.trigger(voice, accent),
-            _ => self.sampler.trigger(voice, accent, self.clock.step_samples),
+            _ => self.sampler.trigger(voice, accent, self.clock.step_samples, pitch),
         }
     }
 

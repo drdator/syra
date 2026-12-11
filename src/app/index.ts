@@ -54,7 +54,7 @@ import type {
   TempoPoint,
 } from '../model/types';
 import { createEmptySong } from '../model/factory';
-import { MAX_ROLL, drumPatternFor, drumTable } from '../model/rolls';
+import { DRUM_EXTRAS, DRUM_EXTRA_KEYS, MAX_PITCH, drumPatternFor, hasPitch, drumTable, type DrumExtra } from '../model/rolls';
 import {
   chaseAt,
   ensureAnchor,
@@ -1281,17 +1281,14 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     checkpoint();
     batch(() => {
       setState('song', 'patterns', device, idx, 'rows', voiceIndex, step, h);
-      // A roll and a chance belong to the hit: they go with it.
-      if (h === 0) for (const key of ['rolls', 'chance'] as const) writeDrumExtra(device, idx, key, voiceIndex, step, DRUM_EXTRAS[key].plain);
+      // A roll, a chance and a pitch belong to the hit: they go with it.
+      if (h === 0) for (const key of DRUM_EXTRA_KEYS) writeDrumExtra(device, idx, key, voiceIndex, step, DRUM_EXTRAS[key].plain);
     });
     pushPattern(device, idx);
   }
 
-  /** The two things a hit can have beside being a hit (model/rolls.ts), with their range and what says nothing. */
-  const DRUM_EXTRAS = { rolls: { lo: 1, hi: MAX_ROLL, plain: 1 }, chance: { lo: 1, hi: 100, plain: 100 } } as const;
-
-  /** Write one value of a pattern's rolls or chances; a table that says nothing any more is taken away. */
-  function writeDrumExtra(device: DrumId, idx: number, key: 'rolls' | 'chance', voiceIndex: number, step: number, value: number) {
+  /** Write one value of a pattern's rolls, chances or pitches; a table that says nothing any more is taken away. */
+  function writeDrumExtra(device: DrumId, idx: number, key: DrumExtra, voiceIndex: number, step: number, value: number) {
     const { plain } = DRUM_EXTRAS[key];
     const had = unwrap(state.song.patterns[device][idx])[key];
     if ((had?.[voiceIndex]?.[step] ?? plain) === value) return;
@@ -1301,16 +1298,18 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     setState('song', 'patterns', device, idx, key, (says ? reconcile(table) : undefined) as never);
   }
 
-  function setDrumExtra(key: 'rolls' | 'chance', device: DrumId, voiceIndex: number, step: number, value: number) {
+  function setDrumExtra(key: DrumExtra, device: DrumId, voiceIndex: number, step: number, value: number) {
     if (!isDrumTrack(device) || !validStep(step) || !Number.isFinite(value)) return;
     if (!Number.isInteger(voiceIndex) || voiceIndex < 0 || voiceIndex >= KIT_VOICES[device].length) return;
+    if (key === 'pitch' && !hasPitch(device)) return;
     const { lo, hi, plain } = DRUM_EXTRAS[key];
     const v = Math.max(lo, Math.min(hi, Math.round(value)));
     const idx = state.song.selected[device];
     const p = state.song.patterns[device][idx];
     if (!p.rows[voiceIndex][step]) return; // it belongs to a hit
     if ((p[key]?.[voiceIndex]?.[step] ?? plain) === v) return;
-    checkpoint();
+    // A pitch dragged up or down a hit is one undo step.
+    checkpoint(key === 'pitch' ? `pitch:${device}:${idx}:${voiceIndex}:${step}` : undefined);
     writeDrumExtra(device, idx, key, voiceIndex, step, v);
     pushPattern(device, idx);
   }
@@ -1477,9 +1476,10 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     replacePattern(track, idx, next);
   }
 
-  function auditionDrum(device: DrumId, voiceIndex: number) {
+  function auditionDrum(device: DrumId, voiceIndex: number, pitch = 0) {
     if (!isDrumTrack(device) || !Number.isInteger(voiceIndex) || voiceIndex < 0 || voiceIndex >= KIT_VOICES[device].length) return;
-    withAudio(() => engine.triggerDrum(device, voiceIndex, false));
+    const semitones = hasPitch(device) && Number.isFinite(pitch) ? Math.max(-MAX_PITCH, Math.min(MAX_PITCH, Math.round(pitch))) : 0;
+    withAudio(() => engine.triggerDrum(device, voiceIndex, false, semitones));
   }
 
   function auditionBass(device: BassId, step: number) {
@@ -1958,6 +1958,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     setDrumHit,
     setDrumRoll: (device, voiceIndex, step, roll) => setDrumExtra('rolls', device, voiceIndex, step, roll),
     setDrumChance: (device, voiceIndex, step, percent) => setDrumExtra('chance', device, voiceIndex, step, percent),
+    setDrumPitch: (device, voiceIndex, step, semitones) => setDrumExtra('pitch', device, voiceIndex, step, semitones),
     setPcfStep,
     setPatternLength,
     patternOp,

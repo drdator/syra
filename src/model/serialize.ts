@@ -41,7 +41,7 @@ import {
   type TempoPoint,
 } from './types';
 import { DEFAULT_SONG_BARS, DEFAULT_TEMPO } from './factory';
-import { drumPattern, tidyRolls } from './rolls';
+import { DRUM_EXTRA_KEYS, drumPattern, hasPitch, tidyRolls, type DrumExtras } from './rolls';
 import { normSamples } from './samples';
 
 export class SongFormatError extends Error {
@@ -137,6 +137,7 @@ function normDrumPattern(kit: DrumId, x: unknown): DrumPattern {
     }),
     o.rolls,
     o.chance,
+    hasPitch(kit) ? o.pitch : undefined,
   );
 }
 
@@ -337,9 +338,9 @@ export function songProblems(song: unknown): string[] {
         for (const r of rows) {
           if (!Array.isArray(r) || r.length !== MAX_STEPS || r.some((h) => h !== 0 && h !== 1 && h !== 2)) bad(`${t}[${i}] row`);
         }
-        // Rolls and chances: left out, or as tidyRolls leaves them.
-        const kept = rows.every(Array.isArray) ? tidyRolls(rows, p.rolls, p.chance) : {};
-        for (const k of ['rolls', 'chance'] as const) {
+        // Rolls, chances and pitches: left out, or as tidyRolls leaves them.
+        const kept: DrumExtras = rows.every(Array.isArray) ? tidyRolls(rows, p.rolls, p.chance, hasPitch(t) ? p.pitch : undefined) : {};
+        for (const k of DRUM_EXTRA_KEYS) {
           if (k in p && JSON.stringify(p[k]) !== JSON.stringify(kept[k])) bad(`${t}[${i}].${k}`);
         }
       } else if (t === 'pcf') {

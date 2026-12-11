@@ -181,6 +181,11 @@ describe('audio', () => {
     expect(engine.callsOf('auditionBass')[0]).toEqual(['bass1', 36 + 5, true]);
     a.auditionDrum('drumB', 3);
     expect(engine.callsOf('triggerDrum')[0]).toEqual(['drumB', 3, false]);
+    // A pad of the sampler at a pitch (a drum kit has none).
+    a.auditionDrum('sampler', 2, -7);
+    a.auditionDrum('drumA', 0, 3);
+    a.auditionDrum('sampler', 1, 99);
+    expect(engine.callsOf('triggerDrum').slice(1)).toEqual([['sampler', 2, false, -7], ['drumA', 0, false], ['sampler', 1, false, 12]]);
     // Keys of the roll's keyboard: the bare note, and a chord of the given kind; no accent.
     a.auditionBassNote('bass2', 7);
     expect(engine.callsOf('auditionBass').at(-1)).toEqual(['bass2', 36 + 7, false]);
@@ -191,7 +196,7 @@ describe('audio', () => {
     a.auditionChordNote(-1, 0);
     expect(engine.calls.length).toBe(n);
     a.auditionDrum('drumB', 99);
-    expect(engine.callsOf('triggerDrum')).toHaveLength(1);
+    expect(engine.callsOf('triggerDrum')).toHaveLength(4);
   });
 
   it('meters', () => {
@@ -255,6 +260,42 @@ describe('document edits are forwarded with the narrowest call', () => {
     a.setPatternLength('drumA', 12);
     a.setBassStep('bass2', 99, { gate: true });
     expect(engine.calls.length).toBe(n);
+  });
+
+  it('a hit of the sampler can be pitched; a drag of it is one undo step, and it goes with the hit', () => {
+    vi.useFakeTimers();
+    try {
+      const { a, s, engine } = setup({ song: createEmptySong() });
+      const p = () => unwrap(s.song.patterns.sampler[s.song.selected.sampler]);
+      // A drum kit has no pitch; a step without a hit has nothing to pitch.
+      a.setDrumHit('drumA', 0, 0, 1);
+      a.setDrumPitch('drumA', 0, 0, 5);
+      expect(unwrap(s.song.patterns.drumA[0]).pitch).toBeUndefined();
+      a.setDrumPitch('sampler', 2, 4, 5);
+      expect(p().pitch).toBeUndefined();
+      a.setDrumHit('sampler', 2, 4, 1);
+      vi.advanceTimersByTime(1000);
+      // A drag: many changes of the same hit in a quick run.
+      for (const n of [1, 2, 3, 4, 5]) a.setDrumPitch('sampler', 2, 4, n);
+      expect(p().pitch![2][4]).toBe(5);
+      expect(engine.callsOf('setPattern').at(-1)![2]).toEqual(p());
+      vi.advanceTimersByTime(1000);
+      a.setDrumPitch('sampler', 2, 4, 40);
+      expect(p().pitch![2][4]).toBe(12);
+      a.setDrumPitch('sampler', 2, 4, NaN);
+      expect(p().pitch![2][4]).toBe(12);
+      expect(songProblems(unwrap(s.song))).toEqual([]);
+      a.undo();
+      expect(p().pitch![2][4]).toBe(5);
+      a.undo();
+      expect(p().pitch).toBeUndefined();
+      a.redo();
+      // Taking the hit away takes its pitch with it.
+      a.setDrumHit('sampler', 2, 4, 0);
+      expect(p().pitch).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a drum hit can be rolled and given a chance; both go with the hit', () => {

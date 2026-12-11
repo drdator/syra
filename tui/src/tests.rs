@@ -1006,6 +1006,55 @@ fn the_sampler_plays_a_recording_from_a_file() {
 }
 
 #[test]
+fn a_hit_of_the_sampler_can_be_pitched() {
+    let mut rig = Rig::new("voltage");
+    let (dir, wav) = sample_folder("pitch");
+    rig.app.load_sample(0, &wav.display().to_string());
+    rig.keys("6");
+    let pitch = |rig: &Rig| match rig.app.song.pattern(T_SAMPLER) {
+        Pattern::Drums { pitch, .. } => pitch[0][0],
+        _ => unreachable!(),
+    };
+    // No hit: nothing to pitch.
+    rig.keys("=");
+    assert_eq!(pitch(&rig), 0);
+    assert!(rig.app.status.as_ref().unwrap().0.contains("No hit"));
+    rig.key(KeyCode::Enter);
+    rig.keys("===");
+    assert_eq!(pitch(&rig), 3);
+    assert_eq!(rig.app.status.as_ref().unwrap().0, "Played 3 semitones higher.");
+    rig.keys("+");
+    assert_eq!(pitch(&rig), 12, "no more than an octave");
+    rig.keys("__-");
+    assert_eq!(pitch(&rig), -12);
+    rig.keys("+===");
+    assert_eq!(pitch(&rig), 3);
+    assert!(rig.screen(100, 40).join("\n").contains('↑'));
+    // The song keeps it, as the web app writes it, and the engine is told.
+    let json = rig.app.song.to_json();
+    assert!(json.contains("\"pitch\":[[3,0,"), "{json}");
+    assert_eq!(Song::from_json(&json).unwrap().pattern(T_SAMPLER), rig.app.song.pattern(T_SAMPLER));
+    assert!(rig.app.song.engine_json(&Default::default()).contains("\"pitch\":[[3,0,"));
+    // A drum kit has none: a pitch in a song for one is not read.
+    let kit = json.replacen("\"rows\":[[", "\"pitch\":[[5],[5]],\"rows\":[[", 1);
+    if let Pattern::Drums { pitch, .. } = Song::from_json(&kit).unwrap().pattern(T_DRUMA) {
+        assert!(pitch.iter().flatten().all(|p| *p == 0));
+    }
+    // Taking the hit away takes its pitch with it.
+    rig.key(KeyCode::Enter);
+    assert_eq!(pitch(&rig), 0);
+    // On a drum kit, minus and plus still make a hit softer and harder.
+    rig.keys("3");
+    rig.key(KeyCode::Enter);
+    rig.keys("=");
+    match rig.app.song.pattern(T_DRUMA) {
+        Pattern::Drums { rows, pitch, .. } => assert_eq!((rows[0][0], pitch[0][0]), (2, 0)),
+        _ => unreachable!(),
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_marks_reverse_fades_and_copy_of_a_pad() {
     let mut rig = Rig::new("voltage");
     let (dir, wav) = sample_folder("marks");

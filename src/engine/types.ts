@@ -192,7 +192,8 @@ export interface Engine {
   setSample(pad: number, sample: SampleRef | null): void;
 
   /** Audition a drum voice, or a pad of the sampler, immediately, independent of the transport. */
-  triggerDrum(device: DrumId, voiceIndex: number, accent: boolean): void;
+  /** Hear a drum voice; a pad of the sampler `pitch` semitones higher (-12..12), as a pitched hit plays. */
+  triggerDrum(device: DrumId, voiceIndex: number, accent: boolean, pitch?: number): void;
   /** Audition a short bass note (about a step long) immediately, independent of the transport. */
   auditionBass(device: BassId, midiNote: number, accent: boolean): void;
   /** Audition a chord (about two steps long) immediately: MIDI note of the root, index into CHORD_TYPES. */

@@ -21,7 +21,7 @@
  *   settle  every gliding value jumps to where it is going (offline: before a measurement)
  *   lim     report how hard the master limiter was driven since the last time asked (offline:
  *           after a measurement)
- *   drum    audition a drum voice
+ *   drum    audition a drum voice (pitch: a sampler pad's semitones higher, -12..12, as a hit's)
  *   bass    audition a bass note
  *   chord   audition a chord (MIDI root, chord type)
  *
@@ -91,7 +91,7 @@ export type ToWorklet =
   | { t: 'settle' }
   | { t: 'lim' }
   | { t: 'sample'; pad: number; sample: PadSample | null }
-  | { t: 'drum'; device: number; voice: number; accent: boolean }
+  | { t: 'drum'; device: number; voice: number; accent: boolean; pitch?: number }
   | { t: 'bass'; device: number; note: number; accent: boolean }
   | { t: 'chord'; note: number; type: number; accent: boolean };
 

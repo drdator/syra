@@ -1,8 +1,8 @@
-import { For, Index, createSignal } from 'solid-js';
+import { For, Index, Show, createSignal } from 'solid-js';
 import { KIT_VOICE_PARAMS, KIT_VOICES, MAX_STEPS, VOICE_LABELS, type DrumId } from '../../model/ids';
 import type { ParamId } from '../../model/params';
 import { sampleBank } from '../../model/samples';
-import { CHANCES, ROLLS, chanceAt, rollAt } from '../../model/rolls';
+import { CHANCES, MAX_PITCH, ROLLS, chanceAt, pitchAt, pitchLabel, rollAt } from '../../model/rolls';
 import type { DrumHit } from '../../model/types';
 import { Knob } from '../controls/Knob';
 import { TRACK_LABELS, usePlayStep, useStore } from '../ctx';
@@ -27,8 +27,23 @@ const LANES: { lane: Lane; label: string; values: readonly number[]; title: stri
   { lane: 'roll', label: 'Roll', values: ROLLS, title: 'Roll: play the hit 2, 3 or 4 times inside its step. Click a hit\'s step to step through them.' },
   { lane: 'chance', label: 'Chance', values: CHANCES, title: 'Chance: the hit plays only some of the times it comes round, 75, 50 or 25 in a hundred. Click a hit\'s step to step through them.' },
 ];
+/**
+ * The row under those on the sampler: how many semitones higher or lower a hit plays its pad's
+ * sample. There are too many values
+ * to click through, so a click on the top half of a hit's step raises it a semitone and one on
+ * the bottom half lowers it; a drag up or down goes further, and a double click puts it back.
+ */
+const PITCH_TITLE =
+  'Pitch: play the pad\'s sample up to 12 semitones higher or lower on this hit. Click the top half of a hit\'s step to raise it a semitone, the bottom half to lower it, or drag up or down. A double click puts it back. With the step in focus: + and \u2212, 0 to put it back.';
+/** How far the pointer moves for a semitone, dragging a pitch. */
+const PITCH_DRAG_PX = 6;
+/** A semitone or semitones, in words. */
+const semitones = (n: number) => `${Math.abs(n)} semitone${Math.abs(n) === 1 ? '' : 's'}`;
 /** What a hit has beside being a hit, in words (nothing when it is a plain hit). */
-const extrasInWords = (roll: number, chance: number) => (roll > 1 ? `, played ${roll} times` : '') + (chance < 100 ? `, ${chance}% chance` : '');
+const extrasInWords = (roll: number, chance: number, pitch = 0) =>
+  (roll > 1 ? `, played ${roll} times` : '') +
+  (chance < 100 ? `, ${chance}% chance` : '') +
+  (pitch ? `, ${semitones(pitch)} ${pitch > 0 ? 'higher' : 'lower'}` : '');
 
 /**
  * What a voice is called. A pad of the sampler goes by its number and, when it has a sample, the
@@ -163,6 +178,14 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
   const hit = (v: number, s: number) => pattern().rows[v][s];
   const roll = (v: number, s: number) => (hit(v, s) ? rollAt(pattern(), v, s) : 1);
   const chance = (v: number, s: number) => (hit(v, s) ? chanceAt(pattern(), v, s) : 100);
+  const pitch = (v: number, s: number) => (hit(v, s) ? pitchAt(pattern(), v, s) : 0);
+  /** Pitch the picked voice's hit on step `s`, and hear it so when the song is not playing. */
+  const setPitch = (s: number, value: number) => {
+    const v = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, Math.round(value)));
+    if (!hit(props.voice, s) || pitch(props.voice, s) === v) return;
+    actions.setDrumPitch(d, props.voice, s, v);
+    if (!state.transport.playing) actions.auditionDrum(d, props.voice, v);
+  };
   const laneValue = (lane: Lane, s: number) => (lane === 'roll' ? roll(props.voice, s) : chance(props.voice, s));
   const setLane = (lane: Lane, s: number, value: number) => {
     if (!hit(props.voice, s) || laneValue(lane, s) === value) return;
@@ -278,6 +301,7 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
                     data-hit={hit(vi(), s)}
                     data-roll={roll(vi(), s) > 1 ? roll(vi(), s) : undefined}
                     data-chance={chance(vi(), s) < 100 ? chance(vi(), s) : undefined}
+                    data-pitch={pitch(vi(), s) > 0 ? 'up' : pitch(vi(), s) < 0 ? 'down' : undefined}
                     classList={{
                       hit: hit(vi(), s) === 1,
                       acc: hit(vi(), s) === 2,
@@ -285,7 +309,7 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
                       beyond: s >= length(),
                       beat: s % 4 === 0,
                     }}
-                    aria-label={`${name(vi())} step ${s + 1}: ${HIT_NAMES[hit(vi(), s)]}${extrasInWords(roll(vi(), s), chance(vi(), s))}`}
+                    aria-label={`${name(vi())} step ${s + 1}: ${HIT_NAMES[hit(vi(), s)]}${extrasInWords(roll(vi(), s), chance(vi(), s), pitch(vi(), s))}`}
                     onPointerDown={(e) => {
                       if (e.button !== 0) return;
                       e.preventDefault();
@@ -359,6 +383,84 @@ function DrumGrid(props: { device: DrumId; voice: number; onVoice: (v: number) =
           </div>
         )}
       </For>
+      <Show when={sampler}>
+      <div class="drum-row drum-lane" role="row" data-lane-row="pitch">
+        <span class="lane-name" title={`${PITCH_TITLE}\nThe row is for the pad that is picked: ${name(props.voice)}.`}>
+          Pitch
+        </span>
+        <div class="drum-cells">
+          <Index each={STEPS}>
+            {(_, s) => {
+              const has = () => hit(props.voice, s) !== 0;
+              const value = () => pitch(props.voice, s);
+              // A press: where it started, and whether it has been dragged (then it is no click).
+              let press: { y: number; from: number; dragged: boolean } | null = null;
+              return (
+                <button
+                  type="button"
+                  class="lane-cell pitch-cell"
+                  role="gridcell"
+                  tabIndex={-1}
+                  data-r={voices.length + LANES.length}
+                  data-c={s}
+                  data-track={d}
+                  data-lane="pitch"
+                  data-step={s}
+                  data-value={value()}
+                  aria-disabled={!has()}
+                  classList={{ set: value() !== 0, none: !has(), beyond: s >= length(), beat: s % 4 === 0 }}
+                  aria-label={
+                    has()
+                      ? `Pitch of ${name(props.voice)} step ${s + 1}: ${value() ? `${semitones(value())} ${value() > 0 ? 'higher' : 'lower'}` : 'as it is'}`
+                      : `Pitch of ${name(props.voice)} step ${s + 1}: no hit`
+                  }
+                  title={has() ? PITCH_TITLE : undefined}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    if (!has()) return;
+                    e.currentTarget.setPointerCapture?.(e.pointerId);
+                    press = { y: e.clientY, from: value(), dragged: false };
+                  }}
+                  onPointerMove={(e) => {
+                    if (!press) return;
+                    const dy = press.y - e.clientY;
+                    if (!press.dragged && Math.abs(dy) < PITCH_DRAG_PX / 2) return;
+                    press.dragged = true;
+                    setPitch(s, press.from + Math.round(dy / PITCH_DRAG_PX));
+                  }}
+                  onPointerUp={(e) => {
+                    if (!press) return;
+                    const { dragged, from } = press;
+                    press = null;
+                    if (dragged) return;
+                    const box = e.currentTarget.getBoundingClientRect();
+                    setPitch(s, from + (e.clientY < box.top + box.height / 2 ? 1 : -1));
+                  }}
+                  onPointerCancel={() => (press = null)}
+                  onDblClick={() => has() && setPitch(s, 0)}
+                  onKeyDown={(e) => {
+                    if (!has()) return;
+                    const by: Record<string, number> = { '+': 1, '=': 1, PageUp: 1, '-': -1, '\u2212': -1, PageDown: -1 };
+                    if (e.key in by) setPitch(s, value() + by[e.key]);
+                    else if (e.key === '0' || e.key === 'Delete' || e.key === 'Backspace') setPitch(s, 0);
+                    else return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    // Keyboard activation (pointer clicks are handled on pointerup): a semitone up.
+                    if (e.detail === 0 && has()) setPitch(s, value() + 1);
+                  }}
+                >
+                  {value() !== 0 ? pitchLabel(value()) : ''}
+                </button>
+              );
+            }}
+          </Index>
+        </div>
+      </div>
+      </Show>
     </div>
   );
 }

@@ -138,7 +138,11 @@ fn grid_key(app: &mut App, k: KeyEvent) {
     let notes = matches!(app.song.pattern(track), Pattern::Notes { .. });
     let drums = matches!(app.song.pattern(track), Pattern::Drums { .. });
     let last = app.song.pattern(track).length() - 1;
-    if let Some((steps, _)) = turn(k, false) {
+    if let Some((steps, coarse)) = turn(k, false) {
+        // On the sampler, minus and plus pitch a hit (an octave at a time with _ and +).
+        if let (Tab::Sampler, Row::Voice(v)) = (app.tab, rows[r]) {
+            return app.pitch_cell(track, v, c, steps * if coarse { 12 } else { 1 });
+        }
         if let Some(Row::Note(n)) = app.adjust_cell(track, rows[r], c, steps) {
             // The cursor stays on the note it moved.
             app.cur[ti].0 = rows.iter().position(|row| *row == Row::Note(n)).unwrap_or(r);
