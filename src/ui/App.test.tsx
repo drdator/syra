@@ -2893,14 +2893,36 @@ describe('the sampler', () => {
     expect(spies.editSample).toHaveBeenLastCalledWith(0, { fadeOut: 26 });
     expect(view()!.querySelectorAll('.sample-fade')).toHaveLength(4);
 
-    // Reversed: the sound starts at the Out mark, so the fade in grows leftwards from there.
+    // Reversed, the recording is drawn backwards, as it plays: still from In on the left to Out on
+    // the right, and the fade in still grows rightwards from In.
+    const forwards = view()!.querySelector('.sample-wave-shape')!.getAttribute('d');
     view()!.querySelector<HTMLElement>('[data-action="reverse-sample"]')!.click();
     expect(spies.editSample).toHaveBeenLastCalledWith(0, { reverse: true });
     expect(view()!.querySelector('.sample-readouts')!.textContent).toContain('Reversed');
-    key(mark('fadeIn'), 'ArrowLeft');
+    expect(view()!.querySelector('.sample-wave-shape')!.getAttribute('d')).not.toBe(forwards);
+    key(mark('fadeIn'), 'ArrowRight');
     expect(spies.editSample).toHaveBeenLastCalledWith(0, { fadeIn: 52 });
+    // The In mark drawn is where the sound starts: the recording's Out mark, as it was made.
+    key(mark('in'), 'ArrowRight');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { out: 26040 - 26 });
+    expect(mark('in').getAttribute('aria-valuenow')).toBe('26');
+    key(mark('out'), 'ArrowLeft', { shiftKey: true });
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: 260 });
+    expect(view()!.querySelector('.sample-readouts')!.textContent).toContain('Out 0.990 s');
+    // The playhead too: near the end of the recording is near the start of what is drawn.
+    store.setState('padAt', 0, 26040 - 434);
+    expect(view()!.querySelector<HTMLElement>('[data-playhead]')!.style.transform).toBe('translateX(10px)');
+    store.setState('padAt', 0, -1);
+    // The box on the panel is drawn the same way round: what is not played is 26 frames on the left.
+    const outside = slot().querySelectorAll('.sample-outside');
+    expect(Number(outside[0].getAttribute('width'))).toBeCloseTo((26 / 26040) * 144, 5);
+    key(mark('in'), 'Home');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { out: null });
+    key(mark('out'), 'End');
+    expect(spies.editSample).toHaveBeenLastCalledWith(0, { in: null });
     view()!.querySelector<HTMLElement>('[data-action="reverse-sample"]')!.click();
     expect(spies.editSample).toHaveBeenLastCalledWith(0, { reverse: null });
+    expect(view()!.querySelector('.sample-wave-shape')!.getAttribute('d')).toBe(forwards);
 
     // Zoom: in, out, all of it, and to the part played.
     const all = view()!.querySelector<HTMLButtonElement>('[data-action="zoom-all"]')!;
