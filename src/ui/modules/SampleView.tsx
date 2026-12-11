@@ -27,6 +27,9 @@ const millis = (frames: number, rate: number) => `${Math.round((1000 * frames) /
  * moves along; so does the bar under the recording. A click on the recording plays the pad. A file
  * dropped on the view lands on the pad.
  */
+/** How long the playhead glides between two reports of the engine (it reports 25 times a second). */
+const PLAYHEAD_GLIDE_MS = 40;
+
 export function SampleView(props: { pad: number; lead?: JSX.Element }) {
   const store = useStore();
   const { state, actions } = store;
@@ -125,12 +128,19 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
   const markAt = (mark: Mark) =>
     mark === 'in' ? region().from : mark === 'out' ? region().to : mark === 'fadeIn' ? playFrom() + dir() * fadeIn() : playTo() - dir() * fadeOut();
 
+  /** Take the focus from a press of the pointer: shown as focused only once a key is used on it. */
+  const pointerFocus = (el: HTMLElement) => {
+    el.dataset.mouse = '';
+    el.addEventListener('blur', () => delete el.dataset.mouse, { once: true });
+    el.focus();
+  };
+  const keyFocus = (e: KeyboardEvent) => delete (e.currentTarget as HTMLElement).dataset.mouse;
   const drag = (mark: Mark) => (e: PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const el = e.currentTarget as HTMLElement;
-    el.focus();
+    pointerFocus(el);
     try {
       el.setPointerCapture(e.pointerId);
     } catch {
@@ -165,7 +175,7 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     e.preventDefault();
     e.stopPropagation();
     const el = e.currentTarget as HTMLElement;
-    el.focus();
+    pointerFocus(el);
     try {
       el.setPointerCapture(e.pointerId);
     } catch {
@@ -192,6 +202,7 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     el.addEventListener('pointercancel', up);
   };
   const nudgePart = (e: KeyboardEvent) => {
+    keyFocus(e);
     const r = ref();
     if (!r) return;
     const ms = Math.max(1, Math.round(r.rate / 1000));
@@ -212,6 +223,7 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
     slide(f);
   };
   const nudge = (mark: Mark) => (e: KeyboardEvent) => {
+    keyFocus(e);
     const r = ref();
     if (!r) return;
     const ms = Math.max(1, Math.round(r.rate / 1000));
@@ -299,6 +311,17 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
         <polyline class="sample-fade-line" points={`${f},0 ${e},${m} ${f},${h}`} />
       </>
     );
+  };
+
+  // Where the pad plays while it sounds, as the engine reports it. Glided from one report to the
+  // next while it goes on the way it plays; put at once where a new hit starts it again.
+  const playAt = () => state.padAt[props.pad] ?? -1;
+  let lastAt = -1;
+  const playhead = () => {
+    const f = playAt();
+    const on = lastAt >= 0 && dir() * (f - lastAt) >= 0;
+    lastAt = f;
+    return { transform: `translateX(${x(f)}px)`, transition: on ? `transform ${PLAYHEAD_GLIDE_MS}ms linear` : 'none' };
   };
 
   const pct = (f: number) => `${(x(f) / size().w) * 100}%`;
@@ -489,6 +512,9 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
             <Show when={fadeIn() > 0}>{fade(playFrom(), markAt('fadeIn'))}</Show>
             <Show when={fadeOut() > 0}>{fade(playTo(), markAt('fadeOut'))}</Show>
           </svg>
+          <Show when={playAt() >= 0}>
+            <div class="sample-playhead" style={playhead()} data-playhead aria-hidden="true" />
+          </Show>
           {/* The part, to be taken and moved as a whole (under the marks, which are taken first). */}
           <div
             class="sample-part"

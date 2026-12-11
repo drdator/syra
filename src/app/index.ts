@@ -202,6 +202,7 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     sampleRev: 0,
     clipboard: null,
     padClip: null,
+    padAt: new Array<number>(PAD_COUNT).fill(-1),
     settingsClip: null,
     exportProgress: null,
     notice: null,
@@ -659,6 +660,12 @@ export function createAppStore(engine: Engine, options: StoreOptions = {}): AppS
     const seconds = Math.min(0.25, Math.max(0, (now - meterAt) / 1000));
     meterAt = now;
     setState('meters', reconcile(fallenMeters(unwrap(state.meters), levels, seconds)));
+    // Where the pads play: changed only where it moved, so a view of a silent pad is left alone.
+    for (let i = 0; i < PAD_COUNT; i++) {
+      const at = levels.pads?.[i];
+      const v = typeof at === 'number' && Number.isFinite(at) ? at : -1;
+      if (state.padAt[i] !== v) setState('padAt', i, v);
+    }
   });
 
   const unsubQueued = engine.onQueuedParam((id, v) => {

@@ -334,6 +334,19 @@ impl Sampler {
         p.data = data;
     }
 
+    /// Where in its recording each pad is playing, as a frame (it counts down when reversed);
+    /// -1 for a pad that does not sound.
+    pub fn playing_at(&self) -> [i32; PADS] {
+        let mut out = [-1; PADS];
+        for (o, p) in out.iter_mut().zip(&self.pads) {
+            if p.active {
+                let i = p.pos as usize;
+                *o = if p.back { p.from + p.len - 1 - i.min(p.len - 1) } else { p.from + i } as i32;
+            }
+        }
+        out
+    }
+
     /// Frames of the recording a pad holds (0: none).
     pub fn frames(&self, pad: usize) -> usize {
         self.pads.get(pad).map_or(0, |p| p.data.len())
@@ -507,6 +520,29 @@ mod tests {
             let n = sounding(&mut s, 6000.0);
             assert!(near(n, sr / 2.0 + declick as f64), "{n} frames fitted to {bad}");
         }
+    }
+
+    #[test]
+    fn playing_at_is_where_in_its_recording_a_pad_is() {
+        let mut s = Sampler::new(26040.0);
+        s.set_sample(0, 26040.0, vec![0.5; 1000]);
+        s.set_play(0, 100.0, 600.0, false, 0.0, 0.0);
+        assert_eq!(s.playing_at(), [-1; PADS]);
+        s.trigger(0, false, 6000.0, 0);
+        let mut out = [0f32; 50];
+        s.process(&mut out, 0, 50);
+        assert_eq!(s.playing_at()[0], 150);
+        assert_eq!(s.playing_at()[1..], [-1; PADS - 1]);
+        // Reversed, it counts down from the Out mark.
+        s.set_play(0, 100.0, 600.0, true, 0.0, 0.0);
+        s.trigger(0, false, 6000.0, 0);
+        s.process(&mut out, 0, 50);
+        assert_eq!(s.playing_at()[0], 599 - 50);
+        // At its end, silent.
+        for _ in 0..20 {
+            s.process(&mut out, 0, 50);
+        }
+        assert_eq!(s.playing_at()[0], -1);
     }
 
     #[test]

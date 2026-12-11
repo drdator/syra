@@ -1573,6 +1573,20 @@ span.audio-chip {
 }
 
 /* A mark: a line across the recording, taken by a band wider than it, with a tab at the top. */
+/* Where the pad plays while it sounds: moved between the engine's reports (25 a second) by a
+   transition as long as the time between them. */
+.sample-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  border-left: 1px solid var(--lcd);
+  box-shadow: 0 0 6px rgba(255, 213, 154, 0.6);
+  pointer-events: none;
+  will-change: transform;
+}
+
 .sample-part {
   position: absolute;
   top: 0;
@@ -1585,7 +1599,7 @@ span.audio-chip {
   cursor: grabbing;
 }
 
-.sample-part:focus-visible {
+.sample-part:focus-visible:not([data-mouse]) {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
@@ -1614,7 +1628,7 @@ span.audio-chip {
   outline: none;
 }
 
-.sample-mark:focus-visible::before {
+.sample-mark:focus-visible:not([data-mouse])::before {
   background: var(--hue);
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
 }

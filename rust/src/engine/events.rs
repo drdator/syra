@@ -8,6 +8,8 @@
 //!                                  `bpm` = the tempo playing, `trimmed` = bars cut off the front so far,
 //!                                  `a` = active pattern per track
 //!   {"t":"meter","d":[..5 device peaks..],"m":[left,right]}           post-fader peaks since the last one
+//!                                  and, while a pad of the sampler sounds, `"pads":[..8..]`: the frame of
+//!                                  its recording each pad plays at the time of the report (-1: silent)
 //!   {"t":"lim","peak":1.31,"over":412,"ceil":0.98}                     asked for with `lim`: the highest level
 //!                                  into the master limiter since the last one, the frames it was over
 //!                                  the limiter's ceiling on, and that ceiling
@@ -18,6 +20,7 @@ use std::fmt::Write;
 use super::position_queue::PositionRecord;
 use super::synth_core::{LimiterLoad, SynthCore, DEVICE_COUNT, MODE_SONG};
 use crate::dsp::fx::limiter::LIMITER_CEILING;
+use crate::dsp::sampler::PADS;
 
 /// Most positions kept for a listener that has stopped listening; the oldest go first.
 const MAX_POSITIONS: usize = 256;
@@ -28,6 +31,8 @@ pub struct EventSink {
     applied: Vec<(i16, f64)>,
     meters: [f32; DEVICE_COUNT + 2],
     has_meters: bool,
+    /// Where the pads play, as of the latest meter report.
+    pads: [i32; PADS],
     limiter: Option<LimiterLoad>,
 }
 
@@ -44,6 +49,7 @@ impl EventSink {
             applied: Vec::with_capacity(MAX_APPLIED),
             meters: [0.0; DEVICE_COUNT + 2],
             has_meters: false,
+            pads: [-1; PADS],
             limiter: None,
         }
     }
@@ -79,6 +85,7 @@ impl EventSink {
             });
         }
         if let Some(m) = core.take_meters() {
+            self.pads = core.pads_playing_at();
             if self.has_meters {
                 // The last report was not read: keep its peaks too.
                 for (kept, new) in self.meters.iter_mut().zip(m.iter()) {
@@ -138,10 +145,21 @@ impl EventSink {
             }
             let _ = write!(
                 out,
-                "],\"m\":[{},{}]}}",
+                "],\"m\":[{},{}]",
                 finite(self.meters[DEVICE_COUNT] as f64),
                 finite(self.meters[DEVICE_COUNT + 1] as f64)
             );
+            if self.pads.iter().any(|&f| f >= 0) {
+                out.push_str(",\"pads\":[");
+                for (i, f) in self.pads.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    let _ = write!(out, "{f}");
+                }
+                out.push(']');
+            }
+            out.push('}');
         }
         if let Some(load) = self.limiter.take() {
             sep(out, &mut n);

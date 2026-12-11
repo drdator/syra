@@ -2931,6 +2931,28 @@ describe('the sampler', () => {
     key(mark('in'), 'Home');
     key(mark('out'), 'End');
 
+    // While the pad sounds, a line shows where it plays: glided on between reports, put at once where a hit starts again.
+    const head = () => view()!.querySelector<HTMLElement>('[data-playhead]');
+    expect(head()).toBeNull();
+    store.setState('padAt', 0, 13020);
+    expect(head()!.style.transform).toBe('translateX(300px)');
+    expect(head()!.style.transition).toBe('none');
+    store.setState('padAt', 0, 14000);
+    expect(head()!.style.transition).toContain('linear');
+    store.setState('padAt', 0, 100);
+    expect(head()!.style.transition).toBe('none');
+    store.setState('padAt', 1, 500);
+    store.setState('padAt', 0, -1);
+    expect(head()).toBeNull();
+
+    // A mark or the part taken with the pointer is not drawn as focused; with a key, it is.
+    pointer('pointerdown', mark('in'), { clientX: 0 });
+    pointer('pointerup', mark('in'), { clientX: 0 });
+    expect(mark('in').hasAttribute('data-mouse')).toBe(true);
+    key(mark('in'), 'ArrowRight');
+    expect(mark('in').hasAttribute('data-mouse')).toBe(false);
+    key(mark('in'), 'Home');
+
     // The part between the marks moves as a whole: both marks at once, its length kept.
     key(mark('in'), 'ArrowRight', { shiftKey: true });
     key(mark('out'), 'ArrowLeft', { shiftKey: true });

@@ -97,7 +97,7 @@ export type ToWorklet =
 
 export type FromWorklet =
   | { t: 'pos'; playing: boolean; mode: PlayMode; step: number; bpm: number; trimmed: number; a: number[] }
-  | { t: 'meter'; d: number[]; m: [number, number] }
+  | { t: 'meter'; d: number[]; m: [number, number]; pads?: number[] }
   | { t: 'pq'; i: number; v: number }
   | { t: 'lim'; peak: number; over: number; ceil: number }
   | { t: 'error'; message: string };
