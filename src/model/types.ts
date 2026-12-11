@@ -83,6 +83,12 @@ export interface DrumPattern {
    * Shaped like `rows`, and left out when every hit always plays. See rolls.ts.
    */
   chance?: number[][];
+  /**
+   * pitch[voiceIndex][step]: how many semitones the hit is played higher, -12 to 12 (0: as it
+   * is). The sampler's patterns only. Shaped like `rows`, and left out when no hit is pitched.
+   * See rolls.ts.
+   */
+  pitch?: number[][];
 }
 
 /** Trigger pattern for the pattern-controlled filter's envelope. */

@@ -20,6 +20,8 @@ pub const SONG_VERSION: i64 = 3;
 /// What the keys step a drum hit's roll and chance through (as the app's Roll and Chance rows do).
 pub const ROLLS: [u8; 4] = [1, 2, 3, 4];
 pub const CHANCES: [u8; 4] = [100, 75, 50, 25];
+/// The most semitones a hit of the sampler can be pitched up or down.
+pub const MAX_PITCH: i8 = 12;
 const DEFAULT_TEMPO: f64 = 126.0;
 const DEFAULT_BARS: usize = 16;
 const DEFAULT_CHORD: u8 = 3;
@@ -121,8 +123,15 @@ pub enum Pattern {
     /// rows[voice][step]: 0 = no hit, 1 = a hit, 2 = an accented hit. A hit can be rolled
     /// (rolls[voice][step]: played that many times inside its step, 1 to MAX_ROLL) and have a
     /// chance (chance[voice][step]: it plays that often, in percent, 1 to 100). Where there is no
-    /// hit they are 1 and 100.
-    Drums { length: usize, rows: Vec<[u8; STEPS]>, rolls: Vec<[u8; STEPS]>, chance: Vec<[u8; STEPS]> },
+    /// hit they are 1 and 100. A hit of the sampler can be pitched (pitch[voice][step]: its pad's
+    /// sample played that many semitones higher, -MAX_PITCH to MAX_PITCH); elsewhere it is 0.
+    Drums {
+        length: usize,
+        rows: Vec<[u8; STEPS]>,
+        rolls: Vec<[u8; STEPS]>,
+        chance: Vec<[u8; STEPS]>,
+        pitch: Vec<[i8; STEPS]>,
+    },
     /// Triggers of the pattern filter's envelope.
     Trigs { length: usize, steps: [bool; STEPS] },
 }
@@ -140,11 +149,18 @@ impl Pattern {
     /// A drum pattern as a pattern of `track`, which has another number of voices: rows go by
     /// their place, with what belongs to their hits. Any other pattern is left as it is.
     pub fn fitted(mut self, track: usize) -> Pattern {
-        if let (Pattern::Drums { rows, rolls, chance, .. }, TrackKind::Drum(kit)) = (&mut self, track_kind(track)) {
+        if let (Pattern::Drums { rows, rolls, chance, pitch, .. }, TrackKind::Drum(kit)) =
+            (&mut self, track_kind(track))
+        {
             let voices = data().kits[kit].len();
             rows.resize(voices, [0; STEPS]);
             rolls.resize(voices, [1; STEPS]);
             chance.resize(voices, [100; STEPS]);
+            pitch.resize(voices, [0; STEPS]);
+            // Only the sampler's hits are pitched.
+            if kit != SAMPLER_KIT {
+                pitch.iter_mut().for_each(|r| r.fill(0));
+            }
         }
         self
     }
@@ -152,7 +168,13 @@ impl Pattern {
     /// A drum pattern of plain hits: none rolled, each one sure.
     pub fn drums(length: usize, rows: Vec<[u8; STEPS]>) -> Pattern {
         let voices = rows.len();
-        Pattern::Drums { length, rows, rolls: vec![[1; STEPS]; voices], chance: vec![[100; STEPS]; voices] }
+        Pattern::Drums {
+            length,
+            rows,
+            rolls: vec![[1; STEPS]; voices],
+            chance: vec![[100; STEPS]; voices],
+            pitch: vec![[0; STEPS]; voices],
+        }
     }
 
     pub fn length(&self) -> usize {
@@ -197,10 +219,16 @@ impl Pattern {
         }
         match self {
             Pattern::Notes { length, steps } => Pattern::Notes { length: *length, steps: rotate(steps, *length, dir) },
-            // A roll and a chance belong to their hit: they move with it.
-            Pattern::Drums { length, rows, rolls, chance } => {
+            // A roll, a chance and a pitch belong to their hit: they move with it.
+            Pattern::Drums { length, rows, rolls, chance, pitch } => {
                 let turn = |table: &Vec<[u8; STEPS]>| table.iter().map(|r| rotate(r, *length, dir)).collect();
-                Pattern::Drums { length: *length, rows: turn(rows), rolls: turn(rolls), chance: turn(chance) }
+                Pattern::Drums {
+                    length: *length,
+                    rows: turn(rows),
+                    rolls: turn(rolls),
+                    chance: turn(chance),
+                    pitch: pitch.iter().map(|r| rotate(r, *length, dir)).collect(),
+                }
             }
             Pattern::Trigs { length, steps } => Pattern::Trigs { length: *length, steps: rotate(steps, *length, dir) },
         }
@@ -240,8 +268,8 @@ impl Pattern {
                 }
                 out.push(']');
             }
-            Pattern::Drums { rows, rolls, chance, .. } => {
-                fn table(out: &mut String, key: &str, table: &[[u8; STEPS]]) {
+            Pattern::Drums { rows, rolls, chance, pitch, .. } => {
+                fn table<T: std::fmt::Display>(out: &mut String, key: &str, table: &[[T; STEPS]]) {
                     let _ = write!(out, "\"{key}\":[");
                     for (v, row) in table.iter().enumerate() {
                         if v > 0 {
@@ -267,6 +295,10 @@ impl Pattern {
                 if chance.iter().flatten().any(|c| *c != 100) {
                     out.push(',');
                     table(out, "chance", chance);
+                }
+                if pitch.iter().flatten().any(|p| *p != 0) {
+                    out.push(',');
+                    table(out, "pitch", pitch);
                 }
             }
             Pattern::Trigs { steps, .. } => {
@@ -319,10 +351,13 @@ impl Pattern {
                 let mut rows = vec![[0u8; STEPS]; voices];
                 let mut rolls = vec![[1u8; STEPS]; voices];
                 let mut chance = vec![[100u8; STEPS]; voices];
+                let mut pitch = vec![[0i8; STEPS]; voices];
                 for (r, row) in rows.iter_mut().enumerate() {
                     let cells = list("rows", r).and_then(Value::as_array);
                     let rolled = list("rolls", r).and_then(Value::as_array);
                     let odds = list("chance", r).and_then(Value::as_array);
+                    // Only the sampler's hits are pitched.
+                    let tuned = list("pitch", r).and_then(Value::as_array).filter(|_| kit == SAMPLER_KIT);
                     for (i, h) in row.iter_mut().enumerate() {
                         let cell = cells.and_then(|c| c.get(i));
                         *h = if cell == Some(&Value::Bool(true)) { 1 } else { int(cell, 0, 2, 0) as u8 };
@@ -330,10 +365,12 @@ impl Pattern {
                         if *h != 0 {
                             rolls[r][i] = int(rolled.and_then(|c| c.get(i)), 1, MAX_ROLL as i64, 1) as u8;
                             chance[r][i] = int(odds.and_then(|c| c.get(i)), 1, 100, 100) as u8;
+                            pitch[r][i] =
+                                int(tuned.and_then(|c| c.get(i)), -(MAX_PITCH as i64), MAX_PITCH as i64, 0) as i8;
                         }
                     }
                 }
-                Pattern::Drums { length, rows, rolls, chance }
+                Pattern::Drums { length, rows, rolls, chance, pitch }
             }
             TrackKind::Pcf => {
                 let mut steps = [false; STEPS];

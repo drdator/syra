@@ -156,7 +156,12 @@ pub fn handle(core: &mut SynthCore, m: &Value) {
         "lim" => core.report_limiter(),
         "drum" => {
             if let Some(voice) = num(m.get("voice")) {
-                core.trigger_drum(device_index(m.get("device"), &DRUM_IDS), voice, is_true(m.get("accent")));
+                core.trigger_drum(
+                    device_index(m.get("device"), &DRUM_IDS),
+                    voice,
+                    is_true(m.get("accent")),
+                    num(m.get("pitch")).unwrap_or(0.0),
+                );
             }
         }
         "sample" => {

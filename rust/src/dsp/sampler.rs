@@ -179,7 +179,7 @@ impl Pad {
         self.active = false;
     }
 
-    fn trigger(&mut self, accented: bool, accent_amount: f64, step_samples: f64) {
+    fn trigger(&mut self, accented: bool, accent_amount: f64, step_samples: f64, pitch: i8) {
         self.cut();
         let frames = self.data.len();
         if frames < 2 {
@@ -205,6 +205,10 @@ impl Pad {
         } else {
             self.rate / self.sr * math::pow(2.0, (self.tune - 0.5) * 2.0)
         };
+        // A pitched hit: that many semitones faster or slower, fitted or not.
+        if pitch != 0 {
+            self.inc *= math::pow(2.0, pitch as f64 / 12.0);
+        }
         self.gain = if accented { 1.0 + 0.5 * accent_amount } else { 1.0 };
         self.env = 1.0;
         self.env_coef =
@@ -365,10 +369,11 @@ impl Sampler {
 
     /// Hit a pad. A pad without a recording stays silent. `step_samples`: how long a step is at
     /// the tempo of the moment, in frames (what a fitted pad is timed by).
-    pub fn trigger(&mut self, pad: usize, accent: bool, step_samples: f64) {
+    /// Strike a pad, `pitch` semitones higher (-12..12; 0 as it is).
+    pub fn trigger(&mut self, pad: usize, accent: bool, step_samples: f64, pitch: i8) {
         let amount = self.accent;
         if let Some(p) = self.pads.get_mut(pad) {
-            p.trigger(accent, amount, step_samples);
+            p.trigger(accent, amount, step_samples, pitch);
         }
     }
 
@@ -399,7 +404,7 @@ mod tests {
 
     /// Frames from a hit of pad 0 to the end of its sound, rendering in blocks of 128.
     fn sounding(s: &mut Sampler, step_samples: f64) -> usize {
-        s.trigger(0, false, step_samples);
+        s.trigger(0, false, step_samples, 0);
         let mut out = [0f32; 128];
         let mut n = 0;
         loop {
@@ -410,6 +415,39 @@ mod tests {
                 None => return n,
             }
         }
+    }
+
+    /// Frames from a hit of pad 0 at `pitch` to the end of its sound.
+    fn sounding_at(s: &mut Sampler, step_samples: f64, pitch: i8) -> usize {
+        s.trigger(0, false, step_samples, pitch);
+        let mut out = [0f32; 128];
+        let mut n = 0;
+        loop {
+            s.process(&mut out, 0, 128);
+            match out.iter().rposition(|&x| x != 0.0) {
+                Some(i) if i == 127 => n += 128,
+                Some(i) => return n + i + 1,
+                None => return n,
+            }
+        }
+    }
+
+    #[test]
+    fn a_pitched_hit_plays_its_sample_faster_or_slower() {
+        let sr = 48000.0;
+        let mut s = Sampler::new(sr);
+        s.set_sample(0, 26040.0, vec![0.5; 26040]);
+        let declick = 0.002 * sr;
+        let near = |n: usize, want: f64| (n as f64 - want).abs() <= 3.0;
+        // An octave up lasts half as long, an octave down twice; seven semitones up, 2^(-7/12).
+        assert!(near(sounding_at(&mut s, 6000.0, 0), sr + declick));
+        assert!(near(sounding_at(&mut s, 6000.0, 12), sr / 2.0 + declick));
+        assert!(near(sounding_at(&mut s, 6000.0, -12), sr * 2.0 + declick));
+        let fifth = sounding_at(&mut s, 6000.0, 7);
+        assert!(near(fifth, sr * 2f64.powf(-7.0 / 12.0) + declick), "{fifth}");
+        // Fitted, the pitch still plays it faster: a fitted loop an octave up lasts half its steps.
+        s.set_fit(0, 16.0);
+        assert!(near(sounding_at(&mut s, 3000.0, 12), 8.0 * 3000.0 + declick));
     }
 
     #[test]
@@ -448,7 +486,7 @@ mod tests {
     /// Every output frame of one hit of pad 0, at 26040 frames a second (one per frame of the
     /// recording), until it is silent.
     fn hit(s: &mut Sampler) -> Vec<f32> {
-        s.trigger(0, false, 6000.0);
+        s.trigger(0, false, 6000.0, 0);
         let mut all = Vec::new();
         let mut out = [0f32; 64];
         for _ in 0..200 {

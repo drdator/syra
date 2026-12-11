@@ -42,6 +42,9 @@ pub const BASS_SLIDE: u8 = 4;
 /// The most hits a drum step can be rolled into.
 pub const MAX_ROLL: u8 = 4;
 
+/// The most semitones a hit of the sampler can be pitched up or down.
+pub const MAX_PITCH: i8 = 12;
+
 pub const CHORD_GATE: u8 = 1;
 pub const CHORD_ACCENT: u8 = 2;
 pub const CHORD_TIE: u8 = 4;
@@ -119,6 +122,10 @@ pub struct SongState {
     /// Drums: the chance that a hit plays, in percent, 1..100. Same indexing. A pattern says it
     /// in `chance`, shaped like `rows`; without it, 100.
     pub drum_chance: [Vec<u8>; KIT_COUNT],
+    /// The sampler: how many semitones higher a hit plays its pad's sample, -MAX_PITCH..MAX_PITCH
+    /// (0: as it is). Indexed as the sampler's drum_hits. A pattern says it in `pitch`, shaped
+    /// like `rows`; without it, 0. The drum kits have no pitch.
+    pub pad_pitch: Vec<i8>,
     /// PCF: 0/1 per step, [pattern * MAX_STEPS + step].
     pub pcf_steps: Vec<u8>,
     /// Chords: MIDI note of the root per step, [pattern * MAX_STEPS + step].
@@ -167,6 +174,7 @@ impl SongState {
             drum_hits: KIT_VOICE_COUNT.map(|voices| vec![0; PATTERN_COUNT * voices * MAX_STEPS]),
             drum_rolls: KIT_VOICE_COUNT.map(|voices| vec![1; PATTERN_COUNT * voices * MAX_STEPS]),
             drum_chance: KIT_VOICE_COUNT.map(|voices| vec![100; PATTERN_COUNT * voices * MAX_STEPS]),
+            pad_pitch: vec![0; PATTERN_COUNT * KIT_VOICE_COUNT[K_SAMPLER] * MAX_STEPS],
             pcf_steps: vec![0; PATTERN_COUNT * MAX_STEPS],
             chord_root: vec![CHORD_BASE_NOTE as u8; PATTERN_COUNT * MAX_STEPS],
             chord_type: vec![DEFAULT_CHORD as u8; PATTERN_COUNT * MAX_STEPS],
@@ -246,15 +254,21 @@ impl SongState {
             let rows = field(p, "rows");
             let rolls = field(p, "rolls");
             let chance = field(p, "chance");
+            let pitch = field(p, "pitch");
             for v in 0..voices {
                 let row = at(rows, v);
                 let roll = at(rolls, v);
                 let odds = at(chance, v);
+                let tune = at(pitch, v);
                 let base = (index * voices + v) * MAX_STEPS;
                 for s in 0..MAX_STEPS {
                     self.drum_hits[kit][base + s] = clamp_int(at(row, s), 0, 2, 0) as u8;
                     self.drum_rolls[kit][base + s] = clamp_int(at(roll, s), 1, MAX_ROLL as i64, 1) as u8;
                     self.drum_chance[kit][base + s] = clamp_int(at(odds, s), 1, 100, 100) as u8;
+                    if kit == K_SAMPLER {
+                        self.pad_pitch[base + s] =
+                            clamp_int(at(tune, s), -(MAX_PITCH as i64), MAX_PITCH as i64, 0) as i8;
+                    }
                 }
             }
         } else if track == T_CHORD {

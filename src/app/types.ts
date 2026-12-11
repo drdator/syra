@@ -240,12 +240,18 @@ export interface Actions {
   setBassStep(device: BassId, step: number, patch: Partial<BassStep>): void;
   /** Edit a step of the chord track's selected pattern. */
   setChordStep(step: number, patch: Partial<ChordStep>): void;
-  /** Set a hit of the device's selected pattern. Taking a hit away (0) takes its roll and its chance with it. */
+  /** Set a hit of the device's selected pattern. Taking a hit away (0) takes its roll, its chance and its pitch with it. */
   setDrumHit(device: DrumId, voiceIndex: number, step: number, hit: DrumHit): void;
   /** How many times a hit plays inside its step, 1 (once) to 4. Nothing happens where there is no hit. */
   setDrumRoll(device: DrumId, voiceIndex: number, step: number, roll: number): void;
   /** The chance that a hit plays, in percent, 1 to 100 (always). Nothing happens where there is no hit. */
   setDrumChance(device: DrumId, voiceIndex: number, step: number, percent: number): void;
+  /**
+   * Play a hit of the sampler that many semitones higher, -12 to 12 (0: as it is). Nothing
+   * happens where there is no hit, or on a drum kit. Changes of the same hit in a quick run (a
+   * drag) are one undo step.
+   */
+  setDrumPitch(device: DrumId, voiceIndex: number, step: number, semitones: number): void;
   setPcfStep(step: number, on: boolean): void;
   /**
    * Around a drag across the steps of a bass or chord pattern: the setBassStep and setChordStep
@@ -265,7 +271,8 @@ export interface Actions {
   /** Set a group to the copied settings, as one undo step, if they are of its kind; otherwise a no-op. */
   pasteSettings(group: SettingsGroup): void;
   /** Hear a sound without the transport (starts audio if needed). */
-  auditionDrum(device: DrumId, voiceIndex: number): void;
+  /** Hear a drum voice; a pad of the sampler `pitch` semitones higher (-12..12), as a pitched hit plays it. */
+  auditionDrum(device: DrumId, voiceIndex: number, pitch?: number): void;
   auditionBass(device: BassId, step: number): void;
   /** Hear the chord on a step of the chord track's selected pattern. */
   auditionChord(step: number): void;
