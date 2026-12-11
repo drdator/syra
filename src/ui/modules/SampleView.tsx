@@ -53,19 +53,21 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
   createEffect(on(() => ref()?.id + ':' + props.pad, showAll));
 
   // The size of the drawing, in CSS pixels.
+  // (Only there while the pad has a recording to draw.)
   let box!: HTMLDivElement;
   const [size, setSize] = createSignal({ w: 600, h: 200 });
-  onMount(() => {
+  const watchBox = (el: HTMLDivElement) => {
+    box = el;
     const measure = () => {
-      const r = box.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) setSize({ w: Math.round(r.width), h: Math.round(r.height) });
     };
-    measure();
+    onMount(measure);
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
-    ro.observe(box);
+    ro.observe(el);
     onCleanup(() => ro.disconnect());
-  });
+  };
 
   const x = (f: number) => ((f - left()) / span()) * size().w;
   const frameAt = (clientX: number) => {
@@ -410,7 +412,7 @@ export function SampleView(props: { pad: number; lead?: JSX.Element }) {
         }
       >
         <div
-          ref={box}
+          ref={watchBox}
           class="sample-wave"
           classList={{ reversed: rev() }}
           on:wheel={{ handleEvent: onWheel, passive: false }}
