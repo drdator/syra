@@ -348,8 +348,71 @@ fn insert_mono<U: MonoUnit>(
     slot.pos = pos;
 }
 
-/// How long the pads of the sampler take to fade out when playback is stopped by hand.
+/// How long the drum kits and the pads of the sampler take to fade out when playback is stopped
+/// by hand.
 pub const HUSH_SECONDS: f64 = 0.05;
+/// How quickly a kit that fades out after a stop comes back up when it is hit.
+const UNHUSH_SECONDS: f64 = 0.002;
+
+/// The gain of a drum kit's output, which a stop by hand takes down to silence (see
+/// [`SynthCore::stop_by_hand`]). Once down, the kit's voices are silenced and the gain is back
+/// at 1; a hit while it falls brings it back up at once.
+#[derive(Clone, Copy)]
+struct KitHush {
+    gain: f64,
+    step: f64,
+    /// Frames left of the ramp; 0 when there is none.
+    n: u32,
+    /// Falling to silence (and not coming back up).
+    down: bool,
+}
+
+impl KitHush {
+    const IDLE: Self = Self { gain: 1.0, step: 0.0, n: 0, down: false };
+
+    fn down(&mut self, frames: u32) {
+        if self.down || frames == 0 {
+            return;
+        }
+        self.down = true;
+        self.n = frames;
+        self.step = -self.gain / frames as f64;
+    }
+
+    fn up(&mut self, frames: u32) {
+        if !self.down {
+            return;
+        }
+        self.down = false;
+        self.n = frames.max(1);
+        self.step = (1.0 - self.gain) / self.n as f64;
+    }
+
+    /// Scale buf[from..to) by the gain as it ramps. True when it has just come down to silence.
+    fn apply(&mut self, buf: &mut [f32], from: usize, to: usize) -> bool {
+        if self.n == 0 {
+            return false;
+        }
+        for x in &mut buf[from..to] {
+            if self.n > 0 {
+                self.n -= 1;
+                self.gain = if self.n > 0 {
+                    self.gain + self.step
+                } else if self.down {
+                    0.0
+                } else {
+                    1.0
+                };
+            }
+            *x *= self.gain as f32;
+        }
+        if self.down && self.n == 0 {
+            *self = Self::IDLE;
+            return true;
+        }
+        false
+    }
+}
 
 pub struct SynthCore {
     pub sample_rate: f64,
@@ -391,6 +454,7 @@ pub struct SynthCore {
     chord: ChordSynth,
     kit_a: KitA,
     kit_b: KitB,
+    kit_hush: [KitHush; 2],
     sampler: Sampler,
     /// What tells the recording of each pad from any other (the app's name for it): a song that
     /// names the one a pad has does not have to bring it again.
@@ -557,6 +621,7 @@ impl SynthCore {
             chord: ChordSynth::new(sample_rate),
             kit_a: KitA::new(sample_rate),
             kit_b: KitB::new(sample_rate),
+            kit_hush: [KitHush::IDLE; 2],
             sampler: Sampler::new(sample_rate),
             sample_ids: Default::default(),
             dists: (0..DEVICE_COUNT).map(|_| Distortion::new(sample_rate)).collect(),
@@ -1006,11 +1071,15 @@ impl SynthCore {
         self.emit_position();
     }
 
-    /// Stop, as the stop button does: as [`Self::stop`], and the pads of the sampler that sound
-    /// fade out over [`HUSH_SECONDS`] instead of playing their recordings to the end.
+    /// Stop, as the stop button does: as [`Self::stop`], and the drum kits and the pads of the
+    /// sampler fade out over [`HUSH_SECONDS`] instead of ringing on.
     pub fn stop_by_hand(&mut self) {
         self.stop();
-        self.sampler.hush(math::round_js(HUSH_SECONDS * self.sample_rate) as u32);
+        let frames = math::round_js(HUSH_SECONDS * self.sample_rate) as u32;
+        for h in self.kit_hush.iter_mut() {
+            h.down(frames);
+        }
+        self.sampler.hush(frames);
     }
 
     /// Audition a drum voice (`kit` 0 or 1), or a pad of the sampler (`kit` 2), at once,
@@ -1344,8 +1413,14 @@ impl SynthCore {
             } else if d < D_CHORD {
                 if d == 2 {
                     self.kit_a.process(buf, a, b);
+                    if self.kit_hush[0].apply(buf, a, b) {
+                        self.kit_a.reset();
+                    }
                 } else {
                     self.kit_b.process(buf, a, b);
+                    if self.kit_hush[1].apply(buf, a, b) {
+                        self.kit_b.reset();
+                    }
                 }
             } else if d == D_CHORD {
                 self.chord.process(buf, a, b);
@@ -1788,6 +1863,9 @@ impl SynthCore {
 
     /// Strike a drum voice; a pad of the sampler `pitch` semitones higher (the kits have none).
     fn kit_trigger(&mut self, k: usize, voice: usize, accent: bool, pitch: i8) {
+        if k < 2 {
+            self.kit_hush[k].up(math::round_js(UNHUSH_SECONDS * self.sample_rate) as u32);
+        }
         match k {
             0 => self.kit_a.trigger(voice, accent),
             1 => self.kit_b.trigger(voice, accent),
