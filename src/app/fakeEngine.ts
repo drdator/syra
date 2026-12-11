@@ -67,7 +67,7 @@ export class FakeEngine implements Engine {
   setAutomation(e: unknown) { this.rec('setAutomation', [e]); }
   play(fromBar?: number) { this.rec('play', fromBar === undefined ? [] : [fromBar]); }
   stop() { this.rec('stop', []); }
-  triggerDrum(d: string, v: number, a: boolean) { this.rec('triggerDrum', [d, v, a]); }
+  triggerDrum(d: string, v: number, a: boolean, pitch = 0) { this.rec('triggerDrum', pitch ? [d, v, a, pitch] : [d, v, a]); }
   auditionBass(d: string, n: number, a: boolean) { this.rec('auditionBass', [d, n, a]); }
   auditionChord(n: number, c: number, a: boolean) { this.rec('auditionChord', [n, c, a]); }
   onPosition(cb: (p: EnginePosition) => void) {

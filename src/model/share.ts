@@ -9,7 +9,9 @@
  *     rolls and chances of drum hits follow the rows as one flat list, [place, roll, chance, ...]
  *     with place = voice * 16 + step, only for the hits that have one, and only when any has
  *     (a link made before there were rolls has no such list, and an app from before them reads
- *     a link that has one as the same pattern without them);
+ *     a link that has one as the same pattern without them); the pitches of the hits follow
+ *     that list as another, [place, semitones, ...], when any hit is pitched (the list of rolls
+ *     is then there, empty if no hit is rolled or has a chance);
  *   - the arrangement is run-length encoded per track;
  *   - automation is grouped per param as flat [t, v, t, v, ...] lists, without the t = 0 anchors
  *     (normalizeSong rebuilds them from params).
@@ -45,7 +47,7 @@ import {
 import { SongFormatError, normalizeSong } from './serialize';
 import { isPatternEmpty } from './ops';
 import type { SampleRef } from './samples';
-import { chanceAt, drumTable, rollAt } from './rolls';
+import { chanceAt, drumTable, pitchAt, rollAt } from './rolls';
 
 export const SHARE_FORMAT = '3';
 /** Refuse links whose decompressed payload is larger than this (zip-bomb guard). */
@@ -161,8 +163,10 @@ function compactPatterns(song: Song, track: TrackId): PatternEntry[] | undefined
           if (rollAt(d, v, s) !== 1 || chanceAt(d, v, s) !== 100) extras.push(v * MAX_STEPS + s, rollAt(d, v, s), chanceAt(d, v, s));
         }),
       );
+      const pitches: number[] = [];
+      d.rows.forEach((row, v) => row.forEach((_, s) => pitchAt(d, v, s) !== 0 && pitches.push(v * MAX_STEPS + s, pitchAt(d, v, s))));
       const rows = d.rows.map((r) => r.join('').replace(/0+$/, ''));
-      out.push(extras.length ? [i, len, ...rows, extras] : [i, len, ...rows]);
+      out.push(pitches.length ? [i, len, ...rows, extras, pitches] : extras.length ? [i, len, ...rows, extras] : [i, len, ...rows]);
     } else {
       out.push([i, len, (p as PcfPattern).steps.reduce((m, on, k) => (on ? m | (1 << k) : m), 0)]);
     }
@@ -262,6 +266,16 @@ function fromCompact(c: unknown, version: number): unknown {
           }
           pattern.rolls = rolls;
           pattern.chance = chance;
+        }
+        const pitches = data[voices + 1];
+        if (Array.isArray(pitches)) {
+          const pitch = drumTable(voices, 0);
+          for (let k = 0; k + 1 < pitches.length; k += 2) {
+            const place: unknown = pitches[k];
+            if (typeof place !== 'number' || !Number.isInteger(place) || place < 0 || place >= voices * MAX_STEPS) continue;
+            pitch[Math.floor(place / MAX_STEPS)][place % MAX_STEPS] = pitches[k + 1] as number;
+          }
+          pattern.pitch = pitch;
         }
         list[i] = pattern;
       } else {

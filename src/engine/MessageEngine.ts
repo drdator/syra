@@ -232,10 +232,10 @@ export abstract class MessageEngine implements Engine {
     this.post({ t: 'stop' });
   }
 
-  triggerDrum(device: DrumId, voiceIndex: number, accent: boolean): void {
+  triggerDrum(device: DrumId, voiceIndex: number, accent: boolean, pitch = 0): void {
     const d = DRUM_IDS.indexOf(device);
     if (d < 0) return;
-    this.post({ t: 'drum', device: d, voice: voiceIndex, accent: !!accent });
+    this.post(pitch ? { t: 'drum', device: d, voice: voiceIndex, accent: !!accent, pitch } : { t: 'drum', device: d, voice: voiceIndex, accent: !!accent });
   }
 
   auditionBass(device: BassId, midiNote: number, accent: boolean): void {
@@ -279,9 +279,8 @@ function plainPattern(p: AnyPattern): AnyPattern {
   if (Array.isArray(src.rows)) {
     const table = (x: unknown) => (x as unknown[][]).map((r) => Array.from(r ?? []));
     const out: Record<string, unknown> = { length: src.length as number, rows: table(src.rows) };
-    // Rolls and chances of the hits: there only when the pattern has any.
-    if (Array.isArray(src.rolls)) out.rolls = table(src.rolls);
-    if (Array.isArray(src.chance)) out.chance = table(src.chance);
+    // Rolls, chances and pitches of the hits: there only when the pattern has any.
+    for (const key of ['rolls', 'chance', 'pitch']) if (Array.isArray(src[key])) out[key] = table(src[key]);
     return out as unknown as AnyPattern;
   }
   const steps = (Array.isArray(src.steps) ? src.steps : []) as unknown[];

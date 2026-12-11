@@ -448,7 +448,7 @@ fn footer(cv: &mut Cv, app: &App, area: Rect) {
             "arrows  Enter hit  a accent  * roll  % chance  , . pattern  [ ] length  r random  Tab pane"
         }
         (Tab::Sampler, _) => {
-            "arrows  Enter hit  a accent  * roll  % chance  l load a sample  , . pattern  r random  Tab pane"
+            "arrows  Enter hit  a accent  * roll  % chance  - = pitch  l load a sample  , . pattern  r random  Tab pane"
         }
         _ => "arrows  Enter note  - = pitch  a accent  s slide  o octave",
     };
@@ -920,10 +920,15 @@ fn grid(cv: &mut Cv, app: &mut App, view: &mut View, r: Rect, cw: u16) {
                         _ => (String::new(), INK4),
                     }
                 }
-                (Pattern::Drums { rows, rolls, chance, .. }, Row::Voice(v)) => {
+                (Pattern::Drums { rows, rolls, chance, pitch, .. }, Row::Voice(v)) => {
                     // A hit with a chance is a lighter block, the lighter the lower the chance;
-                    // a rolled hit ends in the number of times it plays.
+                    // a pitched hit starts with an arrow up or down; a rolled hit ends in the
+                    // number of times it plays.
                     let mut glyph = block(cw, false);
+                    if pitch[*v][col] != 0 && cw > 1 {
+                        let arrow = if pitch[*v][col] > 0 { '↑' } else { '↓' };
+                        glyph = std::iter::once(arrow).chain(glyph.chars().skip(1)).collect();
+                    }
                     if chance[*v][col] < 100 {
                         let shade = if chance[*v][col] >= 75 {
                             "▓"
@@ -1219,6 +1224,9 @@ pub const HELP: &[&str] = &[
     "                   file on the terminal. Its first five seconds are kept,",
     "                   in mono, at 26 kHz and 12 bits. (Enter on Sample too.)",
     "  Backspace        on Sample: take the recording off the pad",
+    "  - =  _ +         on a hit in the grid: play it a semitone lower or higher",
+    "                   (an octave with _ +), up to an octave either way; it",
+    "                   shows an arrow",
     "  Enter            on Fit: play the whole sample in the pattern, or a half or a",
     "                   quarter of it, at any tempo (Off, 1, 1/2, 1/4 in turn)",
     "  - =  _ +         on In and Out: move the part of the sample the pad plays",

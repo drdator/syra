@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptySong } from './factory';
 import { KIT_VOICES, MAX_STEPS } from './ids';
 import { clearPattern, clonePattern, randomizePattern, shiftPattern } from './ops';
-import { CHANCES, MAX_ROLL, ROLLS, chanceAt, drumPattern, drumPatternFor, drumTable, rollAt, tidyRolls } from './rolls';
+import { CHANCES, MAX_PITCH, MAX_ROLL, ROLLS, chanceAt, drumPattern, drumPatternFor, drumTable, hasPitch, pitchAt, pitchLabel, rollAt, tidyRolls } from './rolls';
 import { normalizePattern, normalizeSong, songFromJson, songProblems, songToJson } from './serialize';
 import { decodeShare, encodeShare } from './share';
 import { seeded } from './testing';
@@ -149,5 +149,68 @@ describe('rolls and chances of drum hits', () => {
     expect(b.length).toBeGreaterThan(a.length);
     expect(await decodeShare(a)).toEqual(plain);
     expect((await decodeShare(b)).patterns.drumA[0].rolls![0][0]).toBe(2);
+  });
+});
+
+describe('the pitch of a hit of the sampler', () => {
+  const PADS = KIT_VOICES.sampler.length;
+  const padRows = (hits: Record<number, Record<number, DrumHit>>): DrumHit[][] => {
+    const out = KIT_VOICES.sampler.map(() => new Array<DrumHit>(MAX_STEPS).fill(0));
+    for (const [v, steps] of Object.entries(hits)) for (const [st, h] of Object.entries(steps)) out[Number(v)][Number(st)] = h;
+    return out;
+  };
+  const pitches = (at: Record<number, Record<number, unknown>>): unknown[][] => {
+    const out: unknown[][] = drumTable(PADS, 0);
+    for (const [v, steps] of Object.entries(at)) for (const [st, x] of Object.entries(steps)) out[Number(v)][Number(st)] = x;
+    return out;
+  };
+  /** Pad 1 on steps 0 and 4, pad 3 on step 2; pitched +7, -12 and +3. */
+  const tuned = () => drumPattern(16, padRows({ 0: { 0: 1, 4: 2 }, 2: { 2: 1 } }), undefined, undefined, pitches({ 0: { 0: 7, 4: -12 }, 2: { 2: 3 } }));
+
+  it('is a whole number of semitones, up to an octave either way, on a hit; and only the sampler has it', () => {
+    expect(MAX_PITCH).toBe(12);
+    expect(hasPitch('sampler')).toBe(true);
+    expect(hasPitch('drumA') || hasPitch('drumB')).toBe(false);
+    expect(pitchLabel(3)).toBe('+3');
+    expect(pitchLabel(-5)).toBe('\u22125');
+    const p = tuned();
+    expect([pitchAt(p, 0, 0), pitchAt(p, 0, 4), pitchAt(p, 2, 2), pitchAt(p, 1, 1)]).toEqual([7, -12, 3, 0]);
+    // Put right: where there is no hit, beyond an octave, not a number.
+    const untidy = tidyRolls(padRows({ 0: { 0: 1, 1: 1, 2: 1 } }), undefined, undefined, pitches({ 0: { 0: 30, 1: -2.6, 2: 'up' }, 5: { 5: 4 } }));
+    expect(untidy.pitch![0].slice(0, 3)).toEqual([12, -3, 0]);
+    expect(untidy.pitch![5][5]).toBe(0);
+    // Nothing pitched: no table.
+    expect(tidyRolls(padRows({ 0: { 0: 1 } }), undefined, undefined, pitches({}))).toEqual({});
+  });
+
+  it('moves with its hit, and goes nowhere a drum kit is', () => {
+    const p = tuned();
+    expect(clonePattern(p)).toEqual(p);
+    expect(pitchAt(shiftPattern(p, 1), 0, 1)).toBe(7);
+    expect(pitchAt(shiftPattern(p, 1), 0, 5)).toBe(-12);
+    expect(drumPatternFor('sampler', p)).toEqual(p);
+    // Into a drum kit: the hits, without their pitch.
+    expect(drumPatternFor('drumA', p).pitch).toBeUndefined();
+    expect(drumPatternFor('drumA', p).rows[0][0]).toBe(1);
+    expect(Object.keys(clearPattern('sampler', p))).toEqual(['length', 'rows']);
+  });
+
+  it('a song file and a share link keep it; a drum kit\'s pattern cannot have one', async () => {
+    const song = createEmptySong();
+    song.patterns.sampler[2] = tuned();
+    expect(songProblems(song)).toEqual([]);
+    expect(songFromJson(songToJson(song, true))).toEqual(song);
+    expect(await decodeShare(await encodeShare(song))).toEqual(song);
+    // With rolls and chances beside it, in a link too.
+    song.patterns.sampler[3] = drumPattern(16, padRows({ 1: { 0: 1, 8: 1 } }), table(1, { 1: { 8: 3 } }), table(100, { 1: { 0: 50 } }), pitches({ 1: { 8: -4 } }));
+    expect(await decodeShare(await encodeShare(song))).toEqual(song);
+
+    // A pitch in a drum kit's pattern is not kept, and the strict check says it is wrong.
+    const raw = JSON.parse(songToJson(song)) as Song;
+    raw.patterns.drumA[0].rows[0][0] = 1;
+    raw.patterns.drumA[0].pitch = table(0, { 0: { 0: 5 } }) as number[][];
+    expect(songProblems(raw)).toEqual(['drumA[0].pitch']);
+    expect(normalizeSong(raw).patterns.drumA[0].pitch).toBeUndefined();
+    expect(normalizeSong(raw).patterns.sampler[2]).toEqual(tuned());
   });
 });

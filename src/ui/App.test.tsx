@@ -2778,6 +2778,75 @@ describe('the sampler', () => {
     expect(knobs().classList.contains('fitted')).toBe(false);
   });
 
+  it('a Pitch row under Roll and Chance plays a hit of the picked pad up to an octave higher or lower', () => {
+    const cell = (s: number) => sampler().querySelector<HTMLButtonElement>(`.lane-cell[data-lane="pitch"][data-step="${s}"]`)!;
+    const step = (v: number, s: number) => sampler().querySelector<HTMLElement>(`.drum-cell[data-voice="${v}"][data-step="${s}"]`)!;
+    const pitchOf = (v: number, s: number) => store.state.song.patterns.sampler[store.state.song.selected.sampler].pitch?.[v]?.[s] ?? 0;
+    // A cell 20 px high: a click above its middle raises, below it lowers.
+    const at = (el: HTMLElement) => {
+      el.getBoundingClientRect = () => ({ left: 0, top: 100, width: 20, height: 20, right: 20, bottom: 120, x: 0, y: 100, toJSON() {} }) as DOMRect;
+      return el;
+    };
+    const click = (el: HTMLElement, y: number) => {
+      pointer('pointerdown', el, { clientY: y });
+      pointer('pointerup', el, { clientY: y });
+    };
+    // Only the sampler has it.
+    expect($$('[data-page="sampler"] .drum-lane .lane-name').map((el) => el.textContent)).toEqual(['Roll', 'Chance', 'Pitch']);
+    expect($$('[data-page="drumA"] .drum-lane .lane-name').map((el) => el.textContent)).toEqual(['Roll', 'Chance']);
+    expect(document.querySelector('[data-page="drumA"] [data-lane="pitch"]')).toBeNull();
+    store.actions.patternOp('sampler', 'clear');
+    // No hit: nothing to pitch.
+    click(at(cell(2)), 105);
+    expect(spies.setDrumPitch).not.toHaveBeenCalled();
+    expect(cell(2).getAttribute('aria-label')).toBe('Pitch of Pad 1 step 3: no hit');
+
+    store.actions.setDrumHit('sampler', 0, 2, 1);
+    click(at(cell(2)), 105);
+    click(at(cell(2)), 105);
+    expect(pitchOf(0, 2)).toBe(2);
+    expect(cell(2).textContent).toBe('+2');
+    expect(cell(2).getAttribute('aria-label')).toBe('Pitch of Pad 1 step 3: 2 semitones higher');
+    expect(step(0, 2).dataset.pitch).toBe('up');
+    expect(step(0, 2).getAttribute('aria-label')).toBe('Pad 1 step 3: hit, 2 semitones higher');
+    // Heard at its pitch while the song is stopped.
+    expect(spies.auditionDrum).toHaveBeenLastCalledWith('sampler', 0, 2);
+    click(at(cell(2)), 118);
+    click(at(cell(2)), 118);
+    click(at(cell(2)), 118);
+    expect(pitchOf(0, 2)).toBe(-1);
+    expect(cell(2).textContent).toBe('\u22121');
+    expect(step(0, 2).dataset.pitch).toBe('down');
+    // A drag up: a semitone every 6 px, from where it was, as far as an octave.
+    const c = at(cell(2));
+    pointer('pointerdown', c, { clientY: 110 });
+    pointer('pointermove', c, { clientY: 110 - 30 });
+    expect(pitchOf(0, 2)).toBe(4);
+    pointer('pointermove', c, { clientY: 110 - 600 });
+    expect(pitchOf(0, 2)).toBe(12);
+    pointer('pointerup', c, { clientY: 110 - 600 });
+    expect(pitchOf(0, 2)).toBe(12); // a drag is no click as well
+    // The keys: plus, minus, and 0 puts it back.
+    key(cell(2), '-');
+    key(cell(2), '-');
+    expect(pitchOf(0, 2)).toBe(10);
+    key(cell(2), '0');
+    expect(pitchOf(0, 2)).toBe(0);
+    expect(cell(2).textContent).toBe('');
+    expect(step(0, 2).dataset.pitch).toBeUndefined();
+    // A double click puts it back too.
+    key(cell(2), '+');
+    cell(2).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(pitchOf(0, 2)).toBe(0);
+    // The row is for the picked pad.
+    store.actions.setDrumHit('sampler', 3, 5, 1);
+    key(cell(5), '+');
+    expect(pitchOf(3, 5)).toBe(0);
+    sampler().querySelector<HTMLElement>('[data-audition="3"]')!.click();
+    key(cell(5), '+');
+    expect(pitchOf(3, 5)).toBe(1);
+  });
+
   it('the Sample view: the picked pad\'s sample drawn large, with its marks, its fades, reverse and chop', async () => {
     const view = () => sampler().querySelector<HTMLElement>('.sample-view');
     const switchTo = (v: 'steps' | 'sample') => sampler().querySelector<HTMLElement>(`[data-view="${v}"]`)!.click();

@@ -2404,7 +2404,38 @@ span.audio-chip {
   background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(15, 16, 18, 0.62) 3px 6px);
 }
 
-/* The rows under the grid: the rolls and the chances of the hits of the voice that is picked. */
+/* A pitched hit has a small mark at its top (higher) or its bottom (lower). */
+.drum-cell[data-pitch] {
+  position: relative;
+}
+
+.drum-cell[data-pitch]::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin-left: -3.5px;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  pointer-events: none;
+}
+
+.drum-cell[data-pitch='up']::before {
+  top: 2px;
+  border-bottom: 4px solid rgba(0, 0, 0, 0.7);
+}
+
+.drum-cell[data-pitch='down']::before {
+  bottom: 2px;
+  border-top: 4px solid rgba(0, 0, 0, 0.7);
+}
+
+.drum-cell.playing[data-pitch='up']::before {
+  border-bottom-color: rgba(0, 0, 0, 0.85);
+}
+
+/* The rows under the grid: the rolls, the chances and the pitches of the hits of the voice that is picked. */
 .drum-row:not(.drum-lane) + .drum-lane {
   margin-top: 5px;
 }
@@ -2463,6 +2494,12 @@ span.audio-chip {
 
 .lane-cell.beyond {
   opacity: 0.28;
+}
+
+/* A pitch is dragged up and down; a click on the top half raises it, on the bottom half lowers it. */
+.pitch-cell:not(.none) {
+  cursor: ns-resize;
+  touch-action: none;
 }
 
 /* --- filter trigger row --- */
