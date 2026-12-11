@@ -69,6 +69,7 @@ export abstract class MessageEngine implements Engine {
       const devices = {} as MeterLevels['devices'];
       for (let i = 0; i < DEVICE_IDS.length; i++) devices[DEVICE_IDS[i]] = m.d[i] ?? 0;
       const levels: MeterLevels = { devices, master: [m.m[0] ?? 0, m.m[1] ?? 0] };
+      if (Array.isArray(m.pads)) levels.pads = m.pads.slice(0, PAD_COUNT);
       for (const cb of this.meterListeners) cb(levels);
     } else if (m.t === 'pq') {
       const id = PARAM_IDS[m.i];

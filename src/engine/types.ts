@@ -118,6 +118,12 @@ export interface MeterLevels {
   devices: Record<DeviceId, number>;
   /** Master output peak [left, right] after the limiter. */
   master: [number, number];
+  /**
+   * Where in its recording each pad of the sampler plays at the time of the report, as a frame
+   * (it counts down when the pad plays reversed); -1 for a pad that does not sound. Left out
+   * while none sounds.
+   */
+  pads?: number[];
 }
 
 export interface RenderOptions {

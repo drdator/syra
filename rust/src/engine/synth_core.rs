@@ -1181,6 +1181,11 @@ impl SynthCore {
         self.scope.as_deref()
     }
 
+    /// Where in its recording each pad of the sampler is playing (see [`Sampler::playing_at`]).
+    pub fn pads_playing_at(&self) -> [i32; crate::dsp::sampler::PADS] {
+        self.sampler.playing_at()
+    }
+
     /// Meter levels since the last call, or `None` if no report is due yet.
     pub fn take_meters(&mut self) -> Option<[f32; DEVICE_COUNT + 2]> {
         if !self.meter_ready {

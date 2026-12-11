@@ -240,6 +240,37 @@ describe('the sampler in the engine of the web app', () => {
     expect(byHand(-12)).toBeCloseTo(2, 1);
   });
 
+  it('the meter reports say where in its recording each pad plays, while it sounds', () => {
+    const data = sampleFromAudio([new Float32Array(SAMPLE_RATE).fill(0.5)], SAMPLE_RATE)!;
+    const s = withPads([{ data, steps: [0] }]);
+    s.samples![0] = sampleRefWith(s.samples![0]!, { in: 1000, out: 21000 });
+    const core = new LiveCore(FS).start(plainSong(s), 'pattern');
+    const L = new Float32Array(128);
+    const R = new Float32Array(128);
+    /** Render `seconds`; the pads of each meter report in it (null: none sounds). */
+    const reports = (seconds: number) => {
+      const out: (number[] | null)[] = [];
+      for (let done = 0; done < seconds * FS; done += 128) {
+        core.process(L, R);
+        for (const m of core.take()) if (m.t === 'meter') out.push(m.pads ?? null);
+      }
+      return out;
+    };
+    const first = reports(0.5).filter((p): p is number[] => p !== null);
+    expect(first.length).toBeGreaterThan(5);
+    // Pad 1 goes on through its part, from its In mark, at its own speed; the others are silent.
+    for (const p of first) expect(p.slice(1)).toEqual([-1, -1, -1, -1, -1, -1, -1]);
+    const at = first.map((p) => p[0]);
+    expect(at[0]).toBeGreaterThanOrEqual(1000);
+    for (let i = 1; i < at.length; i++) expect(at[i]).toBeGreaterThan(at[i - 1]);
+    // A report is 1/25 s apart: as many frames of a recording at its own rate.
+    expect(at[2] - at[1]).toBeCloseTo(SAMPLE_RATE / 25, -1);
+    // Past its Out mark it is silent, and the reports leave the pads out.
+    core.send({ t: 'stop' });
+    expect(reports(0.2).slice(-3)).toEqual([null, null, null]);
+    core.dispose();
+  });
+
   it('a stop fades out the pads that sound, quickly and without a click', () => {
     const data = sampleFromAudio([new Float32Array(2 * SAMPLE_RATE).fill(0.5)], SAMPLE_RATE)!;
     const core = new LiveCore(FS).start(plainSong(withPads([{ data, steps: [0] }])), 'pattern');

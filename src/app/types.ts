@@ -122,6 +122,11 @@ export interface AppState {
   /** The name of the sample of the pad copied last (copyPad), if any: what a paste puts on a pad. */
   padClip: string | null;
   /**
+   * Where in its recording each pad of the sampler plays, as the engine last reported it: a
+   * frame, or -1 for a pad that does not sound (MeterLevels.pads).
+   */
+  padAt: number[];
+  /**
    * Which kind of settings were copied last, if any (see model/settings.ts): the sound of an
    * instrument, a mixer channel, the filter or an effect. Shared by the windows of the app, like
    * the pattern clipboard, and apart from it: copying one leaves the other.

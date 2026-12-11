@@ -70,6 +70,7 @@ export function createFakeStore(options: FakeStoreOptions = {}): FakeStore {
     sampleRev: 0,
     clipboard: null,
     padClip: null,
+    padAt: [-1, -1, -1, -1, -1, -1, -1, -1],
     settingsClip: null,
     exportProgress: null,
     notice: null,
